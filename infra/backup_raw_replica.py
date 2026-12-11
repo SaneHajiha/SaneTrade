@@ -67,12 +67,54 @@ def monitor(status_path: Path, previous_path: Path) -> None:
         previous_path.write_text(state, encoding="utf-8")
 
 
+def plan_retention(directory: Path, *, days: int, minimum: int, now: datetime) -> dict[str, int]:
+    """Dry run for encrypted-backup policy review. Keep the newest copies."""
+    if days < 1 or minimum < 2 or now.tzinfo is None:
+        raise ValueError("Provide a retention window and at least two retained backups")
+    cutoff = now.astimezone(UTC) - timedelta(days=days)
+    points = []
+    for path in directory.glob("replica-*.sqlite3"):
+        if path.is_symlink() or not path.is_file():
+            continue
+        try:
+            stamp = datetime.strptime(path.name, "replica-%Y%m%dT%H%M%SZ.sqlite3").replace(
+                tzinfo=UTC
+            )
+        except ValueError:
+            continue
+        points.append((stamp, path))
+    points.sort(reverse=True)
+    expired = [path for stamp, path in points[minimum:] if stamp < cutoff]
+    return {
+        "backups": len(points),
+        "retention_days": days,
+        "kept_at_least": minimum,
+        "eligible_count": len(expired),
+        "eligible_bytes": sum(path.stat().st_size for path in expired),
+    }
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("mode", choices=("backup", "monitor"))
+    parser.add_argument("mode", choices=("backup", "monitor", "plan-retention"))
     parser.add_argument("source", type=Path)
-    parser.add_argument("destination", type=Path)
+    parser.add_argument("destination", type=Path, nargs="?")
+    parser.add_argument("--days", type=int)
+    parser.add_argument("--minimum", type=int)
     args = parser.parse_args()
+    if args.mode == "plan-retention":
+        if args.days is None or args.minimum is None or args.destination is not None:
+            parser.error("plan-retention requires a directory, --days and --minimum")
+        print(
+            json.dumps(
+                plan_retention(
+                    args.source, days=args.days, minimum=args.minimum, now=datetime.now(UTC)
+                )
+            )
+        )
+        return
+    if args.destination is None:
+        parser.error("Destination is required")
     if args.mode == "backup":
         name = f"replica-{datetime.now(UTC):%Y%m%dT%H%M%SZ}.sqlite3"
         try:

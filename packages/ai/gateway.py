@@ -13,7 +13,40 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from packages.data.timebase import utc
 
-type AdvisoryRole = Literal["evidence", "bull", "bear", "judge", "summary"]
+type AdvisoryRole = Literal[
+    "evidence",
+    "owner",
+    "smc",
+    "technical",
+    "volatility",
+    "macro",
+    "news",
+    "gold",
+    "order_flow",
+    "bull",
+    "bear",
+    "quant",
+    "researcher",
+    "optimizer",
+    "risk_explainer",
+    "critic",
+    "judge",
+    "summary",
+]
+type Topic = Literal[
+    "general",
+    "owner",
+    "structure",
+    "technical",
+    "volatility",
+    "macro",
+    "news",
+    "gold",
+    "order_flow_proxy",
+    "risk",
+    "research",
+    "autopsy",
+]
 
 
 @dataclass(frozen=True)
@@ -22,6 +55,7 @@ class Evidence:
     available_at: datetime
     text: str
     source: Literal["SYNTHETIC", "PUBLIC"]
+    topic: Topic = "general"
 
     def __post_init__(self) -> None:
         if not re.fullmatch(r"[a-zA-Z0-9._-]{1,48}", self.key) or len(self.text) > 4000:
@@ -77,6 +111,7 @@ class Request:
     max_output: int
     deadline: float
     max_cost: Decimal
+    reaction: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -116,6 +151,7 @@ def advise(
     through: datetime,
     role: AdvisoryRole,
     used_cost: Decimal,
+    reaction: tuple[str, ...] = (),
     clock: Callable[[], float] = monotonic,
 ) -> Record:
     def record(
@@ -135,6 +171,8 @@ def advise(
         return record("ABSTAIN")
     if len(known) > 16 or len({item.key for item in known}) != len(known):
         raise ValueError("Unbounded or ambiguous evidence inputs")
+    if len(reaction) > 3 or any(len(item) > 32 for item in reaction):
+        raise ValueError("Only bounded categorical opinions can enter the second round")
     deadline = clock() + policy.timeout_seconds
     try:
         reply = provider(
@@ -148,6 +186,7 @@ def advise(
                 policy.output_limit,
                 deadline,
                 policy.max_cost_per_call,
+                reaction,
             )
         )
     except (TimeoutError, OSError):
