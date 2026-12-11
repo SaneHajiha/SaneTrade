@@ -6,6 +6,7 @@ const categories = {
   A: "نقطهٔ A", B: "نقطهٔ B", BOX_HIGH: "سقف باکس", BOX_LOW: "کف باکس",
   BOS: "شکست ساختار", CHOCH: "تغییر ساختار", MITIGATION: "Mitigation",
   DISCOUNT: "Discount مالک", VALID_CANDLE: "کندل معتبر", INVALID_CANDLE: "کندل نامعتبر",
+  SWING: "سوئینگ", REJECT: "رد سناریو",
   ENTRY: "ورود", SL: "حد ضرر", TP: "حد سود",
 } as const
 type Category = keyof typeof categories
@@ -96,7 +97,8 @@ export function AnnotationPanel({
       })
       if (!response.ok) throw new Error()
       const records = await response.json() as Reviewed[]
-      setSaved(records.filter(item => item.source_sha256 === sourceIdentity))
+      setSaved(records.filter(item => item.source_sha256 === sourceIdentity &&
+        item.timeframe === timeframe && item.input_offset_seconds === offset))
     } catch { setMessage("دریافت نمونه‌های قبلی ناموفق بود.") }
     finally { setBusy(false) }
   }

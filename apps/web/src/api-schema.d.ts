@@ -536,7 +536,7 @@ export interface components {
             role: components["schemas"]["Role"];
         };
         /** @enum {string} */
-        Marker: "A" | "B" | "BOX_HIGH" | "BOX_LOW" | "BOS" | "CHOCH" | "MITIGATION" | "DISCOUNT" | "VALID_CANDLE" | "INVALID_CANDLE" | "ENTRY" | "SL" | "TP";
+        Marker: "A" | "B" | "BOX_HIGH" | "BOX_LOW" | "BOS" | "CHOCH" | "MITIGATION" | "DISCOUNT" | "VALID_CANDLE" | "INVALID_CANDLE" | "SWING" | "REJECT" | "ENTRY" | "SL" | "TP";
         /** Observation */
         Observation: {
             /**

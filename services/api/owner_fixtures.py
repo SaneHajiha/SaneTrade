@@ -24,6 +24,8 @@ type Marker = Literal[
     "DISCOUNT",
     "VALID_CANDLE",
     "INVALID_CANDLE",
+    "SWING",
+    "REJECT",
     "ENTRY",
     "SL",
     "TP",
@@ -124,7 +126,10 @@ def save_fixture(conn: Connection, value: OwnerFixture, signing_key: bytes) -> R
             text("SELECT version, document FROM owner_fixtures WHERE id=:id"),
             {"id": value.parent_id},
         ).one_or_none()
-        if not parent or parent.document["source_sha256"] != value.source_sha256:
+        if not parent or any(
+            parent.document[field] != getattr(value, field)
+            for field in ("source_sha256", "timeframe", "input_offset_seconds")
+        ):
             raise HTTPException(409, "fixture_parent_mismatch")
         version = parent.version + 1
     key = uuid4()

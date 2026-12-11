@@ -686,6 +686,8 @@
           "DISCOUNT",
           "VALID_CANDLE",
           "INVALID_CANDLE",
+          "SWING",
+          "REJECT",
           "ENTRY",
           "SL",
           "TP"
