@@ -44,7 +44,7 @@ select = ["E", "F", "I", "UP", "B", "S"]
 python_version = "3.12"
 strict = true
 explicit_package_bases = true
-files = ["packages", "services/api", "services/mt5-bridge-ro"]
+files = ["packages", "services/api", "services/mt5-bridge-ro/src"]
 exclude = ["alembic/"]
 
 [tool.pytest.ini_options]

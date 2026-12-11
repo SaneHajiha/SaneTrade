@@ -62,6 +62,7 @@ class Parameter(Immutable):
             raise ValueError("Choices must be nonempty and unique")
         if self.default is not None:
             self.validate_value(self.default)
+            object.__setattr__(self, "default", self.normalized(self.default))
         return self
 
     def validate_value(self, value: Value) -> None:
@@ -89,12 +90,8 @@ class Parameter(Immutable):
             if self.step is not None and (number - (self.min or Decimal(0))) % self.step:
                 raise ValueError("Value is off step")
 
-    def normalized(self, value: Value | None) -> Value | None:
-        if (
-            value is not None
-            and self.type in {"decimal", "integer"}
-            and not isinstance(value, bool)
-        ):
+    def normalized(self, value: Value) -> Value:
+        if self.type in {"decimal", "integer"} and not isinstance(value, bool):
             return Decimal(value)
         return value
 
@@ -140,14 +137,16 @@ class StrategyVersion(Immutable):
             if rule is None or rule.status == "OPEN" or (self.active and rule.research_only):
                 raise ValueError(f"Setting is unavailable: {key}")
             rule.validate_value(value)
+        normalized = tuple(
+            Setting(key=record.key, value=definitions[record.key].normalized(record.value))
+            for record in self.settings
+        )
+        object.__setattr__(self, "settings", normalized)
         return self
 
     def values(self) -> dict[str, Value | None]:
         overrides = {setting.key: setting.value for setting in self.settings}
-        return {
-            rule.key: rule.normalized(overrides.get(rule.key, rule.default))
-            for rule in self.parameters
-        }
+        return {rule.key: overrides.get(rule.key, rule.default) for rule in self.parameters}
 
     def clone(self, updates: dict[str, Value]) -> "StrategyVersion":
         mutable = {rule.key for rule in self.parameters if rule.mutable}
