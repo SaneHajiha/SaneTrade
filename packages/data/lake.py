@@ -101,12 +101,14 @@ def write_chunk(
     return manifest
 
 
-def verified_file(root: Path, manifest: Path) -> Path:
+def verified_chunk(root: Path, manifest: Path) -> tuple[Path, dict[str, object]]:
     base = root.resolve()
     manifest = manifest.resolve()
     if not manifest.is_relative_to(base):
         raise ValueError("Manifest path escaped the lake")
     record = json.loads(manifest.read_text(encoding="utf-8"))
+    if not isinstance(record, dict):
+        raise ValueError("Invalid manifest object")
     relative = record["path"]
     if not isinstance(relative, str):
         raise ValueError("Invalid manifest data path")
@@ -119,7 +121,11 @@ def verified_file(root: Path, manifest: Path) -> Path:
     metadata = pq.read_metadata(candidate)  # type: ignore[no-untyped-call]
     if not schema.equals(SCHEMA) or metadata.num_rows != record["rows"]:
         raise ValueError("Manifest metadata mismatch")
-    return candidate
+    return candidate, record
+
+
+def verified_file(root: Path, manifest: Path) -> Path:
+    return verified_chunk(root, manifest)[0]
 
 
 def read_range(

@@ -55,10 +55,88 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/data/chunks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Data Chunks */
+        get: operations["data_chunks_v1_data_chunks_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** ChunkPage */
+        ChunkPage: {
+            /** Chunks */
+            chunks: components["schemas"]["ChunkSummary"][];
+            /** Has More */
+            has_more: boolean;
+            /** Page */
+            page: number;
+            page_coverage: components["schemas"]["Coverage"];
+            /** Rejected Chunks */
+            rejected_chunks: number;
+        };
+        /** ChunkSummary */
+        ChunkSummary: {
+            /**
+             * Chunk Id
+             * Format: uuid
+             */
+            chunk_id: string;
+            /** Feed Id */
+            feed_id: string;
+            /**
+             * First Ts
+             * Format: date-time
+             */
+            first_ts: string;
+            /** Gaps */
+            gaps: string[];
+            /**
+             * Last Ts
+             * Format: date-time
+             */
+            last_ts: string;
+            /**
+             * Origin
+             * @enum {string}
+             */
+            origin: "SYNTHETIC" | "RECORDED";
+            /** Quality Flags */
+            quality_flags: string[];
+            /** Rows */
+            rows: number;
+            /** Sha256 */
+            sha256: string;
+            /** Tier */
+            tier: ("T0" | "T1" | "T2") | null;
+        };
+        /** Coverage */
+        Coverage: {
+            /** First Ts */
+            first_ts: string | null;
+            /** Last Ts */
+            last_ts: string | null;
+            /** Rows */
+            rows: number;
+        };
+        /** HTTPValidationError */
+        HTTPValidationError: {
+            /** Detail */
+            detail?: components["schemas"]["ValidationError"][];
+        };
         /** Health */
         Health: {
             /**
@@ -90,6 +168,19 @@ export interface components {
              * @enum {string}
              */
             status: "ready" | "degraded";
+        };
+        /** ValidationError */
+        ValidationError: {
+            /** Context */
+            ctx?: Record<string, never>;
+            /** Input */
+            input?: unknown;
+            /** Location */
+            loc: (string | number)[];
+            /** Message */
+            msg: string;
+            /** Error Type */
+            type: string;
         };
     };
     responses: never;
@@ -169,6 +260,58 @@ export interface operations {
             };
             /** @description Forbidden */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    data_chunks_v1_data_chunks_get: {
+        parameters: {
+            query: {
+                year: number;
+                month: number;
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChunkPage"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

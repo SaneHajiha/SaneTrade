@@ -19,6 +19,7 @@ class Settings(BaseSettings):
     rate_limit: int = Field(default=120, ge=1)
     rate_window_seconds: int = Field(default=60, ge=1)
     static_dir: Path | None = None
+    lake_root: Path | None = None
 
     def connection_url(self) -> str | URL | None:
         if self.database_url is not None:

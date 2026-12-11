@@ -5,7 +5,7 @@ from time import monotonic
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
-from fastapi import Depends, FastAPI, Request
+from fastapi import Depends, FastAPI, Query, Request
 from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -14,6 +14,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.base import RequestResponseEndpoint
 
+from services.api.data_center import ChunkPage, describe_month
 from services.api.db import connect
 from services.api.settings import Settings
 
@@ -116,6 +117,26 @@ def make_app(settings: Settings | None = None) -> FastAPI:
             data = Problem(code="forbidden", correlation_id=request.state.correlation_id)
             return JSONResponse(data.model_dump(mode="json"), status_code=403)
         return Response(status_code=204)
+
+    @app.get(
+        "/v1/data/chunks",
+        response_model=ChunkPage,
+        responses={403: {"model": Problem}, 503: {"model": Problem}},
+    )
+    def data_chunks(
+        request: Request,
+        year: Annotated[int, Query(ge=1970, le=9999)],
+        month: Annotated[int, Query(ge=1, le=12)],
+        page: Annotated[int, Query(ge=1)] = 1,
+        size: Annotated[int, Query(ge=1, le=100)] = 25,
+    ) -> ChunkPage | Response:
+        if not require_role(request, frozenset({"owner", "operator", "researcher", "viewer"})):
+            body = Problem(code="forbidden", correlation_id=request.state.correlation_id)
+            return JSONResponse(body.model_dump(mode="json"), status_code=403)
+        if config.lake_root is None:
+            body = Problem(code="lake_unconfigured", correlation_id=request.state.correlation_id)
+            return JSONResponse(body.model_dump(mode="json"), status_code=503)
+        return describe_month(config.lake_root, year, month, page, size)
 
     if config.static_dir is not None:
         app.mount("/", StaticFiles(directory=config.static_dir, html=True), name="panel")
