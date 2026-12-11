@@ -95,7 +95,7 @@ def generate(root: Path, gate: str) -> dict:
     lines = [
         f"# {gate} — {status}",
         "",
-        f"Commit \`{commit}\`",
+        f"Commit `{commit}`",
         "",
         "| Check | Result | Evidence |",
         "|---|---|---|",
