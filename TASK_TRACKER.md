@@ -49,7 +49,7 @@
 | CX-049 | G3a | PASS |
 | CX-050 | G3a | PENDING |
 | CX-051 | G3a | PENDING |
-| CX-052 | G3a | PENDING |
+| CX-052 | G3a | PASS |
 | CX-053 | G3a | PENDING |
 | CX-055 | G0-S | PENDING |
 | CX-056 | G3b | PENDING |
@@ -68,8 +68,8 @@
 | CX-070 | G4 | PENDING |
 | CX-071 | G5 | PASS |
 | CX-072 | G5 | PENDING |
-| CX-073 | G5 | PENDING |
-| CX-074 | G5 | PENDING |
+| CX-073 | G5 | PASS |
+| CX-074 | G5 | PASS |
 | CX-075 | G5 | PASS |
 | CX-076 | G5 | PENDING |
 | CX-077 | G5 | PASS |
@@ -82,12 +82,12 @@
 | CX-084 | G6 | PENDING |
 | CX-085 | G6 | PENDING |
 | CX-086 | G6 | PENDING |
-| CX-087 | G6 | PENDING |
+| CX-087 | G6 | PASS |
 | CX-088 | G6 | PENDING |
 | CX-089 | G6 | PENDING |
 | CX-054 | G0-S | PENDING |
 | CX-090 | G0-E | PASS |
-| CX-091 | G3a | PENDING |
+| CX-091 | G3a | PASS |
 | CX-092 | G6 | PENDING |
 | CX-093 | G6 | PENDING |
 | CX-094 | G6 | PENDING |
@@ -104,8 +104,8 @@
 | CX-105 | P10 | PENDING |
 | CX-106 | P10 | PENDING |
 | CX-107 | P10 | PENDING |
-| CX-110 | P7 | PENDING |
-| CX-111 | P7 | PENDING |
+| CX-110 | P7 | PASS |
+| CX-111 | P7 | PASS |
 | CX-112 | P7 | PENDING |
 | CX-113 | P7 | PENDING |
 | CX-120 | P10 | PENDING |

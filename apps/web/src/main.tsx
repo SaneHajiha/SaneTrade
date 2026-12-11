@@ -5,6 +5,7 @@ import "@fontsource/vazirmatn/700.css"
 import { getReadiness } from "./api"
 import { fa } from "./fa"
 import { PriceChart } from "./PriceChart"
+import { ResearchPanel } from "./ResearchPanel"
 import { CaptureStatus } from "./CaptureStatus"
 import { SecurityPanel } from "./SecurityPanel"
 import "./style.css"
@@ -82,6 +83,7 @@ function App() {
         </dl>
         <CaptureStatus />
         <PriceChart theme={theme} />
+        <ResearchPanel theme={theme} />
         <SecurityPanel />
       </main>
     </>

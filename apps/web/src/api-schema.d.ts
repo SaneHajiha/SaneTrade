@@ -140,10 +140,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/research/synthetic-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Research Preview */
+        get: operations["research_preview_v1_research_synthetic_preview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** Candle */
+        Candle: {
+            /** Close */
+            close: number;
+            /** High */
+            high: number;
+            /** Low */
+            low: number;
+            /** Open */
+            open: number;
+            /** Time */
+            time: number;
+        };
         /** CaptureStatus */
         CaptureStatus: {
             observation?: components["schemas"]["Observation"] | null;
@@ -213,6 +243,20 @@ export interface components {
             last_ts: string | null;
             /** Rows */
             rows: number;
+        };
+        /** Frame */
+        Frame: {
+            /** Box Created Time */
+            box_created_time: number | null;
+            /** Box Lower */
+            box_lower: number | null;
+            /** Box Upper */
+            box_upper: number | null;
+            /** Box Version */
+            box_version: number | null;
+            candle: components["schemas"]["Candle"];
+            /** Events */
+            events: string[];
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -304,6 +348,48 @@ export interface components {
              * @enum {string}
              */
             status: "ready" | "degraded";
+        };
+        /** ResearchPreview */
+        ResearchPreview: {
+            /** Atr Synthetic Net R */
+            atr_synthetic_net_r: string | null;
+            /** Baseline Brier */
+            baseline_brier: number;
+            /** Brier */
+            brier: number;
+            /** Candidates */
+            candidates: number;
+            /** Dsr */
+            dsr: number | null;
+            /** Fixed Synthetic Net R */
+            fixed_synthetic_net_r: string | null;
+            /** Frames */
+            frames: components["schemas"]["Frame"][];
+            /** Monte Carlo Drawdown R95 */
+            monte_carlo_drawdown_r95: number;
+            /** Monte Carlo Paths */
+            monte_carlo_paths: number;
+            /** Monte Carlo R Interval */
+            monte_carlo_r_interval: [
+                number,
+                number
+            ];
+            /** Observations */
+            observations: number;
+            /** Pbo */
+            pbo: number | null;
+            /**
+             * Provenance
+             * @default SYNTHETIC
+             * @constant
+             */
+            provenance: "SYNTHETIC";
+            /** Seed */
+            seed: number;
+            /** Splits */
+            splits: number;
+            /** Walk Forward Test Sizes */
+            walk_forward_test_sizes: number[];
         };
         /** @enum {string} */
         Role: "owner" | "operator" | "researcher" | "viewer";
@@ -582,6 +668,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    research_preview_v1_research_synthetic_preview_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResearchPreview"];
                 };
             };
         };

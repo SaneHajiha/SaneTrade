@@ -1,6 +1,39 @@
 {
   "components": {
     "schemas": {
+      "Candle": {
+        "properties": {
+          "close": {
+            "title": "Close",
+            "type": "integer"
+          },
+          "high": {
+            "title": "High",
+            "type": "integer"
+          },
+          "low": {
+            "title": "Low",
+            "type": "integer"
+          },
+          "open": {
+            "title": "Open",
+            "type": "integer"
+          },
+          "time": {
+            "title": "Time",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "time",
+          "open",
+          "high",
+          "low",
+          "close"
+        ],
+        "title": "Candle",
+        "type": "object"
+      },
       "CaptureStatus": {
         "properties": {
           "observation": {
@@ -195,6 +228,74 @@
           "rows"
         ],
         "title": "Coverage",
+        "type": "object"
+      },
+      "Frame": {
+        "properties": {
+          "box_created_time": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Box Created Time"
+          },
+          "box_lower": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Box Lower"
+          },
+          "box_upper": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Box Upper"
+          },
+          "box_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Box Version"
+          },
+          "candle": {
+            "$ref": "#/components/schemas/Candle"
+          },
+          "events": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Events",
+            "type": "array"
+          }
+        },
+        "required": [
+          "candle",
+          "events",
+          "box_version",
+          "box_lower",
+          "box_upper",
+          "box_created_time"
+        ],
+        "title": "Frame",
         "type": "object"
       },
       "HTTPValidationError": {
@@ -435,6 +536,139 @@
           "database"
         ],
         "title": "Readiness",
+        "type": "object"
+      },
+      "ResearchPreview": {
+        "properties": {
+          "atr_synthetic_net_r": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Atr Synthetic Net R"
+          },
+          "baseline_brier": {
+            "title": "Baseline Brier",
+            "type": "number"
+          },
+          "brier": {
+            "title": "Brier",
+            "type": "number"
+          },
+          "candidates": {
+            "title": "Candidates",
+            "type": "integer"
+          },
+          "dsr": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dsr"
+          },
+          "fixed_synthetic_net_r": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fixed Synthetic Net R"
+          },
+          "frames": {
+            "items": {
+              "$ref": "#/components/schemas/Frame"
+            },
+            "title": "Frames",
+            "type": "array"
+          },
+          "monte_carlo_drawdown_r95": {
+            "title": "Monte Carlo Drawdown R95",
+            "type": "number"
+          },
+          "monte_carlo_paths": {
+            "title": "Monte Carlo Paths",
+            "type": "integer"
+          },
+          "monte_carlo_r_interval": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Monte Carlo R Interval",
+            "type": "array"
+          },
+          "observations": {
+            "title": "Observations",
+            "type": "integer"
+          },
+          "pbo": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pbo"
+          },
+          "provenance": {
+            "const": "SYNTHETIC",
+            "default": "SYNTHETIC",
+            "title": "Provenance",
+            "type": "string"
+          },
+          "seed": {
+            "title": "Seed",
+            "type": "integer"
+          },
+          "splits": {
+            "title": "Splits",
+            "type": "integer"
+          },
+          "walk_forward_test_sizes": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Walk Forward Test Sizes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "seed",
+          "candidates",
+          "observations",
+          "splits",
+          "pbo",
+          "dsr",
+          "brier",
+          "baseline_brier",
+          "walk_forward_test_sizes",
+          "monte_carlo_paths",
+          "monte_carlo_r_interval",
+          "monte_carlo_drawdown_r95",
+          "fixed_synthetic_net_r",
+          "atr_synthetic_net_r",
+          "frames"
+        ],
+        "title": "ResearchPreview",
         "type": "object"
       },
       "Role": {
@@ -782,6 +1016,24 @@
           }
         },
         "summary": "Data Chunks"
+      }
+    },
+    "/v1/research/synthetic-preview": {
+      "get": {
+        "operationId": "research_preview_v1_research_synthetic_preview_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResearchPreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Research Preview"
       }
     }
   }

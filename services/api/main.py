@@ -21,6 +21,7 @@ from services.api.auth import Auth, LoginBody, LoginResult
 from services.api.capture_status import CaptureStatus, read_capture_status
 from services.api.data_center import ChunkPage, describe_month
 from services.api.db import connect
+from services.api.research_preview import ResearchPreview, build_preview
 from services.api.settings import Settings
 from services.api.telemetry import install as install_telemetry
 from services.api.telemetry import queue_metrics
@@ -119,6 +120,10 @@ def make_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/v1/capture-status", response_model=CaptureStatus)
     def capture_status() -> CaptureStatus:
         return read_capture_status(config.capture_status_file)
+
+    @app.get("/v1/research/synthetic-preview", response_model=ResearchPreview)
+    def research_preview() -> ResearchPreview:
+        return build_preview()
 
     @app.post(
         "/v1/auth/login",
