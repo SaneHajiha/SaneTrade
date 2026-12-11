@@ -7,7 +7,7 @@ dependencies = [
   "duckdb>=1.4,<2",
   "fastapi>=0.116,<1",
   "polars>=1.32,<2",
-  "psycopg>=3.2,<4",
+  "psycopg[binary]>=3.2,<4",
   "pyarrow>=20,<25",
   "pydantic-settings>=2.10,<3",
   "pyyaml>=6,<7",
@@ -43,6 +43,7 @@ select = ["E", "F", "I", "UP", "B", "S"]
 [tool.mypy]
 python_version = "3.12"
 strict = true
+explicit_package_bases = true
 files = ["packages", "services/api", "services/mt5-bridge-ro"]
 exclude = ["alembic/"]
 

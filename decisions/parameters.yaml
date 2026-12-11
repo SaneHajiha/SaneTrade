@@ -1,0 +1,320 @@
+[
+  {
+    "key": "run_count",
+    "type": "integer",
+    "unit": "H4 candle",
+    "default": 5,
+    "scope": "baseline",
+    "mutable": false,
+    "research_only": false,
+    "provenance": "D-002",
+    "status": "OWNER",
+    "min": 2,
+    "max": 15,
+    "step": 1
+  },
+  {
+    "key": "run_variant",
+    "type": "choice",
+    "unit": "variant",
+    "default": "B",
+    "scope": "baseline",
+    "mutable": true,
+    "research_only": false,
+    "provenance": "D-001",
+    "status": "ENGINEERING_DEFAULT",
+    "enum": [
+      "A",
+      "B",
+      "C"
+    ]
+  },
+  {
+    "key": "doji_body_ratio",
+    "type": "decimal",
+    "unit": "ratio",
+    "default": "0.10",
+    "scope": "baseline",
+    "mutable": true,
+    "research_only": true,
+    "provenance": "D-004",
+    "status": "RESEARCH_CANDIDATE",
+    "min": "0.05",
+    "max": "0.20",
+    "hypothesis_id": "R09"
+  },
+  {
+    "key": "inside_ref",
+    "type": "choice",
+    "unit": "comparator",
+    "default": "immediate_prev",
+    "scope": "baseline",
+    "mutable": true,
+    "research_only": false,
+    "provenance": "D-003",
+    "status": "ENGINEERING_DEFAULT",
+    "enum": [
+      "immediate_prev",
+      "last_counted"
+    ]
+  },
+  {
+    "key": "inside_strict",
+    "type": "boolean",
+    "unit": "flag",
+    "default": false,
+    "scope": "baseline",
+    "mutable": true,
+    "research_only": false,
+    "provenance": "D-003",
+    "status": "ENGINEERING_DEFAULT"
+  },
+  {
+    "key": "run_max_span",
+    "type": "integer",
+    "unit": "H4 candle",
+    "default": null,
+    "scope": "baseline",
+    "mutable": true,
+    "research_only": true,
+    "provenance": "D-005",
+    "status": "RESEARCH_CANDIDATE",
+    "min": 1,
+    "step": 1,
+    "hypothesis_id": "R24"
+  },
+  {
+    "key": "anchor_mode",
+    "type": "choice",
+    "unit": "geometry",
+    "default": "G2",
+    "scope": "baseline",
+    "mutable": true,
+    "research_only": true,
+    "provenance": "D-006",
+    "status": "RESEARCH_CANDIDATE",
+    "enum": [
+      "G1",
+      "G2",
+      "G2b",
+      "G3"
+    ],
+    "hypothesis_id": "R23"
+  },
+  {
+    "key": "box_height_atr_min",
+    "type": "decimal",
+    "unit": "ATR multiplier",
+    "default": null,
+    "scope": "baseline",
+    "mutable": true,
+    "research_only": true,
+    "provenance": "D-007",
+    "status": "RESEARCH_CANDIDATE",
+    "min": "0.5",
+    "max": 4,
+    "hypothesis_id": "R23"
+  },
+  {
+    "key": "box_height_atr_max",
+    "type": "decimal",
+    "unit": "ATR multiplier",
+    "default": null,
+    "scope": "baseline",
+    "mutable": true,
+    "research_only": true,
+    "provenance": "D-007",
+    "status": "RESEARCH_CANDIDATE",
+    "min": "0.5",
+    "max": 4,
+    "hypothesis_id": "R23"
+  },
+  {
+    "key": "pip_size",
+    "type": "decimal",
+    "unit": "USD/pip",
+    "default": null,
+    "scope": "baseline",
+    "mutable": false,
+    "research_only": false,
+    "provenance": "D-016",
+    "status": "OPEN"
+  },
+  {
+    "key": "atr_branch_tp_mult",
+    "type": "decimal",
+    "unit": "ATR multiplier",
+    "default": null,
+    "scope": "baseline",
+    "mutable": false,
+    "research_only": false,
+    "provenance": "D-018",
+    "status": "OPEN"
+  },
+  {
+    "key": "owner_b",
+    "type": "choice",
+    "unit": "geometry",
+    "default": null,
+    "scope": "baseline",
+    "mutable": false,
+    "research_only": false,
+    "provenance": "OQ-3",
+    "status": "OPEN",
+    "enum": [
+      "end_of_move",
+      "owner_definition_required"
+    ]
+  },
+  {
+    "key": "atr_smoothing",
+    "type": "choice",
+    "unit": "algorithm",
+    "default": "sma_tr",
+    "scope": "baseline",
+    "mutable": true,
+    "research_only": false,
+    "provenance": "D-017",
+    "status": "ENGINEERING_DEFAULT",
+    "enum": [
+      "sma_tr",
+      "wilder"
+    ]
+  },
+  {
+    "key": "gap_policy",
+    "type": "choice",
+    "unit": "policy",
+    "default": "count_as_bos",
+    "scope": "baseline",
+    "mutable": true,
+    "research_only": true,
+    "provenance": "D-010",
+    "status": "RESEARCH_CANDIDATE",
+    "enum": [
+      "count_as_bos",
+      "require_body_cross",
+      "ignore"
+    ],
+    "hypothesis_id": "R18"
+  },
+  {
+    "key": "max_entry_distance",
+    "type": "decimal",
+    "unit": "ATR multiplier",
+    "default": "0.25",
+    "scope": "baseline",
+    "mutable": true,
+    "research_only": true,
+    "provenance": "D-012",
+    "status": "RESEARCH_CANDIDATE",
+    "min": "0.05",
+    "max": "0.50",
+    "hypothesis_id": "R18"
+  },
+  {
+    "key": "signal_expiry_bars",
+    "type": "integer",
+    "unit": "H4 candle",
+    "default": 3,
+    "scope": "baseline",
+    "mutable": true,
+    "research_only": true,
+    "provenance": "D-015",
+    "status": "RESEARCH_CANDIDATE",
+    "min": 1,
+    "step": 1,
+    "hypothesis_id": "R19"
+  },
+  {
+    "key": "mitigation_mode",
+    "type": "choice",
+    "unit": "policy",
+    "default": null,
+    "scope": "baseline",
+    "mutable": true,
+    "research_only": true,
+    "provenance": "§3A.7",
+    "status": "RESEARCH_CANDIDATE",
+    "enum": [
+      "touch",
+      "wick",
+      "close"
+    ],
+    "hypothesis_id": "R08"
+  },
+  {
+    "key": "risk_day_anchor",
+    "type": "choice",
+    "unit": "day anchor",
+    "default": "broker_session",
+    "scope": "baseline",
+    "mutable": true,
+    "research_only": false,
+    "provenance": "D-022",
+    "status": "ENGINEERING_DEFAULT",
+    "enum": [
+      "broker_session",
+      "utc"
+    ]
+  },
+  {
+    "key": "weekend_flat_minutes",
+    "type": "integer",
+    "unit": "minute",
+    "default": 60,
+    "scope": "baseline",
+    "mutable": true,
+    "research_only": true,
+    "provenance": "D-021",
+    "status": "RESEARCH_CANDIDATE",
+    "min": 30,
+    "max": 120,
+    "hypothesis_id": "R10"
+  },
+  {
+    "key": "outcome_resolution",
+    "type": "choice",
+    "unit": "policy",
+    "default": "m1_tick_escalation",
+    "scope": "baseline",
+    "mutable": true,
+    "research_only": false,
+    "provenance": "D-027",
+    "status": "ENGINEERING_DEFAULT",
+    "enum": [
+      "m1",
+      "m1_tick_escalation"
+    ]
+  },
+  {
+    "key": "evidence_tier_min",
+    "type": "choice",
+    "unit": "data provenance",
+    "default": null,
+    "scope": "baseline",
+    "mutable": true,
+    "research_only": false,
+    "provenance": "§6.4",
+    "status": "ENGINEERING_DEFAULT",
+    "enum": [
+      "T0",
+      "T1",
+      "T2"
+    ]
+  },
+  {
+    "key": "approval_delay_s",
+    "type": "integer",
+    "unit": "second",
+    "default": null,
+    "scope": "baseline",
+    "mutable": true,
+    "research_only": true,
+    "provenance": "D-025",
+    "status": "RESEARCH_CANDIDATE",
+    "min": 0,
+    "max": 600,
+    "hypothesis_id": "A27"
+  }
+]

@@ -1,4 +1,5 @@
 """Parse the pinned specification tables and preserve their identifiers."""
+
 import json
 import re
 from pathlib import Path
@@ -19,22 +20,32 @@ def rows(path, pattern):
 
 def decisions():
     return [
-        dict(id=i, topic=topic, value=None if status == "OPEN" else value,
-             status=status.split(" (")[0].split(" + ")[0],
-             source_status=status, source_value=value, rationale=rationale,
-             revert=revert, owner_required=status in {"OPEN", "PROPOSED"},
-             refs=["Master Plan v2.2 / Appendix A"])
+        dict(
+            id=i,
+            topic=topic,
+            value=None if status == "OPEN" else value,
+            status=status.split(" (")[0].split(" + ")[0],
+            source_status=status,
+            source_value=value,
+            rationale=rationale,
+            revert=revert,
+            owner_required=status in {"OPEN", "PROPOSED"},
+            refs=["Master Plan v2.2 / Appendix A"],
+        )
         for i, topic, value, status, rationale, revert in rows(MASTER, r"^\| D-\d{3} \|")
     ]
 
 
 def tasks():
     return {
-        cells[0]: dict(title=cells[1], priority=cells[2], dependencies=[
-            f"CX-{i}" for i in re.findall(r"\d{3}", cells[3])
-        ], access=cells[4], gate=cells[5], checks=sorted(set(re.findall(
-            r"\bA\d{2}\b", cells[7]
-        ))))
+        cells[0]: dict(
+            title=cells[1],
+            priority=cells[2],
+            dependencies=[f"CX-{i}" for i in re.findall(r"\d{3}", cells[3])],
+            access=cells[4],
+            gate=cells[5],
+            checks=sorted(set(re.findall(r"\bA\d{2}\b", cells[7]))),
+        )
         for cells in rows(PLAN, r"^\| CX-\d{3} \|.*\| P[0-3] \|")
     }
 
@@ -60,13 +71,18 @@ def trace():
     result = {}
     for key, title, section, tests in rows(MASTER, r"^\| REQ-\d{2} \|"):
         checks = re.findall(r"A\d{2}", tests)
-        matches = {test: [key for key, task in catalog.items() if test in task["checks"]]
-                   for test in checks}
+        matches = {
+            test: [key for key, task in catalog.items() if test in task["checks"]]
+            for test in checks
+        }
         if key in result or not matches or any(not ids for ids in matches.values()):
             raise ValueError(f"Missing or duplicate requirement: {key}")
-        result[key] = dict(title=title, section=section, checks=matches,
-                           gates=sorted({catalog[key]["gate"]
-                                         for ids in matches.values() for key in ids}))
+        result[key] = dict(
+            title=title,
+            section=section,
+            checks=matches,
+            gates=sorted({catalog[key]["gate"] for ids in matches.values() for key in ids}),
+        )
     if len(result) != 37:
         raise ValueError("Requirement catalog mismatch")
     return result
@@ -93,27 +109,28 @@ def lint():
 
 if __name__ == "__main__":
     import argparse
+
     parser = argparse.ArgumentParser()
     parser.add_argument("command", choices=["lint", "trace", "seed"])
     action = parser.parse_args().command
     if action == "seed":
         # JSON encoding is valid YAML 1.2 and avoids implicit scalar coercion.
-        DECISIONS.write_text(json.dumps(decisions(), ensure_ascii=False, indent=2) + "\n",
-                             encoding="utf-8")
+        DECISIONS.write_text(
+            json.dumps(decisions(), ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+        )
         questions = [
-            dict(id=i.replace("*", ""), question=question, blocks=blocks,
-                 does_not_block=nonblocking, status="OPEN")
-            for i, question, blocks, nonblocking in rows(MASTER, r"^\| \*\*OQ-\d \|")
+            dict(
+                id=i.replace("*", ""),
+                question=question,
+                blocks=blocks,
+                does_not_block=nonblocking,
+                status="OPEN",
+            )
+            for i, question, blocks, nonblocking in rows(MASTER, r"^\| \*\*OQ-\d\*\* \|")
         ]
-        if not questions:
-            questions = [
-                dict(id=i.replace("*", ""), question=question, blocks=blocks,
-                     does_not_block=nonblocking, status="OPEN")
-                for i, question, blocks, nonblocking
-                in rows(MASTER, r"^\| \*\*OQ-\d\*\* \|")
-            ]
-        QUESTIONS.write_text(json.dumps(questions, ensure_ascii=False, indent=2) + "\n",
-                             encoding="utf-8")
+        QUESTIONS.write_text(
+            json.dumps(questions, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+        )
     elif action == "trace":
         print(json.dumps(trace(), ensure_ascii=True, indent=2))
     else:

@@ -9,6 +9,11 @@
 **/__pycache__/
 **/node_modules/
 **/dist/
+**/build/
+**/*.egg-info/
+/apps/web/test-results/
+/apps/web/playwright-report/
+/.hypothesis/
 *.log
 .env
 .env.*
