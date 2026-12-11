@@ -57,6 +57,20 @@ h2 { font-size: 1.2rem; margin: 0; }
   padding: .9rem 1rem; }
 dt, small { color: var(--muted); font-size: .88rem; }
 dd { margin: .25rem 0 0; font-weight: 700; }
+.chart {
+  margin-top: 1.5rem; border: 1px solid var(--line); border-radius: 1rem;
+  padding: clamp(1rem, 3vw, 1.5rem); background: var(--panel);
+}
+.chart-heading, .chart-fields { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
+.chart-heading { justify-content: space-between; }
+.chart-fields { margin: 1rem 0; }
+.chart-fields label { display: grid; align-content: end; gap: .25rem; font-size: .88rem; }
+.chart-fields select, .chart-fields input { font: inherit; max-width: 100%; }
+.chart-fields select {
+  border: 1px solid var(--line); border-radius: .4rem; padding: .3rem .6rem;
+  background: var(--panel); color: var(--ink);
+}
+.chart-surface { width: 100%; min-height: 330px; }
 @media (max-width: 540px) {
   .facts { grid-template-columns: 1fr; }
   .status { align-items: flex-start; flex-direction: column; }

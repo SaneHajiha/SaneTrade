@@ -4,6 +4,7 @@ import "@fontsource/vazirmatn/400.css"
 import "@fontsource/vazirmatn/700.css"
 import { getReadiness } from "./api"
 import { fa } from "./fa"
+import { PriceChart } from "./PriceChart"
 import "./style.css"
 
 type State = keyof typeof fa
@@ -13,7 +14,7 @@ const timeFormat = new Intl.DateTimeFormat("fa-IR", {
 })
 
 function App() {
-  const [theme, setTheme] = useState(() => localStorage.getItem("sanetrade-theme") === "light"
+  const [theme, setTheme] = useState<"light" | "dark">(() => localStorage.getItem("sanetrade-theme") === "light"
     ? "light" : "dark")
   const [attempt, retry] = useState(0)
   const [result, setResult] = useState<{ state: State; observed: number | null }>({
@@ -78,6 +79,7 @@ function App() {
           <div><dt>آخرین قیمت</dt><dd><bdi dir="ltr" data-testid="quote">—</bdi></dd></div>
           <div><dt>ثبت تیک</dt><dd>در انتظار اتصال دمو</dd></div>
         </dl>
+        <PriceChart theme={theme} />
       </main>
     </>
   )
