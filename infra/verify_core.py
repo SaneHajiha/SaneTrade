@@ -4,6 +4,7 @@ import json
 import os
 import stat
 import subprocess
+from ipaddress import IPv4Address
 from pathlib import Path
 from urllib.request import urlopen
 
@@ -33,6 +34,12 @@ def verify_config(config: dict) -> None:
     check(set(db.get("networks", {})) == {"database"}, "Unexpected DB network")
     check(set(api.get("networks", {})) == {"database", "panel"}, "Unexpected API network")
     check(config["networks"]["database"]["internal"], "Database network is externally routed")
+    panel_options = config["networks"]["panel"]["driver_opts"]
+    check(
+        panel_options.get("com.docker.network.bridge.host_binding_ipv4") == "127.0.0.1"
+        and panel_options.get("com.docker.network.bridge.enable_ip_masquerade") == "false",
+        "Panel network lacks loopback and no-masquerade controls",
+    )
     check(
         set(api.get("cap_drop", [])) == {"ALL"}
         and api.get("read_only") is True
@@ -88,6 +95,17 @@ def main() -> None:
                 container,
             )
             check(revision == expected, "Container revision differs from expected Git revision")
+            peer = str(IPv4Address(os.environ["SANETRADE_MT5_PEER"]))
+            docker(
+                "exec",
+                container,
+                "/app/.venv/bin/python",
+                "-c",
+                "import socket, sys; conn = socket.socket(); conn.settimeout(3); "
+                "raise SystemExit(conn.connect_ex((sys.argv[1], 22)) == 0)",
+                peer,
+            )
+            print("API container to MT5 management port: denied")
         health = docker("inspect", "-f", "{{.State.Health.Status}}", container)
         check(health == "healthy", f"{service} is {health}")
         print(f"{service}: {health}; bindings: {ports or {}}")

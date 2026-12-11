@@ -26,7 +26,15 @@ def config():
                 "secrets": secret,
             },
         },
-        "networks": {"database": {"internal": True}, "panel": {"internal": True}},
+        "networks": {
+            "database": {"internal": True},
+            "panel": {
+                "driver_opts": {
+                    "com.docker.network.bridge.host_binding_ipv4": "127.0.0.1",
+                    "com.docker.network.bridge.enable_ip_masquerade": "false",
+                }
+            },
+        },
     }
 
 
