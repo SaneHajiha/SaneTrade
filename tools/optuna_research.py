@@ -25,6 +25,8 @@ class Plan:
     seed: int
     candidates: tuple[Candidate, ...]
     pilot_size: int
+    screen_sha256: str | None = None
+    minimum_screen_score: float | None = None
 
     def identity(self, sample: tuple[float, ...]) -> str:
         body = (
@@ -35,6 +37,8 @@ class Plan:
             self.seed,
             self.candidates,
             self.pilot_size,
+            self.screen_sha256,
+            self.minimum_screen_score,
             sample,
         )
         return hashlib.sha256(
@@ -49,6 +53,19 @@ class Section:
     failed: int
     pilot_complete: bool
     best: float | None
+    pruned: int
+    cancelled: bool
+    scores_sha256: str
+
+
+@dataclass(frozen=True)
+class Control:
+    budget: int
+    workers: int
+    deadline: float
+    expand: bool
+    cancel: Callable[[], bool] | None
+    screen: Evaluator | None
 
 
 def _validate(plan: Plan, sample: tuple[float, ...], budget: int, workers: int) -> None:
@@ -96,18 +113,31 @@ def run_section(
     workers: int,
     max_seconds: float,
     expand_after_pilot: bool = False,
+    cancel: Callable[[], bool] | None = None,
+    screen: Evaluator | None = None,
 ) -> Section:
     _validate(plan, sample, budget, workers)
     if not 0 < max_seconds <= 600:
         raise ValueError("Use a bounded invocation timeout")
+    if screen is None:
+        if plan.screen_sha256 is not None or plan.minimum_screen_score is not None:
+            raise ValueError("The preregistered pruning inputs are missing")
+    elif (
+        plan.screen_sha256 is None
+        or len(plan.screen_sha256) != 64
+        or set(plan.screen_sha256) - set("0123456789abcdef")
+        or plan.minimum_screen_score is None
+        or not math.isfinite(plan.minimum_screen_score)
+    ):
+        raise ValueError("Pruning needs a pinned screening objective and finite threshold")
     identity = plan.identity(sample)
     engine = create_engine(dsn, hide_parameters=True, pool_pre_ping=True)
     if engine.dialect.name != "postgresql":
         engine.dispose()
         raise ValueError("Research coordination requires PostgreSQL")
     try:
-        with engine.connect() as control:
-            has_lock = control.scalar(
+        with engine.connect() as connection:
+            has_lock = connection.scalar(
                 text("SELECT pg_try_advisory_lock(hashtextextended(:study, 801))"),
                 {"study": plan.study_name},
             )
@@ -120,13 +150,17 @@ def run_section(
                     sample,
                     evaluator,
                     identity=identity,
-                    budget=budget,
-                    workers=workers,
-                    deadline=monotonic() + max_seconds,
-                    expand=expand_after_pilot,
+                    control=Control(
+                        budget,
+                        workers,
+                        monotonic() + max_seconds,
+                        expand_after_pilot,
+                        cancel,
+                        screen,
+                    ),
                 )
             finally:
-                control.execute(
+                connection.execute(
                     text("SELECT pg_advisory_unlock(hashtextextended(:study, 801))"),
                     {"study": plan.study_name},
                 )
@@ -141,10 +175,7 @@ def _run_locked(
     evaluator: Evaluator,
     *,
     identity: str,
-    budget: int,
-    workers: int,
-    deadline: float,
-    expand: bool,
+    control: Control,
 ) -> Section:
     storage = optuna.storages.RDBStorage(dsn, engine_kwargs={"hide_parameters": True})
     try:
@@ -154,10 +185,7 @@ def _run_locked(
             sample,
             evaluator,
             identity=identity,
-            budget=budget,
-            workers=workers,
-            deadline=deadline,
-            expand=expand,
+            control=control,
         )
     finally:
         storage.engine.dispose()
@@ -170,10 +198,7 @@ def _advance(
     evaluator: Evaluator,
     *,
     identity: str,
-    budget: int,
-    workers: int,
-    deadline: float,
-    expand: bool,
+    control: Control,
 ) -> Section:
     study = optuna.create_study(
         storage=storage,
@@ -181,7 +206,11 @@ def _advance(
         direction="maximize",
         load_if_exists=True,
         sampler=optuna.samplers.RandomSampler(seed=plan.seed),
-        pruner=optuna.pruners.NopPruner(),
+        pruner=(
+            optuna.pruners.ThresholdPruner(lower=plan.minimum_screen_score)
+            if control.screen is not None
+            else optuna.pruners.NopPruner()
+        ),
     )
     trials = study.get_trials(deepcopy=False)
     saved = study.user_attrs.get("research_identity")
@@ -190,6 +219,7 @@ def _advance(
     if saved is None:
         study.set_user_attr("research_identity", identity)
     successes: dict[int, float] = {}
+    pruned: set[int] = set()
     failed = 0
     pending: dict[int, int] = {}
     for row in trials:
@@ -209,23 +239,32 @@ def _advance(
             pending[index] = row.number
         elif row.state == TrialState.FAIL:
             failed += 1
-    pilot_complete = all(i in successes for i in range(plan.pilot_size))
-    if successes.keys() & pending.keys():
-        raise ValueError("A completed candidate is already queued")
-    if expand and not pilot_complete:
+        elif row.state == TrialState.PRUNED:
+            if index in pruned:
+                raise ValueError("Duplicate pruned candidate")
+            pruned.add(index)
+    settled = successes.keys() | pruned
+    pilot_complete = set(range(plan.pilot_size)) <= settled
+    if settled & pending.keys() or successes.keys() & pruned:
+        raise ValueError("A terminal candidate is duplicated")
+    if control.expand and not pilot_complete:
         raise RuntimeError("Full search requires a completed pilot on the same identity")
-    cap = len(plan.candidates) if expand else plan.pilot_size
+    cap = len(plan.candidates) if control.expand else plan.pilot_size
     if any(i >= cap for i in pending):
         raise ValueError("Resume pending full-search trials using the same scope")
     order = sorted(pending, key=pending.__getitem__)
-    order.extend(i for i in range(cap) if i not in successes and i not in pending)
-    missing = order[:budget]
-    with ProcessPoolExecutor(max_workers=workers) as pool:
-        for offset in range(0, len(missing), workers):
-            if monotonic() >= deadline:
+    order.extend(i for i in range(cap) if i not in settled and i not in pending)
+    missing = order[: control.budget]
+    cancelled = False
+    with ProcessPoolExecutor(max_workers=control.workers) as pool:
+        for offset in range(0, len(missing), control.workers):
+            cancelled = monotonic() >= control.deadline or (
+                control.cancel is not None and control.cancel()
+            )
+            if cancelled:
                 break
             active = []
-            for index in missing[offset : offset + workers]:
+            for index in missing[offset : offset + control.workers]:
                 if index not in pending:
                     study.enqueue_trial(
                         {"candidate_index": index}, user_attrs={"candidate_index": index}
@@ -235,10 +274,41 @@ def _advance(
                 if queued != index:
                     study.tell(trial, state=TrialState.FAIL)
                     raise ValueError("Queued trial does not match the preregistered order")
+                stage_evaluator = control.screen or evaluator
                 active.append(
-                    (index, trial, pool.submit(_score, (evaluator, plan.candidates[index], sample)))
+                    (
+                        index,
+                        trial,
+                        pool.submit(_score, (stage_evaluator, plan.candidates[index], sample)),
+                    )
                 )
+            promotions = []
             for index, trial, future in active:
+                try:
+                    value = future.result()
+                except (ArithmeticError, ValueError):
+                    study.tell(trial, state=TrialState.FAIL)
+                    failed += 1
+                else:
+                    if control.screen is None:
+                        study.tell(trial, value)
+                        successes[index] = value
+                    else:
+                        trial.report(value, 0)
+                        if trial.should_prune():
+                            study.tell(trial, state=TrialState.PRUNED)
+                            pruned.add(index)
+                        else:
+                            promotions.append(
+                                (
+                                    index,
+                                    trial,
+                                    pool.submit(
+                                        _score, (evaluator, plan.candidates[index], sample)
+                                    ),
+                                )
+                            )
+            for index, trial, future in promotions:
                 try:
                     value = future.result()
                 except (ArithmeticError, ValueError):
@@ -251,6 +321,11 @@ def _advance(
         identity,
         len(successes),
         failed,
-        all(i in successes for i in range(plan.pilot_size)),
+        set(range(plan.pilot_size)) <= (successes.keys() | pruned),
         max(successes.values(), default=None),
+        len(pruned),
+        cancelled,
+        hashlib.sha256(
+            json.dumps(sorted(successes.items()), separators=(",", ":"), allow_nan=False).encode()
+        ).hexdigest(),
     )

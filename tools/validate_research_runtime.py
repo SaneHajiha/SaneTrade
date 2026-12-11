@@ -2,6 +2,7 @@
 
 import json
 import os
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from importlib.metadata import version
 from uuid import uuid4
@@ -21,6 +22,10 @@ from tools.optuna_research import Plan, run_section
 
 def objective(row: tuple[float, ...], sample: tuple[float, ...]) -> float:
     return -sum((value - row[0]) ** 2 for value in sample)
+
+
+def screening(row: tuple[float, ...], sample: tuple[float, ...]) -> float:
+    return -abs(row[0] - sample[0])
 
 
 def compare_cpcv() -> int:
@@ -138,11 +143,78 @@ def verify_optuna() -> dict[str, object]:
         )
         if (pilot.completed, full.completed, full.best) != (4, 12, 0.0):
             raise ValueError("Unexpected synthetic pilot/resume result")
-        return {"pilot": pilot.completed, "completed": full.completed, "best": full.best}
+        # A separate study and worker count must reproduce every candidate score.
+        single = replace(plan, study_name="synthetic-reproduction")
+        run_section(dsn, single, sample, objective, budget=4, workers=1, max_seconds=45)
+        repeat = run_section(
+            dsn,
+            single,
+            sample,
+            objective,
+            budget=12,
+            workers=1,
+            max_seconds=45,
+            expand_after_pilot=True,
+        )
+        if repeat.scores_sha256 != full.scores_sha256:
+            raise ValueError("Separate steady-seed study changed candidate scores")
+        larger_pilot = verify_pilot(dsn)
+        return {
+            "pilot": pilot.completed,
+            "completed": full.completed,
+            "best": full.best,
+            "reproducible_scores_sha256": full.scores_sha256,
+            "screened_scaling_pilot": larger_pilot,
+        }
     finally:
         with engine.begin() as conn:
             conn.execute(text(f'DROP SCHEMA "{schema}" CASCADE'))
         engine.dispose()
+
+
+def verify_pilot(dsn: str) -> dict[str, object]:
+    candidates = tuple((index / 10.0,) for index in range(100))
+    plan = Plan(
+        "synthetic-screened-100",
+        "train",
+        "c" * 64,
+        "d" * 64,
+        414,
+        candidates,
+        100,
+        "e" * 64,
+        -2.0,
+    )
+    starts = 0
+
+    def cancel() -> bool:
+        nonlocal starts
+        starts += 1
+        return starts >= 2
+
+    sample = (5.0, 5.0, 5.0)
+    options = dict(budget=100, workers=4, max_seconds=120, screen=screening)
+    partial = run_section(dsn, plan, sample, objective, cancel=cancel, **options)
+    if not partial.cancelled or not partial.completed + partial.pruned == 4:
+        raise ValueError("Cancellation lost the completed batch")
+    resumed = run_section(dsn, plan, sample, objective, **options)
+    audit = run_section(dsn, plan, sample, objective, **options)
+    if (
+        not resumed.pilot_complete
+        or resumed.completed != 41
+        or resumed.pruned != 59
+        or resumed.best != 0.0
+        or resumed != audit
+    ):
+        raise ValueError("Pilot pruning or idempotent restart failed")
+    return {
+        "candidates": len(candidates),
+        "workers": 4,
+        "settled_before_cancel": partial.completed + partial.pruned,
+        "computed": resumed.completed,
+        "pruned": resumed.pruned,
+        "idempotent_resume": resumed == audit,
+    }
 
 
 def verify_calibration() -> dict[str, object]:
