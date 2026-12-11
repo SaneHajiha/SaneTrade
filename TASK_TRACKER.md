@@ -2,17 +2,17 @@
 
 | ID | Gate | Status |
 |---|---|---|
-| CX-001 | G0-E | BLOCKED |
+| CX-001 | G0-E | PASS |
 | CX-002 | G0-E | PASS |
 | CX-003 | G0-E | BLOCKED |
 | CX-004 | G0-E | PASS |
 | CX-005 | G0-E | PASS |
-| CX-006 | G0-E | BLOCKED |
+| CX-006 | G0-E | PASS |
 | CX-007 | G0-E | PASS |
 | CX-008 | G0-E | PASS |
 | CX-009 | G0-E | PASS |
 | CX-010 | G0-E | PASS |
-| CX-011 | G0-E | BLOCKED |
+| CX-011 | G0-E | PASS |
 | CX-012 | G0-E | PASS |
 | CX-013 | G0-E | PASS |
 | CX-014 | G0-E | PASS |

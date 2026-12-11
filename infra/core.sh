@@ -10,7 +10,8 @@ case "${1:-}" in
   up)
     "${compose[@]}" build api
     "${compose[@]}" up -d --wait db
-    "${compose[@]}" run --rm --no-deps api /app/.venv/bin/alembic upgrade head
+    "${compose[@]}" run --rm --no-deps -T --interactive=false \
+      api /app/.venv/bin/alembic upgrade head </dev/null
     "${compose[@]}" up -d --no-build --wait
     ;;
   stop)
