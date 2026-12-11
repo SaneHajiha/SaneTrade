@@ -7,7 +7,10 @@ from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
 from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 
+from services.api import research_jobs
+from services.api.audit import append_event, first_invalid_index
 from services.api.db import connect
 from services.api.main import make_app
 from services.api.outbox import claim, deliver, enqueue, run_next
@@ -124,3 +127,67 @@ def test_a11_queue_1000_messages_eight_workers(database):
             is not None
         )
         assert conn.execute(text("SELECT count(*) FROM side_effect")).scalar_one() == 1000
+
+
+def test_synthetic_audit_chain_and_mutation_protection(database):
+    _, engine, _ = database
+
+    def append(index):
+        with engine.begin() as conn:
+            append_event(conn, "SYNTHETIC action", {"index": index, "fraction": -0.0})
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        list(pool.map(append, range(16)))
+
+    for sql in (
+        "UPDATE audit_events SET payload = '{}'",
+        "DELETE FROM audit_events",
+        "TRUNCATE audit_events",
+    ):
+        with pytest.raises(DBAPIError, match="append-only"), engine.begin() as conn:
+            conn.execute(text(sql))
+
+    with engine.begin() as conn:
+        assert first_invalid_index(conn) is None
+        assert conn.scalar(text("SELECT count(*) FROM audit_events")) == 16
+        conn.execute(text("ALTER TABLE audit_events DISABLE TRIGGER protect_audit_events"))
+        conn.execute(text("UPDATE audit_events SET payload = '{}' WHERE chain_index = 7"))
+        assert first_invalid_index(conn) == 7
+
+
+def test_synthetic_research_cancel_checkpoint_and_resume(database):
+    _, engine, _ = database
+    job = uuid4()
+    identity = "a" * 64
+    with engine.begin() as conn:
+        research_jobs.submit(conn, job, identity, 247)
+        research_jobs.submit(conn, job, identity, 247)
+        start = research_jobs.claim(conn, 60)
+        assert start is not None
+        assert research_jobs.checkpoint(conn, start, 2, {"candidate": 7}, lease_seconds=60)
+        assert research_jobs.checkpoint(conn, start, 2, {"candidate": 7}, lease_seconds=60)
+        assert not research_jobs.checkpoint(conn, start, 2, {"candidate": 8}, lease_seconds=60)
+        assert research_jobs.cancel(conn, job)
+        assert not research_jobs.finish(conn, start, {"status": "stale"}, "done")
+        assert research_jobs.resume(conn, job)
+    with engine.begin() as conn:
+        resumed = research_jobs.claim(conn, 60)
+        assert resumed is not None
+        assert resumed.lease_id != start.lease_id
+        assert resumed.input_sha256 == identity and resumed.seed == 247
+        assert resumed.position == 2 and resumed.checkpoint == {"candidate": 7}
+        conn.execute(
+            text("""
+            UPDATE research_jobs SET lease_until=clock_timestamp() WHERE id=:job
+        """),
+            {"job": job},
+        )
+        replacement = research_jobs.claim(conn, 60)
+        assert replacement is not None and replacement.checkpoint == resumed.checkpoint
+        assert not research_jobs.finish(conn, resumed, {"status": "stale"}, "done")
+        assert research_jobs.finish(conn, replacement, {"candidate": 7}, "done")
+        assert not research_jobs.resume(conn, job)
+        assert research_jobs.claim(conn, 60) is None
+        assert conn.scalar(text("SELECT result FROM research_jobs WHERE id=:id"), {"id": job}) == {
+            "candidate": 7,
+        }
