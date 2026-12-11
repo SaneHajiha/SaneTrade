@@ -1,0 +1,14 @@
+{
+  "python": {
+    "certifi": {"license": "MPL-2.0", "adr": "ADR-005", "scope": "unmodified trust bundle"},
+    "hypothesis": {"license": "MPL-2.0", "adr": "ADR-005", "scope": "test only"},
+    "pathspec": {"license": "MPL-2.0", "adr": "ADR-005", "scope": "development tooling only"},
+    "psycopg": {"license": "LGPL-3.0-only", "adr": "ADR-005", "scope": "unmodified dynamically loaded client"},
+    "psycopg-binary": {"license": "LGPL-3.0-only", "adr": "ADR-005", "scope": "unmodified binary wheel with dynamic client libraries"}
+  },
+  "npm": {
+    "@fontsource/vazirmatn": {"license": "OFL-1.1", "adr": "ADR-007", "scope": "unmodified font required by Master Plan §13"},
+    "lightningcss": {"license": "MPL-2.0", "adr": "ADR-005", "scope": "unmodified build-time package"},
+    "lightningcss-*": {"license": "MPL-2.0", "adr": "ADR-005", "scope": "unmodified build-time platform package"}
+  }
+}
