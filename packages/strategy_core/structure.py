@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime
 from decimal import Decimal
@@ -14,6 +15,16 @@ from packages.strategy_core.runs import Direction, RunConfirmed, RunPolicy, RunS
 type Status = Literal["TEMP", "CONFIRMED", "SUPERSEDED", "INVALIDATED", "EXPIRED"]
 type GapPolicy = Literal["count_as_bos", "require_body_cross", "ignore"]
 type MitigationMode = Literal["touch", "wick", "close"]
+type BoundaryKernel = Callable[[int, int, int, int, int, int, bool], tuple[bool, ...]]
+
+
+def boundary_flags(
+    opening: int, high: int, low: int, close: int, near: int, far: int, down: bool
+) -> tuple[bool, ...]:
+    """Classify OHLC relative to an existing box using exact integer ticks."""
+    if down:
+        return close < near, close > far, high > far, low < near, opening < near
+    return close > near, close < far, low < far, high > near, opening > near
 
 
 @dataclass(frozen=True)
@@ -124,6 +135,7 @@ def step_structure(
     *,
     atr_ticks: Decimal | None,
     prior_range: PriorRange | None = None,
+    kernel: BoundaryKernel = boundary_flags,
 ) -> tuple[StructureState, tuple[StructureEvent, ...]]:
     state = prior
     emitted: list[StructureEvent] = []
@@ -154,12 +166,11 @@ def step_structure(
         down = direction == "DOWN"
         ref = reference.lower if down else reference.upper
         far = reference.upper if down else reference.lower
-        continued_close = bar.close_ticks < ref if down else bar.close_ticks > ref
-        reversal = (bar.close_ticks > far if down else bar.close_ticks < far) and active is not None
+        continued_close, against_close, far_wick, same_wick, open_outside = kernel(
+            bar.open_ticks, bar.high_ticks, bar.low_ticks, bar.close_ticks, ref, far, down
+        )
+        reversal = against_close and active is not None
         against: Direction = "UP" if down else "DOWN"
-        far_wick = bar.high_ticks > far if down else bar.low_ticks < far
-        same_wick = bar.low_ticks < ref if down else bar.high_ticks > ref
-        open_outside = bar.open_ticks < ref if down else bar.open_ticks > ref
         continuing = continued_close and (
             active is None or prior.last_break_version != active.version
         )
