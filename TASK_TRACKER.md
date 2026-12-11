@@ -72,7 +72,7 @@
 | CX-074 | G5 | PENDING |
 | CX-075 | G5 | PASS |
 | CX-076 | G5 | PENDING |
-| CX-077 | G5 | PENDING |
+| CX-077 | G5 | PASS |
 | CX-078 | G5 | PENDING |
 | CX-079 | G5 | PENDING |
 | CX-080 | G5 | PENDING |

@@ -15,6 +15,8 @@ from packages.strategy_core.structure import BoxVersion, StructureEvent
 from services.api import research_jobs
 from services.api.audit import append_event, first_invalid_index
 from services.api.db import connect
+from services.api.holdout import claim as claim_holdout
+from services.api.holdout import seal as seal_holdout
 from services.api.main import make_app
 from services.api.outbox import claim, deliver, enqueue, run_next
 from services.api.settings import Settings
@@ -258,3 +260,47 @@ def test_synthetic_preregistration_and_trial_dedup_include_manual_runs(database)
         assert conn.scalar(text("SELECT count(*) FROM research_trials WHERE mode='manual'")) == 1
         with pytest.raises(ValueError, match="immutable"):
             preregister(conn, key, actor, definition.model_copy(update={"objective": "different"}))
+
+
+def test_synthetic_holdout_owner_only_one_use_and_audit(database):
+    _, engine, _ = database
+    owner, observer, hypothesis, vault, object_ref = (uuid4() for _ in range(5))
+    with engine.begin() as conn:
+        for actor, login in ((owner, "synthetic-owner"), (observer, "synthetic-observer")):
+            conn.execute(
+                text("INSERT INTO users(id, login) VALUES(:id, :login)"),
+                {"id": actor, "login": login},
+            )
+        conn.execute(text("INSERT INTO user_roles VALUES(:id, 'owner')"), {"id": owner})
+        preregister(
+            conn,
+            hypothesis,
+            owner,
+            Hypothesis(
+                provenance="SYNTHETIC",
+                statement="A synthetic holdout test",
+                objective="expectancy",
+                dataset_sha256="a" * 64,
+                evaluation_policy_sha256="b" * 64,
+            ),
+        )
+        seal_holdout(
+            conn,
+            actor=owner,
+            holdout=vault,
+            hypothesis=hypothesis,
+            object_ref=object_ref,
+            expected_sha256="c" * 64,
+        )
+        with pytest.raises(PermissionError, match="owner"):
+            claim_holdout(conn, actor=observer, holdout=vault)
+    with engine.begin() as conn:
+        assert claim_holdout(conn, actor=owner, holdout=vault).object_ref == object_ref
+    with engine.begin() as conn:
+        with pytest.raises(PermissionError, match="previously"):
+            claim_holdout(conn, actor=owner, holdout=vault)
+        events = conn.execute(
+            text("SELECT action FROM audit_events ORDER BY chain_index")
+        ).scalars()
+        assert list(events) == ["holdout.sealed", "holdout.claimed"]
+        assert first_invalid_index(conn) is None
