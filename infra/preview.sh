@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+cd -- "$(dirname -- "$0")/.."
+: "${SANETRADE_REVISION:?Supply the exact checked-out Preview commit}"
+: "${SANETRADE_PREVIEW_PASSWORD_FILE:?Supply the protected Preview DB credential file}"
+[[ "$SANETRADE_REVISION" =~ ^[a-f0-9]{40}$ ]]
+
+compose=(docker compose --project-name sanetrade-preview -f compose.preview.yaml)
+if [[ "${SANETRADE_PREVIEW_ENABLE_AUTH:-0}" == 1 ]]; then
+  compose+=(-f compose.preview-auth.yaml)
+fi
+
+case "${1:-}" in
+  up)
+    "${compose[@]}" build panel
+    "${compose[@]}" up -d --wait db
+    "${compose[@]}" run --rm --no-deps -T --interactive=false \
+      panel /app/.venv/bin/alembic upgrade head </dev/null
+    "${compose[@]}" up -d --no-build --wait panel
+    ;;
+  verify)
+    for path in health ready v1/capture-status; do
+      curl -fsS "http://127.0.0.1:8001/$path"
+      printf '\n'
+    done
+    ;;
+  stop)
+    "${compose[@]}" stop panel db
+    ;;
+  *)
+    printf 'Usage: %s up|verify|stop\n' "$0" >&2
+    exit 2
+    ;;
+esac

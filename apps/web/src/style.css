@@ -66,7 +66,7 @@ dd { margin: .25rem 0 0; font-weight: 700; }
 .chart-fields { margin: 1rem 0; }
 .chart-fields label { display: grid; align-content: end; gap: .25rem; font-size: .88rem; }
 .chart-fields select, .chart-fields input { font: inherit; max-width: 100%; }
-.chart-fields select {
+.chart-fields select, .chart-fields input:not([type="file"]) {
   border: 1px solid var(--line); border-radius: .4rem; padding: .3rem .6rem;
   background: var(--panel); color: var(--ink);
 }

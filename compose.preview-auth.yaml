@@ -1,0 +1,13 @@
+services:
+  panel:
+    environment:
+      SANETRADE_AUTH_FILE: /run/secrets/preview_auth
+      SANETRADE_AUTH_COUNTER_FILE: /auth-state/counters.sqlite3
+    secrets: [preview_auth]
+    volumes:
+      - type: bind
+        source: ${SANETRADE_PREVIEW_AUTH_STATE:?Supply a protected Preview auth state directory}
+        target: /auth-state
+secrets:
+  preview_auth:
+    file: ${SANETRADE_PREVIEW_AUTH_FILE:?Supply the owner-provisioned authentication file}

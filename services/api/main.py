@@ -1,11 +1,14 @@
 from collections import defaultdict, deque
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from sqlite3 import Error as SQLiteError
 from time import monotonic
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
 from fastapi import Depends, FastAPI, Query, Request
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -14,6 +17,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.base import RequestResponseEndpoint
 
+from services.api.auth import Auth, LoginBody, LoginResult
 from services.api.capture_status import CaptureStatus, read_capture_status
 from services.api.data_center import ChunkPage, describe_month
 from services.api.db import connect
@@ -44,10 +48,17 @@ def require_role(request: Request, allowed: frozenset[str]) -> bool:
 
 def make_app(settings: Settings | None = None) -> FastAPI:
     config = settings or Settings()
+    if (config.auth_file is None) != (config.auth_counter_file is None):
+        raise ValueError("Authentication provisioning requires both private files")
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.engine = connect(config)
+        app.state.auth = (
+            Auth(config.auth_file, config.auth_counter_file)
+            if config.auth_file is not None and config.auth_counter_file is not None
+            else None
+        )
         try:
             yield
         finally:
@@ -56,6 +67,13 @@ def make_app(settings: Settings | None = None) -> FastAPI:
 
     app = FastAPI(title="SaneTrade API", version="0.1.0", lifespan=lifespan)
     requests: dict[str, deque[float]] = defaultdict(deque)
+
+    @app.exception_handler(RequestValidationError)
+    async def keep_auth_inputs_private(request: Request, error: RequestValidationError) -> Response:
+        if request.url.path == "/v1/auth/login":
+            body = Problem(code="invalid_credentials", correlation_id=request.state.correlation_id)
+            return JSONResponse(body.model_dump(mode="json"), status_code=422)
+        return await request_validation_exception_handler(request, error)
 
     @app.middleware("http")
     async def identify_and_limit(request: Request, call_next: RequestResponseEndpoint) -> Response:
@@ -85,6 +103,11 @@ def make_app(settings: Settings | None = None) -> FastAPI:
             )
         else:
             recent.append(now)
+            auth = app.state.auth
+            authorization = request.headers.get("Authorization", "")
+            scheme, _, bearer = authorization.partition(" ")
+            if auth is not None and scheme.lower() == "bearer" and len(bearer) == 43:
+                request.state.verified_role = auth.role(bearer)
             response = await call_next(request)
         response.headers["X-Correlation-ID"] = str(correlation)
         return response
@@ -96,6 +119,38 @@ def make_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/v1/capture-status", response_model=CaptureStatus)
     def capture_status() -> CaptureStatus:
         return read_capture_status(config.capture_status_file)
+
+    @app.post(
+        "/v1/auth/login",
+        response_model=LoginResult,
+        responses={401: {"model": Problem}, 503: {"model": Problem}},
+    )
+    def login(
+        request: Request, credentials: LoginBody, response: Response
+    ) -> LoginResult | Response:
+        auth: Auth | None = app.state.auth
+        try:
+            result = auth.login(credentials) if auth is not None else None
+        except (OSError, SQLiteError):
+            auth, result = None, None
+        response.headers["Cache-Control"] = "no-store"
+        if result is not None:
+            return result
+        code = "auth_unavailable" if auth is None else "invalid_credentials"
+        data = Problem(code=code, correlation_id=request.state.correlation_id)
+        return JSONResponse(
+            data.model_dump(mode="json"),
+            status_code=503 if auth is None else 401,
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.post("/v1/auth/logout", status_code=204)
+    def logout(request: Request) -> Response:
+        auth: Auth | None = app.state.auth
+        scheme, _, bearer = request.headers.get("Authorization", "").partition(" ")
+        if auth is not None and scheme.lower() == "bearer" and len(bearer) == 43:
+            auth.revoke(bearer)
+        return Response(status_code=204, headers={"Cache-Control": "no-store"})
 
     @app.get("/ready", response_model=Readiness, responses={503: {"model": Readiness}})
     async def ready(response: Response) -> Readiness:

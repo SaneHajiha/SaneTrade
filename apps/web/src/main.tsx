@@ -6,6 +6,7 @@ import { getReadiness } from "./api"
 import { fa } from "./fa"
 import { PriceChart } from "./PriceChart"
 import { CaptureStatus } from "./CaptureStatus"
+import { SecurityPanel } from "./SecurityPanel"
 import "./style.css"
 
 type State = keyof typeof fa
@@ -81,6 +82,7 @@ function App() {
         </dl>
         <CaptureStatus />
         <PriceChart theme={theme} />
+        <SecurityPanel />
       </main>
     </>
   )

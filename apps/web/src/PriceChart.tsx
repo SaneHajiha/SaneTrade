@@ -3,6 +3,7 @@ import { CandlestickSeries, ColorType, createChart } from "lightweight-charts"
 import type { IChartApi, ISeriesApi, Time } from "lightweight-charts"
 import { aggregate, importChart, periods, syntheticChart } from "./chartData"
 import type { Period } from "./chartData"
+import { AnnotationPanel } from "./AnnotationPanel"
 
 export function PriceChart({ theme }: { theme: "dark" | "light" }) {
   const [source, setSource] = useState(syntheticChart)
@@ -12,6 +13,8 @@ export function PriceChart({ theme }: { theme: "dark" | "light" }) {
   const [zone, setZone] = useState("Asia/Tehran")
   const [message, setMessage] = useState("")
   const [loading, setLoading] = useState(false)
+  const [picked, setPicked] = useState<number | null>(null)
+  const [sourceIdentity, setSourceIdentity] = useState("synthetic-v1")
   const container = useRef<HTMLDivElement>(null)
   const api = useRef<IChartApi | null>(null)
   const series = useRef<ISeriesApi<"Candlestick"> | null>(null)
@@ -25,6 +28,9 @@ export function PriceChart({ theme }: { theme: "dark" | "light" }) {
       timeScale: { timeVisible: true, secondsVisible: false },
     })
     api.current = chart
+    chart.subscribeClick(event => {
+      if (typeof event.time === "number") setPicked(event.time)
+    })
     series.current = chart.addSeries(CandlestickSeries, {
       upColor: "#2eaa89", downColor: "#d77958",
       wickUpColor: "#2eaa89", wickDownColor: "#d77958", borderVisible: false,
@@ -65,6 +71,9 @@ export function PriceChart({ theme }: { theme: "dark" | "light" }) {
     setMessage("")
     try {
       const imported = await importChart(file, filePeriod, fileOffset)
+      const checksum = await crypto.subtle.digest("SHA-256", await file.arrayBuffer())
+      setSourceIdentity(Array.from(new Uint8Array(checksum), byte => byte.toString(16).padStart(2, "0")).join(""))
+      setPicked(null)
       setSource(imported)
       setPeriod(current => periods[current] >= periods[imported.period] ? current : imported.period)
     } catch (error) {
@@ -124,6 +133,7 @@ export function PriceChart({ theme }: { theme: "dark" | "light" }) {
         </label>
       </div>
       {message && <p role="alert">{message}</p>}
+      <AnnotationPanel key={sourceIdentity} picked={picked} synthetic={source.synthetic} sourceIdentity={sourceIdentity} />
     </section>
   )
 }
