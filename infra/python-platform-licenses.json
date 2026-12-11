@@ -1,3 +1,4 @@
 {
-  "colorama==0.4.6": "BSD-3-Clause"
+  "colorama==0.4.6": "BSD-3-Clause",
+  "httpx2-jsfetch==1.0": "BSD-3-Clause"
 }

@@ -14,6 +14,7 @@ class Settings(BaseSettings):
 
     database_url: SecretStr | None = Field(default=None, exclude=True, repr=False)
     db_password_file: Path | None = Field(default=None, exclude=True, repr=False)
+    db_host: str = "127.0.0.1"
     db_port: int = Field(default=55432, ge=1, le=65535)
     rate_limit: int = Field(default=120, ge=1)
     rate_window_seconds: int = Field(default=60, ge=1)
@@ -34,7 +35,7 @@ class Settings(BaseSettings):
             "postgresql+psycopg",
             username="sanetrade",
             password=password,
-            host="127.0.0.1",
+            host=self.db_host,
             port=self.db_port,
             database="sanetrade",
         )

@@ -1,0 +1,47 @@
+services:
+  db:
+    ports: !reset []
+    networks: [database]
+    restart: unless-stopped
+    logging: &bounded_logs
+      driver: local
+      options:
+        max-size: "10m"
+        max-file: "3"
+  api:
+    image: sanetrade-core:${SANETRADE_REVISION:?Set the exact source commit}
+    build:
+      context: .
+      dockerfile: infra/Dockerfile.core
+      args:
+        SANETRADE_REVISION: ${SANETRADE_REVISION:?Set the exact source commit}
+    user: "10001:10001"
+    environment:
+      SANETRADE_DB_HOST: db
+      SANETRADE_DB_PORT: "5432"
+      SANETRADE_DB_PASSWORD_FILE: /run/secrets/postgres_password
+      SANETRADE_STATIC_DIR: /app/web
+    ports:
+      - "127.0.0.1:8000:8000"
+    secrets:
+      - postgres_password
+    networks: [database, panel]
+    depends_on:
+      db:
+        condition: service_healthy
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs: ["/tmp:size=32m,mode=1777,noexec,nosuid,nodev"]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "/app/.venv/bin/python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=2).close()"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    logging: *bounded_logs
+networks:
+  database:
+    internal: true
+  panel:
+    internal: true

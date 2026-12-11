@@ -1,0 +1,19 @@
+FROM node:24.22.1-bookworm-slim@sha256:be8204d4bd327363357f532187b752ff62759c31bedf98e9e18fc08c9cbd605c AS panel
+WORKDIR /web
+COPY apps/web/package.json apps/web/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY apps/web/ ./
+RUN npm run build
+
+FROM python:3.12.16-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64
+ARG SANETRADE_REVISION
+LABEL org.opencontainers.image.revision=$SANETRADE_REVISION
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 UV_PYTHON_DOWNLOADS=never
+WORKDIR /app
+COPY pyproject.toml uv.lock ./
+RUN python -m pip install --no-cache-dir uv==0.13.14 && uv sync --locked --no-dev
+COPY services/api /app/services/api
+COPY alembic.ini /app/alembic.ini
+COPY --from=panel /web/dist /app/web
+USER 10001:10001
+CMD ["/app/.venv/bin/python", "-m", "uvicorn", "services.api.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-proxy-headers"]

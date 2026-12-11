@@ -1,11 +1,13 @@
 """Immutable UTC monthly Parquet chunks and verified range reads."""
 
+import errno
 import hashlib
 import json
 import os
 from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
+from shutil import disk_usage
 from tempfile import NamedTemporaryFile
 from typing import Literal
 from uuid import uuid4
@@ -48,7 +50,11 @@ def digest(path: Path) -> str:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def write_chunk(root: Path, table: pa.Table, source: Provenance) -> Path:
+def write_chunk(
+    root: Path, table: pa.Table, source: Provenance, *, min_free_bytes: int = 0
+) -> Path:
+    if min_free_bytes < 0:
+        raise ValueError("The storage reserve cannot be negative")
     if table.num_rows == 0 or not table.schema.equals(SCHEMA):
         raise ValueError("Empty partition or invalid tick schema")
     if any(column.null_count for column in table.columns):
@@ -61,6 +67,8 @@ def write_chunk(root: Path, table: pa.Table, source: Provenance) -> Path:
     relative = Path(f"{first.year:04d}", f"{first.month:02d}", f"{uuid4()}.parquet")
     target = root / relative
     target.parent.mkdir(parents=True, exist_ok=True)
+    if min_free_bytes and disk_usage(target.parent).free < min_free_bytes:
+        raise OSError(errno.ENOSPC, "Configured lake storage reserve breached")
     manifest = target.with_suffix(".json")
     temporary = target.with_suffix(".partial")
     try:
