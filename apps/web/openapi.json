@@ -1,6 +1,43 @@
 {
   "components": {
     "schemas": {
+      "CaptureStatus": {
+        "properties": {
+          "observation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Observation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reasons": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Reasons",
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "unavailable",
+              "stale",
+              "degraded",
+              "active"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "CaptureStatus",
+        "type": "object"
+      },
       "ChunkPage": {
         "properties": {
           "chunks": {
@@ -183,6 +220,120 @@
           }
         },
         "title": "Health",
+        "type": "object"
+      },
+      "Observation": {
+        "additionalProperties": false,
+        "properties": {
+          "capture_state": {
+            "enum": [
+              "CONNECTED",
+              "DISCONNECTED",
+              "PERMISSION_BLOCKED",
+              "UNKNOWN"
+            ],
+            "title": "Capture State",
+            "type": "string"
+          },
+          "capture_utc": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Capture Utc"
+          },
+          "core_free_bytes": {
+            "minimum": 0.0,
+            "title": "Core Free Bytes",
+            "type": "integer"
+          },
+          "dst": {
+            "const": "UNVERIFIED_DST",
+            "title": "Dst",
+            "type": "string"
+          },
+          "last_tick_batch_receipt_utc": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Tick Batch Receipt Utc"
+          },
+          "last_tick_server_msc": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Tick Server Msc"
+          },
+          "observed_rows_with_overlap": {
+            "minimum": 0.0,
+            "title": "Observed Rows With Overlap",
+            "type": "integer"
+          },
+          "replicated_batches": {
+            "minimum": 0.0,
+            "title": "Replicated Batches",
+            "type": "integer"
+          },
+          "transfer_utc": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Transfer Utc"
+          },
+          "unverified_windows": {
+            "minimum": 0.0,
+            "title": "Unverified Windows",
+            "type": "integer"
+          },
+          "windows_free_bytes": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Windows Free Bytes"
+          }
+        },
+        "required": [
+          "replicated_batches",
+          "observed_rows_with_overlap",
+          "unverified_windows",
+          "last_tick_server_msc",
+          "last_tick_batch_receipt_utc",
+          "dst",
+          "transfer_utc",
+          "capture_utc",
+          "capture_state",
+          "windows_free_bytes",
+          "core_free_bytes"
+        ],
+        "title": "Observation",
         "type": "object"
       },
       "Problem": {
@@ -385,6 +536,24 @@
           }
         },
         "summary": "Access Status"
+      }
+    },
+    "/v1/capture-status": {
+      "get": {
+        "operationId": "capture_status_v1_capture_status_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaptureStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Capture Status"
       }
     },
     "/v1/data/chunks": {

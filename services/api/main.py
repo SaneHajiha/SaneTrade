@@ -14,6 +14,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.base import RequestResponseEndpoint
 
+from services.api.capture_status import CaptureStatus, read_capture_status
 from services.api.data_center import ChunkPage, describe_month
 from services.api.db import connect
 from services.api.settings import Settings
@@ -91,6 +92,10 @@ def make_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/health", response_model=Health)
     def health() -> Health:
         return Health()
+
+    @app.get("/v1/capture-status", response_model=CaptureStatus)
+    def capture_status() -> CaptureStatus:
+        return read_capture_status(config.capture_status_file)
 
     @app.get("/ready", response_model=Readiness, responses={503: {"model": Readiness}})
     async def ready(response: Response) -> Readiness:

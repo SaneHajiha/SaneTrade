@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     rate_window_seconds: int = Field(default=60, ge=1)
     static_dir: Path | None = None
     lake_root: Path | None = None
+    capture_status_file: Path | None = None
 
     def connection_url(self) -> str | URL | None:
         if self.database_url is not None:

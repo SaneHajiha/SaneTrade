@@ -5,6 +5,7 @@ import "@fontsource/vazirmatn/700.css"
 import { getReadiness } from "./api"
 import { fa } from "./fa"
 import { PriceChart } from "./PriceChart"
+import { CaptureStatus } from "./CaptureStatus"
 import "./style.css"
 
 type State = keyof typeof fa
@@ -77,8 +78,8 @@ function App() {
           <div><dt>آخرین بررسی</dt><dd>{observed === null ? "—" : timeFormat.format(observed)}
             {observed !== null && <small> تهران</small>}</dd></div>
           <div><dt>آخرین قیمت</dt><dd><bdi dir="ltr" data-testid="quote">—</bdi></dd></div>
-          <div><dt>ثبت تیک</dt><dd>در انتظار اتصال دمو</dd></div>
         </dl>
+        <CaptureStatus />
         <PriceChart theme={theme} />
       </main>
     </>
