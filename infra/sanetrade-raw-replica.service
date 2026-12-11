@@ -1,0 +1,31 @@
+[Unit]
+Description=SaneTrade xChief raw replication receiver
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+StateDirectory=sanetrade-raw-replica
+StateDirectoryMode=0700
+RuntimeDirectory=sanetrade-raw-replica
+RuntimeDirectoryMode=0755
+UMask=0077
+LoadCredential=cert:/opt/sanetrade-raw-replication/server.crt
+LoadCredential=key:/opt/sanetrade-raw-replication/server.key
+LoadCredential=ca:/opt/sanetrade-raw-replication/issuer.crt
+EnvironmentFile=/opt/sanetrade-raw-replication/receiver.env
+ExecStart=/usr/bin/python3 -B /opt/sanetrade-raw-replication/raw_replication.py serve --store /var/lib/sanetrade-raw-replica/ticks.sqlite3 --bind ${CORE_BIND} --peer ${MT5_PEER} --cert %d/cert --key %d/key --ca %d/ca --client-sha256 ${CLIENT_SHA256} --status-file /run/sanetrade-raw-replica/status.json
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_UNIX
+IPAddressDeny=any
+IPAddressAllow=192.168.190.101
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
