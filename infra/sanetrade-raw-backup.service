@@ -1,0 +1,18 @@
+[Unit]
+Description=SaneTrade private raw SQLite backup
+After=sanetrade-raw-replica.service
+
+[Service]
+Type=oneshot
+StateDirectory=sanetrade-raw-backups
+StateDirectoryMode=0700
+UMask=0077
+ExecStart=/usr/bin/python3 -B /opt/sanetrade-raw-replication/backup_raw_replica.py backup /var/lib/sanetrade-raw-replica/ticks.sqlite3 /var/lib/sanetrade-raw-backups
+ProtectSystem=strict
+# SQLite may need to materialize WAL lock sidecars for a read-only online backup.
+ReadWritePaths=/var/lib/private/sanetrade-raw-replica
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+NoNewPrivileges=yes
+TimeoutStartSec=90
