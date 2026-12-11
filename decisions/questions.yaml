@@ -1,0 +1,65 @@
+[
+  {
+    "id": "OQ-1",
+    "question": "یک pip (که برای ۴۰ و ۲۰ pip به کار می‌برید) روی XAUUSD و ۱ اونس چند دلار است؟ (۰٫۰۱ / ۰٫۱ / ۱ یا چیز دیگر)",
+    "blocks": "تأیید baseline، نتایج pip-محور",
+    "does_not_block": "زیرساخت، ضبط، هسته‌ی کاندید",
+    "status": "OPEN"
+  },
+  {
+    "id": "OQ-2",
+    "question": "در شاخه‌ی ATR، تارگت چند ضریب ATR است (۱×، ۲×، یا چیز دیگر)؟",
+    "blocks": "پرتفوی ATR (baseline)",
+    "does_not_block": "Fixed، زیرساخت",
+    "status": "OPEN"
+  },
+  {
+    "id": "OQ-3",
+    "question": "«B» و «Discount مالک» دقیقاً چه نقطه/ناحیه‌ای است؟ (یک جمله + یک نمونه‌ی نمودار)",
+    "blocks": "خرید خلاف روند",
+    "does_not_block": "فروش هم‌جهت",
+    "status": "OPEN"
+  },
+  {
+    "id": "OQ-4",
+    "question": "نمونه‌های حاشیه‌نویسی (حداقل ۱۰ اولیه، هدف ۳۰: ۱۰/۱۰/۱۰) با ابزار پنل",
+    "blocks": "G3b",
+    "does_not_block": "G3a و همه‌ی زیرساخت",
+    "status": "OPEN"
+  },
+  {
+    "id": "OQ-5",
+    "question": "بسته‌ی اقدام مالک: حساب دموی xChief، رمز investor، VM ویندوز (محل/بودجه/سخت‌افزار)، اجازه‌ی ضبط tick روی دمو بدون سفارش",
+    "blocks": "G0-D، G1، ضبط",
+    "does_not_block": "کدنویسی روی mock",
+    "status": "OPEN"
+  },
+  {
+    "id": "OQ-6",
+    "question": "سرمایه، ارز و لوریج هدف برای sizing (اگر با دمو متفاوت است)",
+    "blocks": "گزارش‌های ریسک پولی",
+    "does_not_block": "risk gate (از account_info)",
+    "status": "OPEN"
+  },
+  {
+    "id": "OQ-7",
+    "question": "آیا هدف بهینه‌سازی «امید ریاضی خالص + Calmar» و وین‌ریت ۸۰٪ به‌عنوان هدف گزارشی را می‌پذیرید؟ (B13)",
+    "blocks": "—",
+    "does_not_block": "هیچ (پیش‌فرض اعمال است)",
+    "status": "OPEN"
+  },
+  {
+    "id": "OQ-8",
+    "question": "بودجه و اجازه‌ی منبع تاریخچه‌ی بیرونی و منابع ماکرو (مجوزها)",
+    "blocks": "T2، ماکرو واقعی",
+    "does_not_block": "همه‌ی بقیه",
+    "status": "OPEN"
+  },
+  {
+    "id": "OQ-9",
+    "question": "تأیید چک‌لیست حقوقی/بروکر/مالیاتی و تصمیم micro-live (پیش‌فرض خاموش)",
+    "blocks": "G7، P9",
+    "does_not_block": "توسعه‌ی محلی",
+    "status": "OPEN"
+  }
+]

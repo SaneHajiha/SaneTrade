@@ -1,0 +1,604 @@
+[
+  {
+    "id": "D-001",
+    "topic": "شمارش run5",
+    "value": "واریانت B (رد بدون ریست)",
+    "status": "ENGINEERING_DEFAULT",
+    "source_status": "ENGINEERING_DEFAULT",
+    "source_value": "واریانت B (رد بدون ریست)",
+    "rationale": "نزدیک‌ترین به متن مالک",
+    "revert": "تغییر `run_variant`؛ بازتولید R24",
+    "owner_required": false,
+    "refs": [
+      "Master Plan v2.2 / Appendix A"
+    ]
+  },
+  {
+    "id": "D-002",
+    "topic": "تعداد کندل run",
+    "value": "5",
+    "status": "OWNER",
+    "source_status": "OWNER",
+    "source_value": "5",
+    "rationale": "§3",
+    "revert": "—",
+    "owner_required": false,
+    "refs": [
+      "Master Plan v2.2 / Appendix A"
+    ]
+  },
+  {
+    "id": "D-003",
+    "topic": "inside",
+    "value": "نسبت به کندل بلافاصله قبل؛ برابری=inside",
+    "status": "ENGINEERING_DEFAULT",
+    "source_status": "ENGINEERING_DEFAULT",
+    "source_value": "نسبت به کندل بلافاصله قبل؛ برابری=inside",
+    "rationale": "متن مالک",
+    "revert": "`inside_ref`/`inside_strict`",
+    "owner_required": false,
+    "refs": [
+      "Master Plan v2.2 / Appendix A"
+    ]
+  },
+  {
+    "id": "D-004",
+    "topic": "آستانه‌ی دوجی",
+    "value": "`doji_body_ratio=0.10`؛ جاروب 0.05–0.20",
+    "status": "RESEARCH_CANDIDATE",
+    "source_status": "RESEARCH_CANDIDATE",
+    "source_value": "`doji_body_ratio=0.10`؛ جاروب 0.05–0.20",
+    "rationale": "مالک عدد نداده",
+    "revert": "R09",
+    "owner_required": false,
+    "refs": [
+      "Master Plan v2.2 / Appendix A"
+    ]
+  },
+  {
+    "id": "D-005",
+    "topic": "`run_max_span`",
+    "value": "خاموش؛ جاروب 8/12/20/40",
+    "status": "RESEARCH_CANDIDATE",
+    "source_status": "RESEARCH_CANDIDATE",
+    "source_value": "خاموش؛ جاروب 8/12/20/40",
+    "rationale": "وفاداری به متن؛ NF-05",
+    "revert": "R24",
+    "owner_required": false,
+    "refs": [
+      "Master Plan v2.2 / Appendix A"
+    ]
+  },
+  {
+    "id": "D-006",
+    "topic": "هندسه",
+    "value": "G2 با fallback G2b؛ G1/G3 کنترل",
+    "status": "RESEARCH_CANDIDATE",
+    "source_status": "RESEARCH_CANDIDATE",
+    "source_value": "G2 با fallback G2b؛ G1/G3 کنترل",
+    "rationale": "v2.1 §21",
+    "revert": "R23 + G3b",
+    "owner_required": false,
+    "refs": [
+      "Master Plan v2.2 / Appendix A"
+    ]
+  },
+  {
+    "id": "D-007",
+    "topic": "فیلتر ارتفاع باکس",
+    "value": "خاموش؛ جاروب 0.5–4×ATR",
+    "status": "RESEARCH_CANDIDATE",
+    "source_status": "RESEARCH_CANDIDATE",
+    "source_value": "خاموش؛ جاروب 0.5–4×ATR",
+    "rationale": "NF-06",
+    "revert": "R23",
+    "owner_required": false,
+    "refs": [
+      "Master Plan v2.2 / Appendix A"
+    ]
+  },
+  {
+    "id": "D-008",
+    "topic": "تعریف B",
+    "value": "نقطه‌ی انتهایی حرکت",
+    "status": "RESEARCH_CANDIDATE",
+    "source_status": "RESEARCH_CANDIDATE",
+    "source_value": "نقطه‌ی انتهایی حرکت",
+    "rationale": "فرضیه تا OQ-3",
+    "revert": "OQ-3",
+    "owner_required": false,
+    "refs": [
+      "Master Plan v2.2 / Appendix A"
+    ]
+  },
+  {
+    "id": "D-009",
+    "topic": "BOS",
+    "value": "کلوز اکیداً فراتر از مرجع قبل از کندل",
+    "status": "OWNER",
+    "source_status": "OWNER + مهندسی",
+    "source_value": "کلوز اکیداً فراتر از مرجع قبل از کندل",
+    "rationale": "§3",
+    "revert": "—",
+    "owner_required": false,
+    "refs": [
+      "Master Plan v2.2 / Appendix A"
+    ]
+  },
+  {
+    "id": "D-010",
+    "topic": "گپ",
+    "value": "`count_as_bos` + فیلتر فاصله",
+    "status": "RESEARCH_CANDIDATE",
+    "source_status": "RESEARCH_CANDIDATE",
+    "source_value": "`count_as_bos` + فیلتر فاصله",
+    "rationale": "v2.1",
+    "revert": "R18",
+    "owner_required": false,
+    "refs": [
+      "Master Plan v2.2 / Appendix A"
+    ]
+  },
+  {
+    "id": "D-011",
+    "topic": "چرخه‌ی عمر",
+    "value": "نمودار §3A.6",
+    "status": "ENGINEERING_DEFAULT",
+    "source_status": "ENGINEERING_DEFAULT",
+    "source_value": "نمودار §3A.6",
+    "rationale": "رفع C7",
+    "revert": "A34",
+    "owner_required": false,
+    "refs": [
+      "Master Plan v2.2 / Appendix A"
+    ]
+  },
+  {
+    "id": "D-012",
+    "topic": "فاصله‌ی ورود",
+    "value": "0.25×ATR_H4؛ جاروب 0.05/0.1/0.25/0.5",
+    "status": "RESEARCH_CANDIDATE",
+    "source_status": "RESEARCH_CANDIDATE",
+    "source_value": "0.25×ATR_H4؛ جاروب 0.05/0.1/0.25/0.5",
+    "rationale": "مالک عدد نداده",
+    "revert": "R18",
+    "owner_required": false,
+    "refs": [
+      "Master Plan v2.2 / Appendix A"
+    ]
+  },
+  {
+    "id": "D-013",
+    "topic": "مرجع SL فروش",
+    "value": "fill؛ BOS واریانت",
+    "status": "ENGINEERING_DEFAULT",
+    "source_status": "ENGINEERING_DEFAULT",
+    "source_value": "fill؛ BOS واریانت",
+    "rationale": "RR ثابت",
+    "revert": "R01",
+    "owner_required": false,
+    "refs": [
+      "Master Plan v2.2 / Appendix A"
+    ]
+  },
+  {
+    "id": "D-014",
+    "topic": "TP هنگام lift",
+    "value": "ثابت؛ پویا واریانت",
+    "status": "ENGINEERING_DEFAULT",
+    "source_status": "ENGINEERING_DEFAULT",
+    "source_value": "ثابت؛ پویا واریانت",
+    "rationale": "بی‌ابهام",
+    "revert": "R20",
+    "owner_required": false,
+    "refs": [
+      "Master Plan v2.2 / Appendix A"
+    ]
+  },
+  {
+    "id": "D-015",
+    "topic": "expiry/reconfirm",
+    "value": "3 کندل H4؛ بعد از بازگشت تأیید مجدد؛ جاروب 1/2/3/6/12",
+    "status": "RESEARCH_CANDIDATE",
+    "source_status": "RESEARCH_CANDIDATE",
+    "source_value": "3 کندل H4؛ بعد از بازگشت تأیید مجدد؛ جاروب 1/2/3/6/12",
+    "rationale": "مالک عدد نداده",
+    "revert": "R19",
+    "owner_required": false,
+    "refs": [
+      "Master Plan v2.2 / Appendix A"
+    ]
+  },
+  {
+    "id": "D-016",
+    "topic": "pip_size",
+    "value": null,
+    "status": "OPEN",
+    "source_status": "OPEN",
+    "source_value": "بدون پیش‌فرض؛ {0.01، 0.1، 1.0}",
+    "rationale": "NF-02",
+    "revert": "OQ-1",
+    "owner_required": true,
+    "refs": [
+      "Master Plan v2.2 / Appendix A"
+    ]
+  },
+  {
+    "id": "D-017",
+    "topic": "ATR",
+    "value": "`sma_tr` (هم‌خوان با ATR.mq5)؛ wilder واریانت",
+    "status": "ENGINEERING_DEFAULT",
+    "source_status": "ENGINEERING_DEFAULT (VERIFIED منبع)",
+    "source_value": "`sma_tr` (هم‌خوان با ATR.mq5)؛ wilder واریانت",
+    "rationale": "NF-09",
+    "revert": "A45",
+    "owner_required": false,
+    "refs": [
+      "Master Plan v2.2 / Appendix A"
+    ]
+  },
+  {
+    "id": "D-018",
+    "topic": "TP شاخه‌ی ATR",
+    "value": null,
+    "status": "OPEN",
+    "source_status": "OPEN",
+    "source_value": "1×ATR و 2×ATR؛ بدون پیش‌فرض نهایی",
+    "rationale": "NF-07",
+    "revert": "OQ-2",
+    "owner_required": true,
+    "refs": [
+      "Master Plan v2.2 / Appendix A"
+    ]
+  },
+  {
+    "id": "D-019",
+    "topic": "تقارن",
+    "value": "آینه‌ی کامل در sandbox",
+    "status": "ENGINEERING_DEFAULT",
+    "source_status": "ENGINEERING_DEFAULT",
+    "source_value": "آینه‌ی کامل در sandbox",
+    "rationale": "STR-04",
+    "revert": "A59؛ تأیید مالک جدا",
+    "owner_required": false,
+    "refs": [
+      "Master Plan v2.2 / Appendix A"
+    ]
+  },
+  {
+    "id": "D-020",
+    "topic": "هدف",
+    "value": "expectancy+Calmar با قید؛ ۸۰٪ گزارشی",
+    "status": "ENGINEERING_DEFAULT",
+    "source_status": "ENGINEERING_DEFAULT",
+    "source_value": "expectancy+Calmar با قید؛ ۸۰٪ گزارشی",
+    "rationale": "STR-05",
+    "revert": "OQ-7",
+    "owner_required": false,
+    "refs": [
+      "Master Plan v2.2 / Appendix A"
+    ]
+  },
+  {
+    "id": "D-021",
+    "topic": "آخر هفته",
+    "value": "60 دقیقه قبل از پایان آخرین جلسه؛ 30/60/120",
+    "status": "RESEARCH_CANDIDATE",
+    "source_status": "RESEARCH_CANDIDATE",
+    "source_value": "60 دقیقه قبل از پایان آخرین جلسه؛ 30/60/120",
+    "rationale": "DAT-08",
+    "revert": "R10",
+    "owner_required": false,
+    "refs": [
+      "Master Plan v2.2 / Appendix A"
+    ]
+  },
+  {
+    "id": "D-022",
+    "topic": "مبنای reset ریسک",
+    "value": "روز معاملاتی بروکر؛ UTC واریانت",
+    "status": "ENGINEERING_DEFAULT",
+    "source_status": "ENGINEERING_DEFAULT",
+    "source_value": "روز معاملاتی بروکر؛ UTC واریانت",
+    "rationale": "NF-11",
+    "revert": "`risk_day_anchor`",
+    "owner_required": false,
+    "refs": [
+      "Master Plan v2.2 / Appendix A"
+    ]
+  },
+  {
+    "id": "D-023",
+    "topic": "equity",
+    "value": "شامل شناور",
+    "status": "ENGINEERING_DEFAULT",
+    "source_status": "ENGINEERING_DEFAULT",
+    "source_value": "شامل شناور",
+    "rationale": "محافظه‌کارانه",
+    "revert": "پارامتر",
+    "owner_required": false,
+    "refs": [
+      "Master Plan v2.2 / Appendix A"
+    ]
+  },
+  {
+    "id": "D-024",
+    "topic": "مجموعه‌ی ریسک پژوهشی",
+    "value": "0.5٪ هر معامله، 1٪ روز، 2٪ هفته، 5٪ ماه، DD هشدار 5٪ توقف 10٪؛ ۳٪/۲٪ مالک نیز اعمال",
+    "status": "ENGINEERING_DEFAULT",
+    "source_status": "ENGINEERING_DEFAULT",
+    "source_value": "0.5٪ هر معامله، 1٪ روز، 2٪ هفته، 5٪ ماه، DD هشدار 5٪ توقف 10٪؛ ۳٪/۲٪ مالک نیز اعمال",
+    "rationale": "v2.1",
+    "revert": "پارامتر",
+    "owner_required": false,
+    "refs": [
+      "Master Plan v2.2 / Appendix A"
+    ]
+  },
+  {
+    "id": "D-025",
+    "topic": "تأخیر تأیید انسانی",
+    "value": "0/30/120/600 ثانیه",
+    "status": "RESEARCH_CANDIDATE",
+    "source_status": "RESEARCH_CANDIDATE",
+    "source_value": "0/30/120/600 ثانیه",
+    "rationale": "EXE-01",
+    "revert": "لاگ تأخیر واقعی",
+    "owner_required": false,
+    "refs": [
+      "Master Plan v2.2 / Appendix A"
+    ]
+  },
+  {
+    "id": "D-026",
+    "topic": "لایه‌های شواهد",
+    "value": "T0/T1/T2",
+    "status": "ENGINEERING_DEFAULT",
+    "source_status": "ENGINEERING_DEFAULT",
+    "source_value": "T0/T1/T2",
+    "rationale": "NF-18",
+    "revert": "—",
+    "owner_required": false,
+    "refs": [
+      "Master Plan v2.2 / Appendix A"
+    ]
+  },
+  {
+    "id": "D-027",
+    "topic": "تفکیک سیگنال/نتیجه",
+    "value": "S → O → T",
+    "status": "ENGINEERING_DEFAULT",
+    "source_status": "ENGINEERING_DEFAULT",
+    "source_value": "S → O → T",
+    "rationale": "NF-01",
+    "revert": "S3",
+    "owner_required": false,
+    "refs": [
+      "Master Plan v2.2 / Appendix A"
+    ]
+  },
+  {
+    "id": "D-028",
+    "topic": "هسته",
+    "value": "numba، منبع واحد دو‌حالته؛ Rust در صورت رد S3",
+    "status": "ENGINEERING_DEFAULT",
+    "source_status": "ENGINEERING_DEFAULT",
+    "source_value": "numba، منبع واحد دو‌حالته؛ Rust در صورت رد S3",
+    "rationale": "NF-03",
+    "revert": "ADR",
+    "owner_required": false,
+    "refs": [
+      "Master Plan v2.2 / Appendix A"
+    ]
+  },
+  {
+    "id": "D-029",
+    "topic": "UI",
+    "value": "Vite + React + TS",
+    "status": "ENGINEERING_DEFAULT",
+    "source_status": "ENGINEERING_DEFAULT",
+    "source_value": "Vite + React + TS",
+    "rationale": "NF-15",
+    "revert": "ADR",
+    "owner_required": false,
+    "refs": [
+      "Master Plan v2.2 / Appendix A"
+    ]
+  },
+  {
+    "id": "D-030",
+    "topic": "DB/صف",
+    "value": "PostgreSQL + SKIP LOCKED + outbox",
+    "status": "ENGINEERING_DEFAULT",
+    "source_status": "ENGINEERING_DEFAULT",
+    "source_value": "PostgreSQL + SKIP LOCKED + outbox",
+    "rationale": "ARC-05",
+    "revert": "ADR",
+    "owner_required": false,
+    "refs": [
+      "Master Plan v2.2 / Appendix A"
+    ]
+  },
+  {
+    "id": "D-031",
+    "topic": "راز",
+    "value": "SOPS+age (dev)، DPAPI+ACL (VM)",
+    "status": "ENGINEERING_DEFAULT",
+    "source_status": "ENGINEERING_DEFAULT",
+    "source_value": "SOPS+age (dev)، DPAPI+ACL (VM)",
+    "rationale": "SEC-01",
+    "revert": "ADR",
+    "owner_required": false,
+    "refs": [
+      "Master Plan v2.2 / Appendix A"
+    ]
+  },
+  {
+    "id": "D-032",
+    "topic": "notifier",
+    "value": "بله با polling؛ fallback ایمیل/تلگرام",
+    "status": "ENGINEERING_DEFAULT",
+    "source_status": "ENGINEERING_DEFAULT",
+    "source_value": "بله با polling؛ fallback ایمیل/تلگرام",
+    "rationale": "NF-14",
+    "revert": "آداپتر",
+    "owner_required": false,
+    "refs": [
+      "Master Plan v2.2 / Appendix A"
+    ]
+  },
+  {
+    "id": "D-033",
+    "topic": "AI",
+    "value": "PydanticAI؛ دو شورا؛ مسیریاب قطعی",
+    "status": "ENGINEERING_DEFAULT",
+    "source_status": "ENGINEERING_DEFAULT",
+    "source_value": "PydanticAI؛ دو شورا؛ مسیریاب قطعی",
+    "rationale": "NF-12",
+    "revert": "ADR",
+    "owner_required": false,
+    "refs": [
+      "Master Plan v2.2 / Appendix A"
+    ]
+  },
+  {
+    "id": "D-034",
+    "topic": "مجوز",
+    "value": "ماتریس §۱۴.۲",
+    "status": "ENGINEERING_DEFAULT",
+    "source_status": "ENGINEERING_DEFAULT",
+    "source_value": "ماتریس §۱۴.۲",
+    "rationale": "NF-16",
+    "revert": "ADR",
+    "owner_required": false,
+    "refs": [
+      "Master Plan v2.2 / Appendix A"
+    ]
+  },
+  {
+    "id": "D-035",
+    "topic": "پایتون",
+    "value": "3.12 + uv + lock هش‌دار",
+    "status": "ENGINEERING_DEFAULT",
+    "source_status": "ENGINEERING_DEFAULT",
+    "source_value": "3.12 + uv + lock هش‌دار",
+    "rationale": "NF-24",
+    "revert": "—",
+    "owner_required": false,
+    "refs": [
+      "Master Plan v2.2 / Appendix A"
+    ]
+  },
+  {
+    "id": "D-036",
+    "topic": "آمار",
+    "value": "purge/CPCV/DSR/PBO داخلی؛ arch برای SPA/StepM/MCS",
+    "status": "ENGINEERING_DEFAULT",
+    "source_status": "ENGINEERING_DEFAULT (VERIFIED API)",
+    "source_value": "purge/CPCV/DSR/PBO داخلی؛ arch برای SPA/StepM/MCS",
+    "rationale": "NF-10",
+    "revert": "ADR",
+    "owner_required": false,
+    "refs": [
+      "Master Plan v2.2 / Appendix A"
+    ]
+  },
+  {
+    "id": "D-037",
+    "topic": "سناریوهای هزینه",
+    "value": "low/base/high به‌صورت ضریب از اسپرد مشاهده‌شده (مقدار ضریب پس از داده)",
+    "status": "RESEARCH_CANDIDATE",
+    "source_status": "RESEARCH_CANDIDATE",
+    "source_value": "low/base/high به‌صورت ضریب از اسپرد مشاهده‌شده (مقدار ضریب پس از داده)",
+    "rationale": "DAT-06",
+    "revert": "A21",
+    "owner_required": false,
+    "refs": [
+      "Master Plan v2.2 / Appendix A"
+    ]
+  },
+  {
+    "id": "D-038",
+    "topic": "RPO/RTO",
+    "value": "15 دقیقه / 2 ساعت (پیشنهادی)",
+    "status": "PROPOSED",
+    "source_status": "PROPOSED",
+    "source_value": "15 دقیقه / 2 ساعت (پیشنهادی)",
+    "rationale": "OPS",
+    "revert": "restore drill",
+    "owner_required": true,
+    "refs": [
+      "Master Plan v2.2 / Appendix A"
+    ]
+  },
+  {
+    "id": "D-039",
+    "topic": "Monte Carlo",
+    "value": "≥10٬۰۰۰ مسیر؛ block bootstrap با طول بهینه",
+    "status": "ENGINEERING_DEFAULT",
+    "source_status": "ENGINEERING_DEFAULT",
+    "source_value": "≥10٬۰۰۰ مسیر؛ block bootstrap با طول بهینه",
+    "rationale": "RES-11",
+    "revert": "—",
+    "owner_required": false,
+    "refs": [
+      "Master Plan v2.2 / Appendix A"
+    ]
+  },
+  {
+    "id": "D-040",
+    "topic": "بودجه‌ی trial",
+    "value": "pilot 100–1000؛ سقف 100k پس از S3",
+    "status": "ENGINEERING_DEFAULT",
+    "source_status": "ENGINEERING_DEFAULT",
+    "source_value": "pilot 100–1000؛ سقف 100k پس از S3",
+    "rationale": "ARC-04",
+    "revert": "—",
+    "owner_required": false,
+    "refs": [
+      "Master Plan v2.2 / Appendix A"
+    ]
+  },
+  {
+    "id": "D-041",
+    "topic": "مرز رویدادمحور",
+    "value": "لاگ append-only برای market/structure/signal/order",
+    "status": "ENGINEERING_DEFAULT",
+    "source_status": "ENGINEERING_DEFAULT",
+    "source_value": "لاگ append-only برای market/structure/signal/order",
+    "rationale": "NF-19",
+    "revert": "ADR",
+    "owner_required": false,
+    "refs": [
+      "Master Plan v2.2 / Appendix A"
+    ]
+  },
+  {
+    "id": "D-042",
+    "topic": "سخت‌افزار",
+    "value": "8 vCPU / 32GB / 1TB SSD + Windows VM جدا (ضمانت نیست)",
+    "status": "RESEARCH_CANDIDATE",
+    "source_status": "RESEARCH_CANDIDATE",
+    "source_value": "8 vCPU / 32GB / 1TB SSD + Windows VM جدا (ضمانت نیست)",
+    "rationale": "B11",
+    "revert": "S3",
+    "owner_required": false,
+    "refs": [
+      "Master Plan v2.2 / Appendix A"
+    ]
+  },
+  {
+    "id": "D-043",
+    "topic": "اجرای سفارش",
+    "value": "ممنوع تا P9 و تصمیم مالک؛ SL همراه سفارش",
+    "status": "ENGINEERING_DEFAULT",
+    "source_status": "ENGINEERING_DEFAULT",
+    "source_value": "ممنوع تا P9 و تصمیم مالک؛ SL همراه سفارش",
+    "rationale": "§0.3",
+    "revert": "—",
+    "owner_required": false,
+    "refs": [
+      "Master Plan v2.2 / Appendix A"
+    ]
+  }
+]
