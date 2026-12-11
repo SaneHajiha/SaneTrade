@@ -12,7 +12,7 @@ from packages.strategy_core.costs import ObservedQuote, Rollover, Scenario
 from packages.strategy_core.signals import ExitPlan, Signal, plan_exits
 
 type Portfolio = Literal["FIXED", "ATR"]
-type ExitReason = Literal["STOP", "TARGET", "AMBIGUOUS", "OPEN", "BUSY", "UNFILLED"]
+type ExitReason = Literal["STOP", "TARGET", "OTHER_EXIT", "AMBIGUOUS", "OPEN", "BUSY", "UNFILLED"]
 
 
 @dataclass(frozen=True)

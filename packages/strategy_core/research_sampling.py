@@ -68,8 +68,10 @@ def combinatorial_purged(
     _validate_labels(labels, embargo)
     if not 1 <= test_groups < groups <= len(labels):
         raise ValueError("Unsupported combinatorial split")
+    fold_size = len(labels) // groups
     boundaries = tuple(
-        range(i * len(labels) // groups, (i + 1) * len(labels) // groups) for i in range(groups)
+        range(i * fold_size, (i + 1) * fold_size if i + 1 < groups else len(labels))
+        for i in range(groups)
     )
     folds = []
     for held in combinations(boundaries, test_groups):

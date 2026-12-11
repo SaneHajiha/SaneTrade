@@ -65,6 +65,30 @@ class RiskDecision:
     net_reward_risk: Decimal | None = None
 
 
+def stop_reentry(
+    *,
+    now: datetime,
+    ledger_current: bool,
+    last_stop_at: datetime | None,
+    minimum_cooldown: timedelta | None,
+    manual_review_at: datetime | None,
+) -> str:
+    """Evaluate one portfolio's prior stop without approving any execution."""
+    at = utc(now)
+    if not ledger_current:
+        return "UNKNOWN_STOP_HISTORY"
+    if last_stop_at is None:
+        return "NO_PRIOR_STOP"
+    stopped = utc(last_stop_at)
+    if stopped > at or minimum_cooldown is None or minimum_cooldown <= timedelta():
+        return "UNKNOWN_STOP_HISTORY"
+    if at - stopped < minimum_cooldown:
+        return "COOLDOWN"
+    if manual_review_at is None or not stopped < utc(manual_review_at) <= at:
+        return "MANUAL_REVIEW_REQUIRED"
+    return "RESEARCH_REVIEWED"
+
+
 def _round_grid(value: Decimal, gap: Decimal, rounding: str) -> Decimal:
     return (value / gap).to_integral_value(rounding=rounding) * gap
 
