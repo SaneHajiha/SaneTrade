@@ -45,7 +45,7 @@
 | CX-045 | G3a | PENDING |
 | CX-046 | G3a | PENDING |
 | CX-047 | G3a | PENDING |
-| CX-048 | G0-D | BLOCKED |
+| CX-048 | G0-D | PASS |
 | CX-049 | G3a | PENDING |
 | CX-050 | G3a | PENDING |
 | CX-051 | G3a | PENDING |
