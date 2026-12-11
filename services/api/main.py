@@ -17,6 +17,8 @@ from starlette.middleware.base import RequestResponseEndpoint
 from services.api.data_center import ChunkPage, describe_month
 from services.api.db import connect
 from services.api.settings import Settings
+from services.api.telemetry import install as install_telemetry
+from services.api.telemetry import queue_metrics
 
 
 class Health(BaseModel):
@@ -138,8 +140,24 @@ def make_app(settings: Settings | None = None) -> FastAPI:
             return JSONResponse(body.model_dump(mode="json"), status_code=503)
         return describe_month(config.lake_root, year, month, page, size)
 
+    @app.get("/metrics", responses={403: {"model": Problem}, 503: {"model": Problem}})
+    def metrics(request: Request) -> Response:
+        if not authorized(request):
+            body = Problem(code="forbidden", correlation_id=request.state.correlation_id)
+            return JSONResponse(body.model_dump(mode="json"), status_code=403)
+        engine = app.state.engine
+        if engine is not None:
+            try:
+                with engine.connect() as conn:
+                    return Response(queue_metrics(conn), media_type="text/plain")
+            except SQLAlchemyError:
+                pass
+        body = Problem(code="metrics_unavailable", correlation_id=request.state.correlation_id)
+        return JSONResponse(body.model_dump(mode="json"), status_code=503)
+
     if config.static_dir is not None:
         app.mount("/", StaticFiles(directory=config.static_dir, html=True), name="panel")
+    install_telemetry(app)
     return app
 
 

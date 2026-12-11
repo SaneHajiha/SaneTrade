@@ -15,6 +15,7 @@ from services.api.db import connect
 from services.api.main import make_app
 from services.api.outbox import claim, deliver, enqueue, run_next
 from services.api.settings import Settings
+from services.api.telemetry import queue_metrics
 
 pytestmark = pytest.mark.postgres
 
@@ -191,3 +192,18 @@ def test_synthetic_research_cancel_checkpoint_and_resume(database):
         assert conn.scalar(text("SELECT result FROM research_jobs WHERE id=:id"), {"id": job}) == {
             "candidate": 7,
         }
+
+
+def test_synthetic_due_queue_lag_gauges(database):
+    _, engine, _ = database
+    with engine.begin() as conn:
+        assert "\nsanetrade_queue_due 0\n" in queue_metrics(conn)
+        key = uuid4()
+        enqueue(conn, key, "SYNTHETIC", {})
+        conn.execute(
+            text("UPDATE outbox SET created_at=now() - interval '30 seconds' WHERE id=:id"),
+            {"id": key},
+        )
+        assert "\nsanetrade_queue_due 1\n" in queue_metrics(conn)
+        value = queue_metrics(conn).splitlines()[-1].split()[-1]
+        assert float(value) >= 30
