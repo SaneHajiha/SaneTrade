@@ -2,8 +2,11 @@ import { useState } from "react"
 import type { FormEvent } from "react"
 import type { components } from "./api-schema"
 
-export function SecurityPanel() {
-  const [session, setSession] = useState<components["schemas"]["LoginResult"] | null>(null)
+type Login = components["schemas"]["LoginResult"]
+
+export function SecurityPanel({ session, setSession }: {
+  session: Login | null; setSession: (session: Login | null) => void
+}) {
   const [notice, setNotice] = useState("")
   const [working, setWorking] = useState(false)
 

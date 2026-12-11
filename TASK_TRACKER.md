@@ -73,12 +73,12 @@
 | CX-075 | G5 | PASS |
 | CX-076 | G5 | PENDING |
 | CX-077 | G5 | PASS |
-| CX-078 | G5 | PENDING |
+| CX-078 | G5 | PASS |
 | CX-079 | G5 | PENDING |
 | CX-080 | G5 | PENDING |
 | CX-081 | G6 | PASS |
 | CX-082 | G6 | PENDING |
-| CX-083 | G6 | PENDING |
+| CX-083 | G6 | PASS |
 | CX-084 | G6 | PENDING |
 | CX-085 | G6 | PENDING |
 | CX-086 | G6 | PENDING |

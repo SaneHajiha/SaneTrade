@@ -7,7 +7,10 @@ import { fa } from "./fa"
 import { PriceChart } from "./PriceChart"
 import { ResearchPanel } from "./ResearchPanel"
 import { CaptureStatus } from "./CaptureStatus"
+import { DataCenter } from "./DataCenter"
 import { SecurityPanel } from "./SecurityPanel"
+import { Workspace } from "./Workspace"
+import type { components } from "./api-schema"
 import "./style.css"
 
 type State = keyof typeof fa
@@ -17,6 +20,7 @@ const timeFormat = new Intl.DateTimeFormat("fa-IR", {
 })
 
 function App() {
+  const [session, setSession] = useState<components["schemas"]["LoginResult"] | null>(null)
   const [theme, setTheme] = useState<"light" | "dark">(() => localStorage.getItem("sanetrade-theme") === "light"
     ? "light" : "dark")
   const [attempt, retry] = useState(0)
@@ -84,7 +88,19 @@ function App() {
         <CaptureStatus />
         <PriceChart theme={theme} />
         <ResearchPanel theme={theme} />
-        <SecurityPanel />
+        <SecurityPanel session={session} setSession={setSession} />
+        <Workspace session={session} />
+        {session && <DataCenter key={session.access_token} token={session.access_token} />}
+        <section className="chart" aria-labelledby="help-title">
+          <h2 id="help-title">راهنمای اتصال و پژوهش</h2>
+          <ol>
+            <li>برای Preview از تونل مدیریتی SSH به پورت محلی <bdi>18001</bdi> استفاده کنید.</li>
+            <li>در Windows، ترمینال xChief را با دسترسی Investor باز بگذارید و وضعیت ضبط را در داشبورد بررسی کنید.</li>
+            <li>برای ذخیرهٔ نسخه، پردازش یا دیدن دفتر ممیزی، هویت محلی و TOTP را خصوصی ثبت کنید.</li>
+            <li>در فضای پژوهش نسخه بسازید، بذر و تعداد ترکیب را وارد کنید و پیشرفت هر دسته را بررسی کنید.</li>
+            <li>کلید ارائه‌دهندهٔ AI و توکن بله را مستقیم در محل خصوصی مدیر ثبت کنید. فرم‌های پژوهش و سیگنال برای اعتبارنامه کاربرد ندارند.</li>
+          </ol>
+        </section>
       </main>
     </>
   )

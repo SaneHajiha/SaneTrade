@@ -108,7 +108,13 @@ export function ResearchPanel({ theme }: { theme: "dark" | "light" }) {
           <bdi>{report.fixed_synthetic_net_r ?? "—"}</bdi> / <bdi>{report.atr_synthetic_net_r ?? "—"}</bdi>
         </dd></div>
       </dl>
-      <a href={"/v1/research/synthetic-preview"} download="sanetrade-research-synthetic.json">دریافت گزارش JSON</a>
+      <a href={"/v1/research/synthetic-report/json"} download="sanetrade-research-synthetic.json">دریافت گزارش JSON</a>
+      <ul className="chart-fields" aria-label="قالب‌های گزارش پژوهش">
+        {["csv", "html", "md"].map(format =>
+          <li key={format}><a href={"/v1/research/synthetic-report/" + format} download>
+            <bdi>{format.toUpperCase()}</bdi>
+          </a></li>)}
+      </ul>
       <StructureReplay report={report} theme={theme} />
     </>}
   </section>

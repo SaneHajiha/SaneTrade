@@ -41,7 +41,9 @@ def submit(conn: Connection, job_id: UUID, input_sha256: str, seed: int) -> None
         raise ValueError("Job identity already represents a different trial")
 
 
-def claim(conn: Connection, lease_seconds: int) -> ResearchLease | None:
+def claim(
+    conn: Connection, lease_seconds: int, *, job_id: UUID | None = None
+) -> ResearchLease | None:
     if lease_seconds < 1:
         raise ValueError("A positive lease is required")
     lease_id = uuid4()
@@ -49,7 +51,8 @@ def claim(conn: Connection, lease_seconds: int) -> ResearchLease | None:
         text("""
             WITH candidate AS (
                 SELECT id FROM research_jobs
-                WHERE status='queued' OR (status='running' AND lease_until <= clock_timestamp())
+                WHERE (CAST(:job_id AS uuid) IS NULL OR id=:job_id)
+                AND (status='queued' OR (status='running' AND lease_until <= clock_timestamp()))
                 ORDER BY created_at, id LIMIT 1 FOR UPDATE SKIP LOCKED
             )
             UPDATE research_jobs job SET status='running', lease=:lease,
@@ -57,7 +60,7 @@ def claim(conn: Connection, lease_seconds: int) -> ResearchLease | None:
             FROM candidate WHERE job.id=candidate.id
             RETURNING job.id, job.input_sha256, job.seed, job.position, job.checkpoint
         """),
-        {"lease": lease_id, "seconds": lease_seconds},
+        {"lease": lease_id, "seconds": lease_seconds, "job_id": job_id},
     ).one_or_none()
     return (
         None

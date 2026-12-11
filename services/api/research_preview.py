@@ -29,6 +29,9 @@ from packages.strategy_core.structure import (
     step_structure,
 )
 
+PREVIEW_SPREAD_TICKS = 2
+PREVIEW_COST = Scenario("base", Decimal(1), 0, 0, Decimal(1), Decimal(1), timedelta())
+
 
 class Candle(BaseModel):
     time: int
@@ -96,10 +99,10 @@ def build_preview() -> ResearchPreview:
     fixed, atr = tick_backtest(
         (Signal("synthetic-fixture", start, "LONG", 1, "trend", Decimal(100), Decimal(120)),),
         tuple(
-            ObservedQuote(start + timedelta(seconds=index), price, price + 2)
+            ObservedQuote(start + timedelta(seconds=index), price, price + PREVIEW_SPREAD_TICKS)
             for index, price in enumerate((99, 110, 142), start=1)
         ),
-        scenario=Scenario("base", Decimal(1), 0, 0, Decimal(1), Decimal(1), timedelta()),
+        scenario=PREVIEW_COST,
         account=ResearchAccount(Decimal("0.01"), Decimal(1), Decimal(1), Decimal(20), Decimal(8)),
         pip_size=Decimal("0.01"),
         entry_atr_ticks={"synthetic-fixture": Decimal(4)},

@@ -1,7 +1,10 @@
+import json
+import secrets
+from base64 import b32encode
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
-from time import sleep
+from time import sleep, time
 from uuid import uuid4
 
 import pytest
@@ -14,6 +17,7 @@ from sqlalchemy.exc import DBAPIError
 from packages.strategy_core.structure import BoxVersion, StructureEvent
 from services.api import research_jobs
 from services.api.audit import append_event, first_invalid_index
+from services.api.auth import password_verifier, totp_value
 from services.api.db import connect
 from services.api.holdout import claim as claim_holdout
 from services.api.holdout import seal as seal_holdout
@@ -79,6 +83,110 @@ def test_migration_both_directions_and_readiness(database):
     migrate("head")
     with engine.connect() as conn:
         assert conn.execute(text("SELECT count(*) FROM roles")).scalar_one() == 4
+
+
+def test_workspace_versions_resume_checkpoint_and_access(database, tmp_path, monkeypatch):
+    settings, engine, _ = database
+    unknown = secrets.token_urlsafe(24)
+    identities = []
+    credentials = {}
+    salt = secrets.token_bytes(16)
+    verifier = password_verifier(unknown, salt)
+    for role in ("owner", "viewer"):
+        seed = secrets.token_bytes(20)
+        credentials[role] = seed
+        identities.append(
+            dict(
+                login=role,
+                role=role,
+                salt=salt.hex(),
+                verifier=verifier,
+                totp=b32encode(seed).decode(),
+            )
+        )
+    path = tmp_path / "workspace-auth.json"
+    path.write_text(json.dumps({"identities": identities}), encoding="utf-8")
+    path.chmod(0o600)
+    settings = settings.model_copy(
+        update={"auth_file": path, "auth_counter_file": tmp_path / "otp"}
+    )
+    monkeypatch.setattr("services.api.main.connect", lambda settings: engine)
+    with TestClient(make_app(settings)) as client:
+
+        def auth(role):
+            payload = dict(
+                login=role, password=unknown, code=totp_value(credentials[role], int(time()) // 30)
+            )
+            return {
+                "Authorization": "Bearer "
+                + client.post("/v1/auth/login", json=payload).json()["access_token"]
+            }
+
+        assert client.get("/v1/workspace/runs").status_code == 403
+        owner, viewer = auth("owner"), auth("viewer")
+        base = dict(title="نسخه آزمایشی", spread_ticks=2, fee_minor=1, atr_ticks=4)
+        address = "/v1/workspace/strategies"
+        assert client.post(address, json=base, headers=viewer).status_code == 403
+        rejected = client.post(address, json={**base, "surprise": unknown}, headers=owner)
+        assert rejected.status_code == 422 and unknown not in rejected.text
+        first = client.post(address, json=base, headers=owner).json()
+        second = client.post(
+            address, json={**base, "fee_minor": 3, "parent_id": first["id"]}, headers=owner
+        ).json()
+        assert second["id"] != first["id"] and second["parent_id"] == first["id"]
+        assert len(client.get(address, headers=viewer).json()) == 2
+        route = "/v1/workspace/runs"
+        body = dict(id=str(uuid4()), strategy_id=second["id"], mode="grid", seed=247, candidates=26)
+        assert client.post(route, json=body, headers=owner).status_code == 201
+        assert client.post(route, json={**body, "seed": 3}, headers=owner).status_code == 409
+        run = route + "/" + body["id"]
+        assert client.post(run + "/process", headers=owner).json()["position"] == 25
+        repeated = client.post(route, json=body, headers=owner)
+        assert repeated.json()["position"] == 25
+        assert client.post(run + "/cancel", headers=owner).json()["status"] == "cancelled"
+        assert client.post(run + "/process", headers=owner).status_code == 409
+        assert client.post(run + "/resume", headers=owner).json()["position"] == 25
+        finished = client.post(run + "/process", headers=owner).json()
+        assert (finished["status"], finished["position"], finished["provenance"]) == (
+            "done",
+            26,
+            "SYNTHETIC",
+        )
+        assert client.get("/v1/workspace/audit", headers=viewer).status_code == 403
+        assert len(client.get("/v1/workspace/audit", headers=owner).json()) == 7
+        with engine.connect() as conn:
+            assert first_invalid_index(conn) is None
+
+        assert (
+            client.post("/v1/workspace/ai/runs", json={"panel": "live"}, headers=viewer).status_code
+            == 403
+        )
+        live = client.post("/v1/workspace/ai/runs", json={"panel": "live"}, headers=owner).json()
+        lab = client.post("/v1/workspace/ai/runs", json={"panel": "research"}, headers=owner).json()
+        assert live["rounds"] == 2 and live["agreement"] == "disagreement"
+        assert len({record["role"] for item in (live, lab) for record in item["records"]}) == 16
+        assert len(client.get("/v1/workspace/ai/runs", headers=viewer).json()) == 2
+
+        now = datetime.now(UTC)
+        contract = dict(
+            side="LONG",
+            entry_ticks=100,
+            stop_ticks=80,
+            target_ticks=140,
+            available_at=(now - timedelta(seconds=2)).isoformat(),
+            expires_at=(now + timedelta(minutes=10)).isoformat(),
+        )
+        endpoint = "/v1/workspace/signals"
+        assert (
+            client.post(endpoint, json={**contract, "stop_ticks": 110}, headers=owner).status_code
+            == 422
+        )
+        original = client.post(endpoint, json=contract, headers=owner).json()
+        superseded = {**contract, "entry_ticks": 105, "supersedes": original["id"]}
+        assert client.post(endpoint, json=superseded, headers=owner).status_code == 201
+        assert client.post(endpoint, json=superseded, headers=owner).status_code == 409
+        listing = client.get(endpoint, headers=viewer).json()
+        assert [row["status"] for row in listing] == ["ACTIVE", "SUPERSEDED"]
 
 
 def test_a11_queue_1000_messages_eight_workers(database):

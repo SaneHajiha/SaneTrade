@@ -75,3 +75,7 @@ dd { margin: .25rem 0 0; font-weight: 700; }
   .facts { grid-template-columns: 1fr; }
   .status { align-items: flex-start; flex-direction: column; }
 }
+.scroll-table { overflow-x: auto; }
+.scroll-table table { width: 100%; border-collapse: collapse; }
+.scroll-table caption { text-align: start; font-weight: 700; margin-block: .5rem; }
+.scroll-table th, .scroll-table td { text-align: start; padding: .55rem; border-block-end: 1px solid currentColor; }

@@ -157,10 +157,168 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/research/synthetic-report/{kind}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Research Export */
+        get: operations["research_export_v1_research_synthetic_report__kind__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspace/ai/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Ai Runs */
+        get: operations["ai_runs_v1_workspace_ai_runs_get"];
+        put?: never;
+        /** Ai Run */
+        post: operations["ai_run_v1_workspace_ai_runs_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspace/audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Audit */
+        get: operations["audit_v1_workspace_audit_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspace/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Runs */
+        get: operations["runs_v1_workspace_runs_get"];
+        put?: never;
+        /** Submit Run */
+        post: operations["submit_run_v1_workspace_runs_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspace/runs/{key}/{action}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Act */
+        post: operations["act_v1_workspace_runs__key___action__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspace/signals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Signals */
+        get: operations["signals_v1_workspace_signals_get"];
+        put?: never;
+        /** Create Signal */
+        post: operations["create_signal_v1_workspace_signals_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspace/strategies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Strategies */
+        get: operations["strategies_v1_workspace_strategies_get"];
+        put?: never;
+        /** Create Strategy */
+        post: operations["create_strategy_v1_workspace_strategies_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** Advisory */
+        Advisory: {
+            /** Evidence Ids */
+            evidence_ids: string[];
+            /**
+             * Stance
+             * @enum {string}
+             */
+            stance: "bull" | "bear" | "neutral" | "abstain";
+            /** Statement Fa */
+            statement_fa: string;
+        };
+        /** AdvisoryRecord */
+        AdvisoryRecord: {
+            advisory: components["schemas"]["Advisory"] | null;
+            /** Prompt Digest */
+            prompt_digest: string;
+            role: components["schemas"]["AdvisoryRole"];
+            /** Status */
+            status: string;
+        };
+        /** @enum {string} */
+        AdvisoryRole: "evidence" | "owner" | "smc" | "technical" | "volatility" | "macro" | "news" | "gold" | "order_flow" | "bull" | "bear" | "quant" | "researcher" | "optimizer" | "risk_explainer" | "critic" | "judge" | "summary";
+        /** AuditRow */
+        AuditRow: {
+            /** Action */
+            action: string;
+            /** Index */
+            index: number;
+            /**
+             * Occurred At
+             * Format: date-time
+             */
+            occurred_at: string;
+        };
         /** Candle */
         Candle: {
             /** Close */
@@ -235,6 +393,41 @@ export interface components {
             /** Tier */
             tier: ("T0" | "T1" | "T2") | null;
         };
+        /** CouncilRequest */
+        CouncilRequest: {
+            panel: components["schemas"]["Panel"];
+        };
+        /** CouncilResult */
+        CouncilResult: {
+            /**
+             * Agreement
+             * @enum {string}
+             */
+            agreement: "agreement" | "disagreement" | "insufficient";
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Model Digest */
+            model_digest: string;
+            panel: components["schemas"]["Panel"];
+            /** Records */
+            records: components["schemas"]["AdvisoryRecord"][];
+            /** Rounds */
+            rounds: number;
+            /**
+             * Source
+             * @default SYNTHETIC
+             * @constant
+             */
+            source: "SYNTHETIC";
+        };
         /** Coverage */
         Coverage: {
             /** First Ts */
@@ -243,6 +436,19 @@ export interface components {
             last_ts: string | null;
             /** Rows */
             rows: number;
+        };
+        /** Draft */
+        Draft: {
+            /** Atr Ticks */
+            atr_ticks: number;
+            /** Fee Minor */
+            fee_minor: number;
+            /** Parent Id */
+            parent_id?: string | null;
+            /** Spread Ticks */
+            spread_ticks: number;
+            /** Title */
+            title: string;
         };
         /** Frame */
         Frame: {
@@ -326,6 +532,8 @@ export interface components {
             /** Windows Free Bytes */
             windows_free_bytes: number | null;
         };
+        /** @enum {string} */
+        Panel: "live" | "research";
         /** Problem */
         Problem: {
             /** Code */
@@ -393,6 +601,159 @@ export interface components {
         };
         /** @enum {string} */
         Role: "owner" | "operator" | "researcher" | "viewer";
+        /** Run */
+        Run: {
+            best: components["schemas"]["Score"] | null;
+            /** Candidates */
+            candidates: number;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "replay" | "grid";
+            /** Position */
+            position: number;
+            /**
+             * Provenance
+             * @default SYNTHETIC
+             * @constant
+             */
+            provenance: "SYNTHETIC";
+            /** Seed */
+            seed: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "running" | "cancelled" | "failed" | "done";
+            /**
+             * Strategy Id
+             * Format: uuid
+             */
+            strategy_id: string;
+        };
+        /** RunRequest */
+        RunRequest: {
+            /** Candidates */
+            candidates: number;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "replay" | "grid";
+            /** Seed */
+            seed: number;
+            /**
+             * Strategy Id
+             * Format: uuid
+             */
+            strategy_id: string;
+        };
+        /** Score */
+        Score: {
+            /** Atr Net R */
+            atr_net_r: string | null;
+            /** Candidate */
+            candidate: number;
+            /** Fixed Net R */
+            fixed_net_r: string | null;
+        };
+        /** SignalDocument */
+        SignalDocument: {
+            /**
+             * Available At
+             * Format: date-time
+             */
+            available_at: string;
+            /** Entry Ticks */
+            entry_ticks: number;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /**
+             * Provenance
+             * @default SYNTHETIC
+             * @constant
+             */
+            provenance: "SYNTHETIC";
+            /**
+             * Schema Version
+             * @default 1
+             * @constant
+             */
+            schema_version: 1;
+            /**
+             * Side
+             * @enum {string}
+             */
+            side: "LONG" | "SHORT";
+            /** Stop Ticks */
+            stop_ticks: number;
+            /** Supersedes */
+            supersedes?: string | null;
+            /** Target Ticks */
+            target_ticks: number;
+        };
+        /** SignalRecord */
+        SignalRecord: {
+            /**
+             * Available At
+             * Format: date-time
+             */
+            available_at: string;
+            /** Entry Ticks */
+            entry_ticks: number;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Provenance
+             * @default SYNTHETIC
+             * @constant
+             */
+            provenance: "SYNTHETIC";
+            /**
+             * Schema Version
+             * @default 1
+             * @constant
+             */
+            schema_version: 1;
+            /**
+             * Side
+             * @enum {string}
+             */
+            side: "LONG" | "SHORT";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ACTIVE" | "EXPIRED" | "SUPERSEDED";
+            /** Stop Ticks */
+            stop_ticks: number;
+            /** Supersedes */
+            supersedes?: string | null;
+            /** Target Ticks */
+            target_ticks: number;
+        };
         /** ValidationError */
         ValidationError: {
             /** Context */
@@ -405,6 +766,35 @@ export interface components {
             msg: string;
             /** Error Type */
             type: string;
+        };
+        /** Version */
+        Version: {
+            /** Atr Ticks */
+            atr_ticks: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Fee Minor */
+            fee_minor: number;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Parent Id */
+            parent_id?: string | null;
+            /**
+             * Provenance
+             * @default SYNTHETIC
+             * @constant
+             */
+            provenance: "SYNTHETIC";
+            /** Spread Ticks */
+            spread_ticks: number;
+            /** Title */
+            title: string;
         };
     };
     responses: never;
@@ -688,6 +1078,299 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ResearchPreview"];
+                };
+            };
+        };
+    };
+    research_export_v1_research_synthetic_report__kind__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: "json" | "csv" | "html" | "md";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ai_runs_v1_workspace_ai_runs_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CouncilResult"][];
+                };
+            };
+        };
+    };
+    ai_run_v1_workspace_ai_runs_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CouncilRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CouncilResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    audit_v1_workspace_audit_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditRow"][];
+                };
+            };
+        };
+    };
+    runs_v1_workspace_runs_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Run"][];
+                };
+            };
+        };
+    };
+    submit_run_v1_workspace_runs_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RunRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Run"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    act_v1_workspace_runs__key___action__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+                action: "process" | "cancel" | "resume";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Run"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    signals_v1_workspace_signals_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignalRecord"][];
+                };
+            };
+        };
+    };
+    create_signal_v1_workspace_signals_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SignalDocument"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignalRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    strategies_v1_workspace_strategies_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Version"][];
+                };
+            };
+        };
+    };
+    create_strategy_v1_workspace_strategies_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Draft"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Version"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

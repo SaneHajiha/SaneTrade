@@ -22,9 +22,11 @@ from services.api.capture_status import CaptureStatus, read_capture_status
 from services.api.data_center import ChunkPage, describe_month
 from services.api.db import connect
 from services.api.research_preview import ResearchPreview, build_preview
+from services.api.research_report import EXTENSIONS, Export, export_report
 from services.api.settings import Settings
 from services.api.telemetry import install as install_telemetry
 from services.api.telemetry import queue_metrics
+from services.api.workspace import router as workspace_router
 
 
 class Health(BaseModel):
@@ -67,14 +69,23 @@ def make_app(settings: Settings | None = None) -> FastAPI:
                 app.state.engine.dispose()
 
     app = FastAPI(title="SaneTrade API", version="0.1.0", lifespan=lifespan)
+    app.include_router(workspace_router)
     requests: dict[str, deque[float]] = defaultdict(deque)
 
     @app.exception_handler(RequestValidationError)
     async def keep_auth_inputs_private(request: Request, error: RequestValidationError) -> Response:
-        if request.url.path == "/v1/auth/login":
-            body = Problem(code="invalid_credentials", correlation_id=request.state.correlation_id)
+        if request.url.path == "/v1/auth/login" or request.url.path.startswith("/v1/workspace/"):
+            code = (
+                "invalid_credentials" if request.url.path == "/v1/auth/login" else "invalid_input"
+            )
+            body = Problem(code=code, correlation_id=request.state.correlation_id)
             return JSONResponse(body.model_dump(mode="json"), status_code=422)
         return await request_validation_exception_handler(request, error)
+
+    @app.exception_handler(SQLAlchemyError)
+    async def unavailable_database(request: Request, error: SQLAlchemyError) -> Response:
+        body = Problem(code="database_unavailable", correlation_id=request.state.correlation_id)
+        return JSONResponse(body.model_dump(mode="json"), status_code=503)
 
     @app.middleware("http")
     async def identify_and_limit(request: Request, call_next: RequestResponseEndpoint) -> Response:
@@ -111,6 +122,8 @@ def make_app(settings: Settings | None = None) -> FastAPI:
                 request.state.verified_role = auth.role(bearer)
             response = await call_next(request)
         response.headers["X-Correlation-ID"] = str(correlation)
+        if request.url.path.startswith("/v1/workspace/"):
+            response.headers["Cache-Control"] = "no-store"
         return response
 
     @app.get("/health", response_model=Health)
@@ -124,6 +137,17 @@ def make_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/v1/research/synthetic-preview", response_model=ResearchPreview)
     def research_preview() -> ResearchPreview:
         return build_preview()
+
+    @app.get("/v1/research/synthetic-report/{kind}", response_class=Response)
+    def research_export(kind: Export) -> Response:
+        return Response(
+            export_report(kind),
+            media_type=EXTENSIONS[kind],
+            headers={
+                "Content-Disposition": f'attachment; filename="sanetrade-synthetic.{kind}"',
+                "X-Content-Type-Options": "nosniff",
+            },
+        )
 
     @app.post(
         "/v1/auth/login",

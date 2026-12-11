@@ -1,6 +1,122 @@
 {
   "components": {
     "schemas": {
+      "Advisory": {
+        "additionalProperties": false,
+        "properties": {
+          "evidence_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 16,
+            "title": "Evidence Ids",
+            "type": "array"
+          },
+          "stance": {
+            "enum": [
+              "bull",
+              "bear",
+              "neutral",
+              "abstain"
+            ],
+            "title": "Stance",
+            "type": "string"
+          },
+          "statement_fa": {
+            "maxLength": 1500,
+            "minLength": 1,
+            "title": "Statement Fa",
+            "type": "string"
+          }
+        },
+        "required": [
+          "stance",
+          "statement_fa",
+          "evidence_ids"
+        ],
+        "title": "Advisory",
+        "type": "object"
+      },
+      "AdvisoryRecord": {
+        "properties": {
+          "advisory": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Advisory"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "prompt_digest": {
+            "title": "Prompt Digest",
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/AdvisoryRole"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role",
+          "status",
+          "prompt_digest",
+          "advisory"
+        ],
+        "title": "AdvisoryRecord",
+        "type": "object"
+      },
+      "AdvisoryRole": {
+        "enum": [
+          "evidence",
+          "owner",
+          "smc",
+          "technical",
+          "volatility",
+          "macro",
+          "news",
+          "gold",
+          "order_flow",
+          "bull",
+          "bear",
+          "quant",
+          "researcher",
+          "optimizer",
+          "risk_explainer",
+          "critic",
+          "judge",
+          "summary"
+        ],
+        "type": "string"
+      },
+      "AuditRow": {
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "index": {
+            "title": "Index",
+            "type": "integer"
+          },
+          "occurred_at": {
+            "format": "date-time",
+            "title": "Occurred At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "index",
+          "action",
+          "occurred_at"
+        ],
+        "title": "AuditRow",
+        "type": "object"
+      },
       "Candle": {
         "properties": {
           "close": {
@@ -191,6 +307,77 @@
         "title": "ChunkSummary",
         "type": "object"
       },
+      "CouncilRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "panel": {
+            "$ref": "#/components/schemas/Panel"
+          }
+        },
+        "required": [
+          "panel"
+        ],
+        "title": "CouncilRequest",
+        "type": "object"
+      },
+      "CouncilResult": {
+        "properties": {
+          "agreement": {
+            "enum": [
+              "agreement",
+              "disagreement",
+              "insufficient"
+            ],
+            "title": "Agreement",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "model_digest": {
+            "title": "Model Digest",
+            "type": "string"
+          },
+          "panel": {
+            "$ref": "#/components/schemas/Panel"
+          },
+          "records": {
+            "items": {
+              "$ref": "#/components/schemas/AdvisoryRecord"
+            },
+            "title": "Records",
+            "type": "array"
+          },
+          "rounds": {
+            "title": "Rounds",
+            "type": "integer"
+          },
+          "source": {
+            "const": "SYNTHETIC",
+            "default": "SYNTHETIC",
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "panel",
+          "model_digest",
+          "created_at",
+          "rounds",
+          "agreement",
+          "records"
+        ],
+        "title": "CouncilResult",
+        "type": "object"
+      },
       "Coverage": {
         "properties": {
           "first_ts": {
@@ -228,6 +415,56 @@
           "rows"
         ],
         "title": "Coverage",
+        "type": "object"
+      },
+      "Draft": {
+        "additionalProperties": false,
+        "properties": {
+          "atr_ticks": {
+            "maximum": 8.0,
+            "minimum": 2.0,
+            "title": "Atr Ticks",
+            "type": "integer"
+          },
+          "fee_minor": {
+            "maximum": 10.0,
+            "minimum": 0.0,
+            "title": "Fee Minor",
+            "type": "integer"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          },
+          "spread_ticks": {
+            "maximum": 6.0,
+            "minimum": 0.0,
+            "title": "Spread Ticks",
+            "type": "integer"
+          },
+          "title": {
+            "maxLength": 60,
+            "minLength": 1,
+            "pattern": "^[a-zA-Z0-9\u200c \u0600-\u06ff_-]+$",
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "spread_ticks",
+          "fee_minor",
+          "atr_ticks"
+        ],
+        "title": "Draft",
         "type": "object"
       },
       "Frame": {
@@ -492,6 +729,13 @@
         "title": "Observation",
         "type": "object"
       },
+      "Panel": {
+        "enum": [
+          "live",
+          "research"
+        ],
+        "type": "string"
+      },
       "Problem": {
         "properties": {
           "code": {
@@ -680,6 +924,326 @@
         ],
         "type": "string"
       },
+      "Run": {
+        "properties": {
+          "best": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Score"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "candidates": {
+            "title": "Candidates",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "mode": {
+            "enum": [
+              "replay",
+              "grid"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          },
+          "provenance": {
+            "const": "SYNTHETIC",
+            "default": "SYNTHETIC",
+            "title": "Provenance",
+            "type": "string"
+          },
+          "seed": {
+            "title": "Seed",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "queued",
+              "running",
+              "cancelled",
+              "failed",
+              "done"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "strategy_id": {
+            "format": "uuid",
+            "title": "Strategy Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "strategy_id",
+          "mode",
+          "status",
+          "seed",
+          "position",
+          "candidates",
+          "best"
+        ],
+        "title": "Run",
+        "type": "object"
+      },
+      "RunRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "candidates": {
+            "maximum": 1000.0,
+            "minimum": 1.0,
+            "title": "Candidates",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "mode": {
+            "enum": [
+              "replay",
+              "grid"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "seed": {
+            "maximum": 2147483647.0,
+            "minimum": 0.0,
+            "title": "Seed",
+            "type": "integer"
+          },
+          "strategy_id": {
+            "format": "uuid",
+            "title": "Strategy Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "strategy_id",
+          "mode",
+          "seed",
+          "candidates"
+        ],
+        "title": "RunRequest",
+        "type": "object"
+      },
+      "Score": {
+        "properties": {
+          "atr_net_r": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Atr Net R"
+          },
+          "candidate": {
+            "title": "Candidate",
+            "type": "integer"
+          },
+          "fixed_net_r": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fixed Net R"
+          }
+        },
+        "required": [
+          "candidate",
+          "fixed_net_r",
+          "atr_net_r"
+        ],
+        "title": "Score",
+        "type": "object"
+      },
+      "SignalDocument": {
+        "additionalProperties": false,
+        "properties": {
+          "available_at": {
+            "format": "date-time",
+            "title": "Available At",
+            "type": "string"
+          },
+          "entry_ticks": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 1000000000.0,
+            "title": "Entry Ticks",
+            "type": "integer"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "provenance": {
+            "const": "SYNTHETIC",
+            "default": "SYNTHETIC",
+            "title": "Provenance",
+            "type": "string"
+          },
+          "schema_version": {
+            "const": 1,
+            "default": 1,
+            "title": "Schema Version",
+            "type": "integer"
+          },
+          "side": {
+            "enum": [
+              "LONG",
+              "SHORT"
+            ],
+            "title": "Side",
+            "type": "string"
+          },
+          "stop_ticks": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 1000000000.0,
+            "title": "Stop Ticks",
+            "type": "integer"
+          },
+          "supersedes": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supersedes"
+          },
+          "target_ticks": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 1000000000.0,
+            "title": "Target Ticks",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "side",
+          "entry_ticks",
+          "stop_ticks",
+          "target_ticks",
+          "available_at",
+          "expires_at"
+        ],
+        "title": "SignalDocument",
+        "type": "object"
+      },
+      "SignalRecord": {
+        "additionalProperties": false,
+        "properties": {
+          "available_at": {
+            "format": "date-time",
+            "title": "Available At",
+            "type": "string"
+          },
+          "entry_ticks": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 1000000000.0,
+            "title": "Entry Ticks",
+            "type": "integer"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "provenance": {
+            "const": "SYNTHETIC",
+            "default": "SYNTHETIC",
+            "title": "Provenance",
+            "type": "string"
+          },
+          "schema_version": {
+            "const": 1,
+            "default": 1,
+            "title": "Schema Version",
+            "type": "integer"
+          },
+          "side": {
+            "enum": [
+              "LONG",
+              "SHORT"
+            ],
+            "title": "Side",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "ACTIVE",
+              "EXPIRED",
+              "SUPERSEDED"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "stop_ticks": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 1000000000.0,
+            "title": "Stop Ticks",
+            "type": "integer"
+          },
+          "supersedes": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supersedes"
+          },
+          "target_ticks": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 1000000000.0,
+            "title": "Target Ticks",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "side",
+          "entry_ticks",
+          "stop_ticks",
+          "target_ticks",
+          "available_at",
+          "expires_at",
+          "id",
+          "status"
+        ],
+        "title": "SignalRecord",
+        "type": "object"
+      },
       "ValidationError": {
         "properties": {
           "ctx": {
@@ -718,6 +1282,74 @@
           "type"
         ],
         "title": "ValidationError",
+        "type": "object"
+      },
+      "Version": {
+        "additionalProperties": false,
+        "properties": {
+          "atr_ticks": {
+            "maximum": 8.0,
+            "minimum": 2.0,
+            "title": "Atr Ticks",
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "fee_minor": {
+            "maximum": 10.0,
+            "minimum": 0.0,
+            "title": "Fee Minor",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          },
+          "provenance": {
+            "const": "SYNTHETIC",
+            "default": "SYNTHETIC",
+            "title": "Provenance",
+            "type": "string"
+          },
+          "spread_ticks": {
+            "maximum": 6.0,
+            "minimum": 0.0,
+            "title": "Spread Ticks",
+            "type": "integer"
+          },
+          "title": {
+            "maxLength": 60,
+            "minLength": 1,
+            "pattern": "^[a-zA-Z0-9\u200c \u0600-\u06ff_-]+$",
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "spread_ticks",
+          "fee_minor",
+          "atr_ticks",
+          "id",
+          "created_at"
+        ],
+        "title": "Version",
         "type": "object"
       }
     }
@@ -1034,6 +1666,352 @@
           }
         },
         "summary": "Research Preview"
+      }
+    },
+    "/v1/research/synthetic-report/{kind}": {
+      "get": {
+        "operationId": "research_export_v1_research_synthetic_report__kind__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "enum": [
+                "json",
+                "csv",
+                "html",
+                "md"
+              ],
+              "title": "Kind",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Research Export"
+      }
+    },
+    "/v1/workspace/ai/runs": {
+      "get": {
+        "operationId": "ai_runs_v1_workspace_ai_runs_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CouncilResult"
+                  },
+                  "title": "Response Ai Runs V1 Workspace Ai Runs Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Ai Runs"
+      },
+      "post": {
+        "operationId": "ai_run_v1_workspace_ai_runs_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CouncilRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CouncilResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Ai Run"
+      }
+    },
+    "/v1/workspace/audit": {
+      "get": {
+        "operationId": "audit_v1_workspace_audit_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AuditRow"
+                  },
+                  "title": "Response Audit V1 Workspace Audit Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Audit"
+      }
+    },
+    "/v1/workspace/runs": {
+      "get": {
+        "operationId": "runs_v1_workspace_runs_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Run"
+                  },
+                  "title": "Response Runs V1 Workspace Runs Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Runs"
+      },
+      "post": {
+        "operationId": "submit_run_v1_workspace_runs_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Run"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Submit Run"
+      }
+    },
+    "/v1/workspace/runs/{key}/{action}": {
+      "post": {
+        "operationId": "act_v1_workspace_runs__key___action__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "action",
+            "required": true,
+            "schema": {
+              "enum": [
+                "process",
+                "cancel",
+                "resume"
+              ],
+              "title": "Action",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Run"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Act"
+      }
+    },
+    "/v1/workspace/signals": {
+      "get": {
+        "operationId": "signals_v1_workspace_signals_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SignalRecord"
+                  },
+                  "title": "Response Signals V1 Workspace Signals Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Signals"
+      },
+      "post": {
+        "operationId": "create_signal_v1_workspace_signals_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignalDocument"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignalRecord"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Signal"
+      }
+    },
+    "/v1/workspace/strategies": {
+      "get": {
+        "operationId": "strategies_v1_workspace_strategies_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Version"
+                  },
+                  "title": "Response Strategies V1 Workspace Strategies Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Strategies"
+      },
+      "post": {
+        "operationId": "create_strategy_v1_workspace_strategies_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Draft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Version"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Strategy"
       }
     }
   }
