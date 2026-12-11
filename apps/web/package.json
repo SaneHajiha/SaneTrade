@@ -1,0 +1,26 @@
+{
+  "name": "sanetrade-web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit",
+    "generate": "openapi-typescript openapi.json -o src/api-schema.d.ts",
+    "test": "playwright test"
+  },
+  "dependencies": {
+    "@fontsource/vazirmatn": "5.2.8",
+    "react": "19.2.7",
+    "react-dom": "19.2.7"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.61.0",
+    "@types/react": "19.2.14",
+    "@types/react-dom": "19.2.3",
+    "openapi-typescript": "7.13.0",
+    "typescript": "5.9.3",
+    "vite": "8.4.2"
+  }
+}
