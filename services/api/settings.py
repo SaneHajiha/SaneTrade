@@ -1,0 +1,40 @@
+"""Runtime configuration. Database credentials are only revealed to the driver."""
+
+from pathlib import Path
+
+from pydantic import Field, SecretStr
+from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy import URL
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_prefix="SANETRADE_", hide_input_in_errors=True, extra="forbid"
+    )
+
+    database_url: SecretStr | None = Field(default=None, exclude=True, repr=False)
+    db_password_file: Path | None = Field(default=None, exclude=True, repr=False)
+    db_port: int = Field(default=55432, ge=1, le=65535)
+    rate_limit: int = Field(default=120, ge=1)
+    rate_window_seconds: int = Field(default=60, ge=1)
+    static_dir: Path | None = None
+
+    def connection_url(self) -> str | URL | None:
+        if self.database_url is not None:
+            return self.database_url.get_secret_value()
+        if self.db_password_file is None:
+            return None
+        try:
+            password = self.db_password_file.read_text(encoding="utf-8").rstrip("\r\n")
+        except OSError:
+            raise RuntimeError("Database secret file unavailable") from None
+        if not password or "\n" in password or "\r" in password:
+            raise RuntimeError("Invalid database secret file")
+        return URL.create(
+            "postgresql+psycopg",
+            username="sanetrade",
+            password=password,
+            host="127.0.0.1",
+            port=self.db_port,
+            database="sanetrade",
+        )

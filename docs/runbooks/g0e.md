@@ -1,0 +1,7 @@
+# G0-E development and rollback
+
+Use Python 3.12 with uv, Node 24, GNU Make, Docker with the Compose plugin, and libpq for drivers using the system client. Run make bootstrap. Use an owner-provisioned SOPS+age file for development secret injection. The Settings model consumes SANETRADE_DATABASE_URL as a SecretStr. SOPS can run an authorized command with the encrypted environment loaded through exec-env. For the Compose path, place the development DB password in an owner-protected file outside the repository and give only its path as SANETRADE_DB_PASSWORD_FILE. A one-line random password can be generated for a disposable database. Do not copy production credentials onto a development target.
+
+Run bash infra/dev.sh setup, then bash infra/dev.sh up. Bind the API to loopback with SANETRADE_STATIC_DIR=apps/web/dist uv run --locked uvicorn services.api.main:app --host 127.0.0.1 --port 8000. /health and /ready provide process and DB status. The panel loads from the same origin. Run make ci with a separate disposable PostgreSQL DSN in SANETRADE_TEST_DATABASE_URL. Install the Playwright browser with npx playwright install chromium from apps/web. Run make evidence GATE=G0-E after CI.
+
+For rollback, stop the API and run bash infra/dev.sh stop. This retains the database volume. Revert to the preceding Git revision and run setup again. The downgrade test creates and removes only its disposable schema. Back up persistent data before any production schema rollback.
