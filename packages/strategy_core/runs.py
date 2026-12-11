@@ -43,6 +43,11 @@ class RunLeg:
     count: int = 0
     skipped: int = 0
     rally_ticks: int = 0
+    started_at: datetime | None = None
+    counted_high: int | None = None
+    counted_low: int | None = None
+    body_high: int | None = None
+    body_low: int | None = None
 
 
 @dataclass(frozen=True)
@@ -64,6 +69,11 @@ class RunConfirmed:
     span: int
     skipped: int
     largest_opposite_rally_ticks: int
+    started_at: datetime
+    counted_high: int
+    counted_low: int
+    body_high: int
+    body_low: int
 
 
 def _advance(
@@ -88,7 +98,27 @@ def _advance(
     prior_extreme = None if last is None else last.high_ticks if rising else -last.low_ticks
     if category == expected and (prior_extreme is None or extreme > prior_extreme):
         started = index if last is None else leg.from_index
-        advanced = replace(leg, last_counted=bar, from_index=started, count=leg.count + 1)
+        started_at = leg.started_at or bar.times.available_at
+        top, bottom = max(bar.open_ticks, bar.close_ticks), min(bar.open_ticks, bar.close_ticks)
+        high = (
+            max(leg.counted_high, bar.high_ticks)
+            if leg.counted_high is not None
+            else bar.high_ticks
+        )
+        low = min(leg.counted_low, bar.low_ticks) if leg.counted_low is not None else bar.low_ticks
+        body_high = max(leg.body_high, top) if leg.body_high is not None else top
+        body_low = min(leg.body_low, bottom) if leg.body_low is not None else bottom
+        advanced = replace(
+            leg,
+            last_counted=bar,
+            from_index=started,
+            count=leg.count + 1,
+            started_at=started_at,
+            counted_high=high,
+            counted_low=low,
+            body_high=body_high,
+            body_low=body_low,
+        )
         if advanced.count == policy.count:
             return RunLeg(), RunConfirmed(
                 direction,
@@ -97,6 +127,11 @@ def _advance(
                 index - started + 1,
                 advanced.skipped,
                 advanced.rally_ticks,
+                started_at,
+                high,
+                low,
+                body_high,
+                body_low,
             )
         return advanced, None
     if last is None or policy.variant == "A":

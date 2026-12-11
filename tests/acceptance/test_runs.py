@@ -71,4 +71,13 @@ def test_synthetic_run_is_symmetric_under_price_reflection() -> None:
         state, normal = step(state, bar, POLICY)
         reversed_state, reflected = step(reversed_state, mirrored, POLICY)
         assert len(normal) == len(reflected)
-    assert reflected[0] == replace(normal[0], direction="UP", boundary_ticks=216)
+    falling = normal[0]
+    assert reflected[0] == replace(
+        falling,
+        direction="UP",
+        boundary_ticks=216,
+        counted_high=300 - falling.counted_low,
+        counted_low=300 - falling.counted_high,
+        body_high=300 - falling.body_low,
+        body_low=300 - falling.body_high,
+    )
