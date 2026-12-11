@@ -3,9 +3,10 @@
 import argparse
 import ctypes
 import importlib
-import json
 import sys
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -13,6 +14,10 @@ from typing import Any
 from mt5_bridge_ro.raw_capture import Spool, Status, Window, next_window
 
 SYMBOL = "XAUUSD.p"
+
+
+class CaptureDenied(RuntimeError):
+    """The current session is outside the authorized capture scope."""
 
 
 def require_session(expected: int) -> None:
@@ -36,7 +41,7 @@ def authorize(mt5: Any, terminal_path: Path) -> int:
         or not any(name in origin for name in ("xchief", "forexchief", "forex chief"))
         or Path(terminal.path).resolve() != terminal_path.parent.resolve()
     ):
-        raise PermissionError("Capture requires xChief demo investor and Algo Trading disabled")
+        raise CaptureDenied("Capture requires xChief demo investor and Algo Trading disabled")
     return int(terminal.build)
 
 
@@ -87,26 +92,23 @@ def read_window(
     )
 
 
-def heartbeat(spool: Spool, state: str, build: object) -> None:
-    spool.check_space()
-    target = spool.path.with_suffix(".status.json")
-    temporary = target.with_suffix(".tmp")
-    temporary.write_text(
-        json.dumps(
-            {
-                "state": state,
-                "utc": datetime.now(UTC).isoformat(),
-                "terminal_build": build,
-                "dst": "UNVERIFIED",
-            }
-        ),
-        encoding="utf-8",
-    )
-    temporary.replace(target)
+@contextmanager
+def writer_lease(path: Path) -> Iterator[None]:
+    # A Windows file lock prevents a leftover worker from writing beside its replacement.
+    locking = importlib.import_module("msvcrt")
+    with path.with_suffix(".lease").open("a+b") as lease:
+        lease.seek(0)
+        locking.locking(lease.fileno(), locking.LK_NBLCK, 1)
+        try:
+            yield
+        finally:
+            lease.seek(0)
+            locking.locking(lease.fileno(), locking.LK_UNLCK, 1)
 
 
 def capture(mt5: Any, args: argparse.Namespace, spool: Spool) -> None:
     attached = False
+    terminal_build: int | None = None
     source: dict[str, object] = {"broker": "xChief", "mode": "demo", "symbol": SYMBOL}
     while True:
         window = None
@@ -115,7 +117,8 @@ def capture(mt5: Any, args: argparse.Namespace, spool: Spool) -> None:
                 attached = bool(mt5.initialize(str(args.terminal), timeout=6000))
                 if not attached:
                     raise ConnectionError("Cannot attach to the open terminal")
-            source["terminal_build"] = authorize(mt5, args.terminal)
+            terminal_build = authorize(mt5, args.terminal)
+            source["terminal_build"] = terminal_build
             quote = mt5.symbol_info_tick(SYMBOL)
             if quote is None:
                 raise ConnectionError("No current quote in terminal")
@@ -123,7 +126,7 @@ def capture(mt5: Any, args: argparse.Namespace, spool: Spool) -> None:
             window = next_window(cursor, int(quote.time), overlap=10, limit=120)
             if window.stop != cursor:
                 read_window(mt5, spool, source, window, cursor, args.terminal)
-            heartbeat(spool, "CONNECTED", source["terminal_build"])
+            spool.heartbeat("CONNECTED", datetime.now(UTC).isoformat(), terminal_build)
         except ConnectionError:
             spool.append(
                 source=source,
@@ -131,11 +134,11 @@ def capture(mt5: Any, args: argparse.Namespace, spool: Spool) -> None:
                 status="SOURCE_ERROR",
                 window=window,
             )
-            heartbeat(spool, "DISCONNECTED", source.get("terminal_build"))
+            spool.heartbeat("DISCONNECTED", datetime.now(UTC).isoformat(), terminal_build)
             mt5.shutdown()
             attached = False
-        except PermissionError:
-            heartbeat(spool, "PERMISSION_BLOCKED", source.get("terminal_build"))
+        except CaptureDenied:
+            spool.heartbeat("PERMISSION_BLOCKED", datetime.now(UTC).isoformat(), terminal_build)
             raise
         time.sleep(15)
 
@@ -151,12 +154,13 @@ def main() -> None:
     require_session(args.session)
     sys.path.insert(0, str(args.vendor))
     mt5 = importlib.import_module("MetaTrader5")
-    spool = Spool(args.spool, args.reserve_bytes)
-    try:
-        capture(mt5, args, spool)
-    finally:
-        mt5.shutdown()
-        spool.close()
+    with writer_lease(args.spool):
+        spool = Spool(args.spool, args.reserve_bytes)
+        try:
+            capture(mt5, args, spool)
+        finally:
+            mt5.shutdown()
+            spool.close()
 
 
 if __name__ == "__main__":

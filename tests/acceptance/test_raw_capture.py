@@ -63,3 +63,14 @@ def test_disk_reserve_refuses_to_open(tmp_path: Path) -> None:
     with pytest.raises(OSError, match="reserve"):
         Spool(path, 10**20)
     assert not path.exists()
+
+
+def test_synthetic_heartbeat_has_one_current_row(tmp_path: Path) -> None:
+    spool = Spool(tmp_path / "synthetic.sqlite3", 0)
+    spool.heartbeat("CONNECTED", "2026-03-16T15:00:00+00:00", 6390)
+    spool.heartbeat("DISCONNECTED", "2026-03-16T15:00:15+00:00", 6390)
+    assert spool.path.with_suffix(".heartbeat").is_file()
+    assert spool.conn.execute("SELECT state FROM collector_health").fetchall() == [
+        ("DISCONNECTED",)
+    ]
+    spool.close()

@@ -38,7 +38,19 @@ def main() -> None:
                       MAX(json_extract(manifest,'$.received_at_utc'))
                FROM observations"""
         ).fetchone()
-    heartbeat = json.loads(spool.with_suffix(".status.json").read_text(encoding="utf-8"))
+        row = conn.execute(
+            "SELECT state, received_utc, terminal_build FROM collector_health"
+        ).fetchone()
+        heartbeat = (
+            None
+            if row is None
+            else {
+                "state": row[0],
+                "utc": row[1],
+                "terminal_build": row[2],
+                "dst": "UNVERIFIED",
+            }
+        )
     print(
         json.dumps(
             {

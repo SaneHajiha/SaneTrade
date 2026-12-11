@@ -48,6 +48,12 @@ class Spool:
                 BEGIN SELECT RAISE(ABORT, 'append-only'); END;
             CREATE TRIGGER IF NOT EXISTS immutable_delete BEFORE DELETE ON observations
                 BEGIN SELECT RAISE(ABORT, 'append-only'); END;
+            CREATE TABLE IF NOT EXISTS collector_health (
+                id INTEGER PRIMARY KEY CHECK(id = 1),
+                state TEXT NOT NULL,
+                received_utc TEXT NOT NULL,
+                terminal_build INTEGER
+            );
             """
         )
 
@@ -104,3 +110,16 @@ class Spool:
 
     def close(self) -> None:
         self.conn.close()
+
+    def heartbeat(self, state: str, received_utc: str, build: int | None) -> None:
+        self.check_space()
+        with self.conn:
+            self.conn.execute(
+                """
+                INSERT INTO collector_health VALUES(1,?,?,?)
+                ON CONFLICT(id) DO UPDATE SET state=excluded.state,
+                    received_utc=excluded.received_utc, terminal_build=excluded.terminal_build
+                """,
+                (state, received_utc, build),
+            )
+        self.path.with_suffix(".heartbeat").touch()
