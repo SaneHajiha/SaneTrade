@@ -1,5 +1,5 @@
 # تحویل وضعیت
 
-مخزن محلی روی شاخهٔ `main` است و origin به مخزن خصوصی SaneHajiha/SaneTrade اشاره می‌کند. اسناد حاکم با همان بایت‌های ورودی در `docs/master-plan/` هستند. commit نهایی را از Manifest و وضعیت ۲۱ تسک را از TASK_TRACKER.md بگیر.
+origin به مخزن عمومی SaneHajiha/SaneTrade اشاره می‌کند. `main` و نسخهٔ Core روی commit تأییدشدهٔ G0-E هستند. کار G0-D در `execution/g0-d-readiness` قرار دارد. اسناد حاکم با همان بایت‌های ورودی در `docs/master-plan/` هستند. commit آزموده‌شده را از Manifest و وضعیت تسک‌ها را از TASK_TRACKER.md بگیر.
 
-Core با Docker و Compose دارای پایگاه دادهٔ اختصاصی توسعه است. ssh مدیریت، توسعه، و محیط آزمون محلی جدا هستند. شواهد جدید در `evidence/G0-E-Core/` هستند. راه‌اندازی، توقف و Rollback در docs/runbooks/g0e.md و دستور ادامه در NEXT_ACTIONS.md ثبت شده‌اند.
+Core با Docker و Compose پایگاه دادهٔ اختصاصی توسعه دارد. راه‌اندازی، توقف و Rollback در `docs/runbooks/g0e.md` ثبت شده‌اند. پوشه‌های محلی `evidence/G0-D/` و `work/g0d/` به‌ترتیب شواهد و ابزارهای اسپایک را دارند. مسیر خروجی خصوصی VM را از ابزارهای محلی بگیر. ادامه از A22 و A45 طبق NEXT_ACTIONS.md است.

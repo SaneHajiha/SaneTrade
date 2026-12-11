@@ -4,7 +4,7 @@
 |---|---|---|
 | CX-001 | G0-E | PASS |
 | CX-002 | G0-E | PASS |
-| CX-003 | G0-E | BLOCKED |
+| CX-003 | G0-E | PASS |
 | CX-004 | G0-E | PASS |
 | CX-005 | G0-E | PASS |
 | CX-006 | G0-E | PASS |
@@ -30,13 +30,13 @@
 | CX-026 | G0-E | PASS |
 | CX-029 | G1 | PENDING |
 | CX-030 | G1 | PENDING |
-| CX-032 | G0-D | PENDING |
+| CX-032 | G0-D | BLOCKED |
 | CX-033 | G2 | PENDING |
-| CX-034 | G0-D | PENDING |
+| CX-034 | G0-D | PASS |
 | CX-035 | G2 | PENDING |
 | CX-027 | G0-E | PASS |
-| CX-028 | G0-D | PENDING |
-| CX-031 | G0-D | PENDING |
+| CX-028 | G0-D | PASS |
+| CX-031 | G0-D | PASS |
 | CX-040 | G3a | PENDING |
 | CX-041 | G3a | PENDING |
 | CX-042 | G3a | PENDING |
@@ -45,7 +45,7 @@
 | CX-045 | G3a | PENDING |
 | CX-046 | G3a | PENDING |
 | CX-047 | G3a | PENDING |
-| CX-048 | G0-D | PENDING |
+| CX-048 | G0-D | BLOCKED |
 | CX-049 | G3a | PENDING |
 | CX-050 | G3a | PENDING |
 | CX-051 | G3a | PENDING |
@@ -54,7 +54,7 @@
 | CX-055 | G0-S | PENDING |
 | CX-056 | G3b | PENDING |
 | CX-057 | G3b | PENDING |
-| CX-058 | G0-D | PENDING |
+| CX-058 | G0-D | PASS |
 | CX-060 | G4 | PENDING |
 | CX-061 | G4 | PENDING |
 | CX-062 | G4 | PENDING |
