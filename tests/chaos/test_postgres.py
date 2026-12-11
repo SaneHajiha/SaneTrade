@@ -1,4 +1,6 @@
 from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from time import sleep
 from uuid import uuid4
 
@@ -9,13 +11,16 @@ from fastapi.testclient import TestClient
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
+from packages.strategy_core.structure import BoxVersion, StructureEvent
 from services.api import research_jobs
 from services.api.audit import append_event, first_invalid_index
 from services.api.db import connect
 from services.api.main import make_app
 from services.api.outbox import claim, deliver, enqueue, run_next
 from services.api.settings import Settings
+from services.api.structure_journal import append_structure, box_as_of
 from services.api.telemetry import queue_metrics
+from services.api.trial_ledger import Hypothesis, Trial, preregister, record_trial
 
 pytestmark = pytest.mark.postgres
 
@@ -207,3 +212,49 @@ def test_synthetic_due_queue_lag_gauges(database):
         assert "\nsanetrade_queue_due 1\n" in queue_metrics(conn)
         value = queue_metrics(conn).splitlines()[-1].split()[-1]
         assert float(value) >= 30
+
+
+def test_synthetic_box_history_is_append_only_and_as_of(database):
+    _, engine, _ = database
+    replay_id = uuid4()
+    now = datetime(2026, 3, 16, tzinfo=UTC)
+    later = now + timedelta(hours=4)
+    temp = BoxVersion(1, "DOWN", 50, 80, Decimal(65), None, now, 1)
+    invalid = BoxVersion(1, "DOWN", 50, 80, Decimal(65), None, now, 1, "INVALIDATED")
+    events = (
+        StructureEvent(1, "a" * 64, now, "BOX_CREATED", 3, "DOWN", temp),
+        StructureEvent(2, "b" * 64, later, "BOX_INVALIDATED", 5, "DOWN", invalid),
+    )
+    with engine.begin() as conn:
+        append_structure(conn, replay_id, events)
+        append_structure(conn, replay_id, events)
+        assert box_as_of(conn, replay_id, 1, now)["status"] == "TEMP"
+        assert box_as_of(conn, replay_id, 1, later)["status"] == "INVALIDATED"
+    with pytest.raises(DBAPIError, match="append-only"), engine.begin() as conn:
+        conn.execute(text("DELETE FROM structure_journal"))
+
+
+def test_synthetic_preregistration_and_trial_dedup_include_manual_runs(database):
+    _, engine, _ = database
+    key, actor = uuid4(), uuid4()
+    definition = Hypothesis(
+        provenance="SYNTHETIC",
+        statement="A synthetic research hypothesis",
+        objective="expectancy",
+        dataset_sha256="a" * 64,
+        evaluation_policy_sha256="b" * 64,
+    )
+    trial = Trial(
+        fold="wf-1", stage="validation", seed=247, code_sha256="c" * 64, parameter_sha256="d" * 64
+    )
+    with engine.begin() as conn:
+        conn.execute(text("INSERT INTO users(id, login) VALUES(:id, 'synthetic')"), {"id": actor})
+        with pytest.raises(ValueError, match="preregistered"):
+            record_trial(conn, uuid4(), actor, key, "manual", trial)
+        digest = preregister(conn, key, actor, definition)
+        assert preregister(conn, key, actor, definition) == digest
+        first = record_trial(conn, uuid4(), actor, key, "manual", trial)
+        assert record_trial(conn, uuid4(), actor, key, "optimizer", trial) == first
+        assert conn.scalar(text("SELECT count(*) FROM research_trials WHERE mode='manual'")) == 1
+        with pytest.raises(ValueError, match="immutable"):
+            preregister(conn, key, actor, definition.model_copy(update={"objective": "different"}))
