@@ -57,7 +57,7 @@
 | CX-058 | G0-D | PASS |
 | CX-060 | G4 | PASS |
 | CX-061 | G4 | PASS |
-| CX-062 | G4 | PENDING |
+| CX-062 | G4 | PASS |
 | CX-063 | G4 | PENDING |
 | CX-064 | G4 | PENDING |
 | CX-065 | G4 | PASS |
