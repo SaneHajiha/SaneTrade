@@ -209,6 +209,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/workspace/owner-fixtures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Owner Fixtures */
+        get: operations["owner_fixtures_v1_workspace_owner_fixtures_get"];
+        put?: never;
+        /** Approve Fixture */
+        post: operations["approve_fixture_v1_workspace_owner_fixtures_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/workspace/runs": {
         parameters: {
             query?: never;
@@ -345,6 +363,22 @@ export interface components {
              * @enum {string}
              */
             status: "unavailable" | "stale" | "degraded" | "active";
+        };
+        /** ChartMark */
+        "ChartMark-Input": {
+            /** Display Time */
+            display_time: number;
+            label: components["schemas"]["Marker"];
+            /** Price */
+            price: number | string;
+        };
+        /** ChartMark */
+        "ChartMark-Output": {
+            /** Display Time */
+            display_time: number;
+            label: components["schemas"]["Marker"];
+            /** Price */
+            price: string;
         };
         /** ChunkPage */
         ChunkPage: {
@@ -501,6 +535,8 @@ export interface components {
             expires_in: number;
             role: components["schemas"]["Role"];
         };
+        /** @enum {string} */
+        Marker: "A" | "B" | "BOX_HIGH" | "BOX_LOW" | "BOS" | "CHOCH" | "MITIGATION" | "DISCOUNT" | "VALID_CANDLE" | "INVALID_CANDLE" | "ENTRY" | "SL" | "TP";
         /** Observation */
         Observation: {
             /**
@@ -531,6 +567,52 @@ export interface components {
             unverified_windows: number;
             /** Windows Free Bytes */
             windows_free_bytes: number | null;
+        };
+        /** OwnerFixture */
+        OwnerFixture: {
+            /**
+             * Direction
+             * @enum {string}
+             */
+            direction: "DOWN" | "UP";
+            /** From Time */
+            from_time: number;
+            /**
+             * Input Offset Seconds
+             * @enum {integer}
+             */
+            input_offset_seconds: 0 | 7200 | 10800;
+            /** Marks */
+            marks: components["schemas"]["ChartMark-Input"][];
+            /** Parent Id */
+            parent_id?: string | null;
+            /** Rationale */
+            rationale: string;
+            /**
+             * Schema Version
+             * @default 1
+             * @constant
+             */
+            schema_version: 1;
+            /**
+             * Source
+             * @constant
+             */
+            source: "OWNER_REFERENCE";
+            /** Source Sha256 */
+            source_sha256: string;
+            /** Through Time */
+            through_time: number;
+            /**
+             * Time Basis
+             * @enum {string}
+             */
+            time_basis: "UNVERIFIED_DST" | "EXPLICIT_UTC";
+            /**
+             * Timeframe
+             * @enum {string}
+             */
+            timeframe: "M1" | "M15" | "H1" | "H4";
         };
         /** @enum {string} */
         Panel: "live" | "research";
@@ -598,6 +680,72 @@ export interface components {
             splits: number;
             /** Walk Forward Test Sizes */
             walk_forward_test_sizes: number[];
+        };
+        /** ReviewedFixture */
+        ReviewedFixture: {
+            /**
+             * Approved At
+             * Format: date-time
+             */
+            approved_at: string;
+            /**
+             * Comparison Status
+             * @default BLOCKED_BASELINE_OPEN
+             * @constant
+             */
+            comparison_status: "BLOCKED_BASELINE_OPEN";
+            /**
+             * Direction
+             * @enum {string}
+             */
+            direction: "DOWN" | "UP";
+            /** From Time */
+            from_time: number;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Input Offset Seconds
+             * @enum {integer}
+             */
+            input_offset_seconds: 0 | 7200 | 10800;
+            /** Marks */
+            marks: components["schemas"]["ChartMark-Output"][];
+            /** Parent Id */
+            parent_id?: string | null;
+            /** Rationale */
+            rationale: string;
+            /**
+             * Schema Version
+             * @default 1
+             * @constant
+             */
+            schema_version: 1;
+            /** Signature */
+            signature: string;
+            /**
+             * Source
+             * @constant
+             */
+            source: "OWNER_REFERENCE";
+            /** Source Sha256 */
+            source_sha256: string;
+            /** Through Time */
+            through_time: number;
+            /**
+             * Time Basis
+             * @enum {string}
+             */
+            time_basis: "UNVERIFIED_DST" | "EXPLICIT_UTC";
+            /**
+             * Timeframe
+             * @enum {string}
+             */
+            timeframe: "M1" | "M15" | "H1" | "H4";
+            /** Version */
+            version: number;
         };
         /** @enum {string} */
         Role: "owner" | "operator" | "researcher" | "viewer";
@@ -1180,6 +1328,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AuditRow"][];
+                };
+            };
+        };
+    };
+    owner_fixtures_v1_workspace_owner_fixtures_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewedFixture"][];
+                };
+            };
+        };
+    };
+    approve_fixture_v1_workspace_owner_fixtures_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OwnerFixture"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewedFixture"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

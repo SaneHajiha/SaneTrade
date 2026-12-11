@@ -17,11 +17,12 @@ from pydantic import SecretStr
 
 from packages.data.timebase import utc
 
-type Incident = Literal["CAPTURE_STALE", "DISK_HEADROOM_LOW", "CAPTURE_RESTORED"]
+type Incident = Literal["CAPTURE_STALE", "DISK_HEADROOM_LOW", "CAPTURE_RESTORED", "TEST"]
 TEMPLATES: dict[Incident, str] = {
     "CAPTURE_STALE": "دریافت دادهٔ بازار متوقف یا قدیمی شده است.",
     "DISK_HEADROOM_LOW": "فضای ذخیره‌سازی ضبط بازار کم است.",
     "CAPTURE_RESTORED": "دریافت دادهٔ بازار دوباره برقرار است.",
+    "TEST": "پیام آزمایشی SaneTrade برای تأیید مقصد خصوصی.",
 }
 
 

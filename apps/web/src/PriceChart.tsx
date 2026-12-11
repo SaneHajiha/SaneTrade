@@ -1,11 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from "react"
-import { CandlestickSeries, ColorType, createChart } from "lightweight-charts"
-import type { IChartApi, ISeriesApi, Time } from "lightweight-charts"
+import { CandlestickSeries, ColorType, createChart, createSeriesMarkers } from "lightweight-charts"
+import type { IChartApi, ISeriesApi, ISeriesMarkersPluginApi, Time, UTCTimestamp } from "lightweight-charts"
 import { aggregate, importChart, periods, syntheticChart } from "./chartData"
 import type { Period } from "./chartData"
 import { AnnotationPanel } from "./AnnotationPanel"
+import type { Mark, Pick } from "./AnnotationPanel"
+import type { components } from "./api-schema"
 
-export function PriceChart({ theme }: { theme: "dark" | "light" }) {
+export function PriceChart({ theme, session }: {
+  theme: "dark" | "light"; session: components["schemas"]["LoginResult"] | null
+}) {
   const [source, setSource] = useState(syntheticChart)
   const [period, setPeriod] = useState<Period>("H4")
   const [filePeriod, setFilePeriod] = useState<Period>("M15")
@@ -13,11 +17,14 @@ export function PriceChart({ theme }: { theme: "dark" | "light" }) {
   const [zone, setZone] = useState("Asia/Tehran")
   const [message, setMessage] = useState("")
   const [loading, setLoading] = useState(false)
-  const [picked, setPicked] = useState<number | null>(null)
+  const [picked, setPicked] = useState<Pick | null>(null)
+  const [replay, setReplay] = useState<number | null>(null)
+  const [marks, setMarks] = useState<Mark[]>([])
   const [sourceIdentity, setSourceIdentity] = useState("synthetic-v1")
   const container = useRef<HTMLDivElement>(null)
   const api = useRef<IChartApi | null>(null)
   const series = useRef<ISeriesApi<"Candlestick"> | null>(null)
+  const markerPlugin = useRef<ISeriesMarkersPluginApi<Time> | null>(null)
   const bars = useMemo(() => aggregate(source, period), [source, period])
 
   useEffect(() => {
@@ -29,15 +36,19 @@ export function PriceChart({ theme }: { theme: "dark" | "light" }) {
     })
     api.current = chart
     chart.subscribeClick(event => {
-      if (typeof event.time === "number") setPicked(event.time)
+      const price = event.point ? series.current?.coordinateToPrice(event.point.y) : null
+      if (typeof event.time === "number" && price != null && price > 0)
+        setPicked({ time: event.time, price: Number(price.toFixed(8)).toString() })
     })
     series.current = chart.addSeries(CandlestickSeries, {
       upColor: "#2eaa89", downColor: "#d77958",
       wickUpColor: "#2eaa89", wickDownColor: "#d77958", borderVisible: false,
     })
+    markerPlugin.current = createSeriesMarkers(series.current, [])
     return () => {
       chart.remove()
       series.current = null
+      markerPlugin.current = null
       api.current = null
     }
   }, [])
@@ -62,9 +73,18 @@ export function PriceChart({ theme }: { theme: "dark" | "light" }) {
   }, [theme, zone])
 
   useEffect(() => {
-    series.current?.setData(bars)
+    series.current?.setData(replay === null ? bars : bars.slice(0, replay))
     api.current?.timeScale().fitContent()
-  }, [bars])
+  }, [bars, replay])
+
+  useEffect(() => {
+    const visible = new Set((replay === null ? bars : bars.slice(0, replay)).map(bar => Number(bar.time)))
+    markerPlugin.current?.setMarkers([...marks]
+      .filter(mark => visible.has(mark.display_time))
+      .sort((a, b) => a.display_time - b.display_time)
+      .map(mark => ({ time: mark.display_time as UTCTimestamp, position: "aboveBar",
+        shape: "circle", text: mark.label, color: "#b87229" })))
+  }, [bars, marks, replay])
 
   async function load(file: File) {
     setLoading(true)
@@ -74,6 +94,7 @@ export function PriceChart({ theme }: { theme: "dark" | "light" }) {
       const checksum = await crypto.subtle.digest("SHA-256", await file.arrayBuffer())
       setSourceIdentity(Array.from(new Uint8Array(checksum), byte => byte.toString(16).padStart(2, "0")).join(""))
       setPicked(null)
+      setReplay(null)
       setSource(imported)
       setPeriod(current => periods[current] >= periods[imported.period] ? current : imported.period)
     } catch (error) {
@@ -97,7 +118,11 @@ export function PriceChart({ theme }: { theme: "dark" | "light" }) {
       </div>
       <div className="chart-fields">
         <label>دورهٔ نمایش
-          <select dir="ltr" value={period} onChange={event => setPeriod(event.target.value as Period)}>
+          <select dir="ltr" value={period} onChange={event => {
+            setReplay(null)
+            setPicked(null)
+            setPeriod(event.target.value as Period)
+          }}>
             {(Object.keys(periods) as Period[]).map(name =>
               <option key={name} disabled={periods[name] < periods[source.period]}>{name}</option>)}
           </select>
@@ -110,6 +135,22 @@ export function PriceChart({ theme }: { theme: "dark" | "light" }) {
       </div>
       <div ref={container} className="chart-surface" dir="ltr" data-testid="candlestick-chart" />
       <p data-testid="candle-summary">تعداد کندل‌ها <bdi dir="ltr">{bars.length}</bdi></p>
+      <div className="chart-fields">
+        <button type="button" disabled={!bars.length} onClick={() => {
+          setReplay(replay === null ? 1 : null)
+          setPicked(null)
+        }}>{replay === null ? "شروع بازپخش فایل" : "خروج از بازپخش فایل"}</button>
+        {replay !== null && <>
+          <button type="button" disabled={replay <= 1} onClick={() => {
+            setReplay(replay - 1)
+            setPicked(null)
+          }}>کندل قبلی فایل</button>
+          <button type="button" disabled={replay >= bars.length} onClick={() => setReplay(replay + 1)}>
+            کندل بعدی فایل
+          </button>
+          <output aria-label="تعداد کندل قابل مشاهده">{replay}</output>
+        </>}
+      </div>
       <div className="chart-fields">
         <label>دورهٔ فایل
           <select dir="ltr" value={filePeriod} disabled={loading}
@@ -133,7 +174,9 @@ export function PriceChart({ theme }: { theme: "dark" | "light" }) {
         </label>
       </div>
       {message && <p role="alert">{message}</p>}
-      <AnnotationPanel key={sourceIdentity} picked={picked} synthetic={source.synthetic} sourceIdentity={sourceIdentity} />
+      <AnnotationPanel key={sourceIdentity + period} picked={picked} synthetic={source.synthetic}
+        sourceIdentity={sourceIdentity} session={session} offset={source.offsetSeconds} timeframe={period}
+        displayMarks={setMarks} />
     </section>
   )
 }

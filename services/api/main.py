@@ -28,6 +28,9 @@ from services.api.telemetry import install as install_telemetry
 from services.api.telemetry import queue_metrics
 from services.api.workspace import router as workspace_router
 
+PRODUCTION_ORIGIN = "https://trade.sanehajiha.ir"
+SESSION_COOKIE = "__Host-sanetrade"
+
 
 class Health(BaseModel):
     status: Literal["ok"] = "ok"
@@ -53,6 +56,8 @@ def make_app(settings: Settings | None = None) -> FastAPI:
     config = settings or Settings()
     if (config.auth_file is None) != (config.auth_counter_file is None):
         raise ValueError("Authentication provisioning requires both private files")
+    if config.production_sessions and config.auth_file is None:
+        raise ValueError("Production session authentication must be provisioned")
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -118,6 +123,19 @@ def make_app(settings: Settings | None = None) -> FastAPI:
             auth = app.state.auth
             authorization = request.headers.get("Authorization", "")
             scheme, _, bearer = authorization.partition(" ")
+            if config.production_sessions:
+                # This setting is used only behind the separate production TLS listener.
+                if (
+                    request.method not in {"GET", "HEAD", "OPTIONS"}
+                    and request.headers.get("Origin") != PRODUCTION_ORIGIN
+                ):
+                    body = Problem(code="csrf_origin", correlation_id=correlation)
+                    return JSONResponse(
+                        body.model_dump(mode="json"),
+                        status_code=403,
+                        headers={"Cache-Control": "no-store", "X-Correlation-ID": str(correlation)},
+                    )
+                scheme, bearer = "bearer", request.cookies.get(SESSION_COOKIE, "")
             if auth is not None and scheme.lower() == "bearer" and len(bearer) == 43:
                 request.state.verified_role = auth.role(bearer)
             response = await call_next(request)
@@ -164,6 +182,17 @@ def make_app(settings: Settings | None = None) -> FastAPI:
             auth, result = None, None
         response.headers["Cache-Control"] = "no-store"
         if result is not None:
+            if config.production_sessions:
+                response.set_cookie(
+                    SESSION_COOKIE,
+                    result.access_token,
+                    max_age=result.expires_in,
+                    secure=True,
+                    httponly=True,
+                    samesite="strict",
+                    path="/",
+                )
+                return result.model_copy(update={"access_token": ""})
             return result
         code = "auth_unavailable" if auth is None else "invalid_credentials"
         data = Problem(code=code, correlation_id=request.state.correlation_id)
@@ -177,9 +206,16 @@ def make_app(settings: Settings | None = None) -> FastAPI:
     def logout(request: Request) -> Response:
         auth: Auth | None = app.state.auth
         scheme, _, bearer = request.headers.get("Authorization", "").partition(" ")
+        if config.production_sessions:
+            scheme, bearer = "bearer", request.cookies.get(SESSION_COOKIE, "")
         if auth is not None and scheme.lower() == "bearer" and len(bearer) == 43:
             auth.revoke(bearer)
-        return Response(status_code=204, headers={"Cache-Control": "no-store"})
+        response = Response(status_code=204, headers={"Cache-Control": "no-store"})
+        if config.production_sessions:
+            response.delete_cookie(
+                SESSION_COOKIE, path="/", secure=True, httponly=True, samesite="strict"
+            )
+        return response
 
     @app.get("/ready", response_model=Readiness, responses={503: {"model": Readiness}})
     async def ready(response: Response) -> Readiness:

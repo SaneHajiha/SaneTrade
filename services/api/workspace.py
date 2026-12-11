@@ -18,6 +18,8 @@ from packages.strategy_core.costs import ObservedQuote, Scenario
 from packages.strategy_core.signals import Signal
 from services.api import research_jobs
 from services.api.audit import append_event
+from services.api.auth import Auth
+from services.api.owner_fixtures import OwnerFixture, ReviewedFixture, list_fixtures, save_fixture
 from services.api.workspace_advisory import (
     CouncilRequest,
     CouncilResult,
@@ -332,3 +334,18 @@ def create_signal(request: Request, body: SignalDocument) -> SignalRecord:
             return publish(conn, body, datetime.now(UTC))
         except SignalConflict:
             raise HTTPException(409, "signal_conflict") from None
+
+
+@router.get("/owner-fixtures", response_model=list[ReviewedFixture])
+def owner_fixtures(request: Request) -> list[ReviewedFixture]:
+    with _engine(request, {"owner"}).connect() as conn:
+        return list_fixtures(conn)
+
+
+@router.post("/owner-fixtures", response_model=ReviewedFixture, status_code=201)
+def approve_fixture(request: Request, body: OwnerFixture) -> ReviewedFixture:
+    with _engine(request, {"owner"}).begin() as conn:
+        auth: Auth | None = request.app.state.auth
+        if auth is None or auth.fixture_key is None:
+            raise HTTPException(503, "fixture_signing_unconfigured")
+        return save_fixture(conn, body, auth.fixture_key)

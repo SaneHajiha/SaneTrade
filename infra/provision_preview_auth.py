@@ -7,15 +7,21 @@ import json
 import os
 import re
 import secrets
+import shutil
+import subprocess
 from pathlib import Path
 from urllib.parse import quote
 
-from services.api.auth import password_verifier
+from services.api.auth import password_verifier, recovery_hash
 
 
 def write_private(path: Path, content: str) -> None:
+    write_private_bytes(path, content.encode())
+
+
+def write_private_bytes(path: Path, content: bytes) -> None:
     descriptor = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-    with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+    with os.fdopen(descriptor, "wb") as stream:
         stream.write(content)
 
 
@@ -24,20 +30,47 @@ def main() -> None:
     parser.add_argument("--login", required=True)
     parser.add_argument("--config", type=Path, required=True)
     parser.add_argument("--enrollment", type=Path, required=True)
+    parser.add_argument("--recovery", type=Path, required=True)
+    parser.add_argument("--qr", type=Path)
     args = parser.parse_args()
     if not re.fullmatch(r"[a-z0-9._-]{1,48}", args.login):
         raise ValueError("Invalid Preview owner login")
-    if args.config.exists() or args.enrollment.exists():
-        raise FileExistsError("Choose fresh private paths for both files")
-    for path in (args.config, args.enrollment):
+    paths = [args.config, args.enrollment, args.recovery]
+    if args.qr:
+        paths.append(args.qr)
+    if len({path.resolve() for path in paths}) != len(paths) or any(
+        path.exists() or path.is_symlink() for path in paths
+    ):
+        raise FileExistsError("Choose distinct fresh private paths")
+    for path in paths:
         if os.name == "posix" and path.parent.stat().st_mode & 0o077:
             raise ValueError("Both files must be in a private directory")
+    qrencode = shutil.which("qrencode") if args.qr is not None else None
+    if args.qr and not qrencode:
+        raise RuntimeError("The optional native qrencode tool is unavailable")
     value = getpass.getpass("Preview password: ")
     if not 14 <= len(value) <= 128 or value != getpass.getpass("Repeat Preview password: "):
         raise ValueError("Passwords must match and have at least 14 characters")
     salt = secrets.token_bytes(16)
     seed = base64.b32encode(secrets.token_bytes(20)).decode()
+    recovery = tuple(secrets.token_hex(16) for _ in range(8))
+    enrollment = (
+        f"otpauth://totp/{quote('SaneTrade Preview:' + args.login)}"
+        f"?secret={seed}&issuer={quote('SaneTrade Preview')}&digits=6&period=30"
+    )
+    if qrencode and args.qr:
+        qr = subprocess.run(  # noqa: S603 - fixed executable, private input on stdin
+            [qrencode, "-t", "PNG", "-o", "-"],
+            input=enrollment.encode(),
+            capture_output=True,
+            check=False,
+            timeout=15,
+        )
+        if qr.returncode or not qr.stdout.startswith(b"\x89PNG\r\n\x1a\n"):
+            raise RuntimeError("Enrollment QR generation failed")
+        write_private_bytes(args.qr, qr.stdout)
     config = {
+        "fixture_key": secrets.token_hex(32),
         "identities": [
             {
                 "login": args.login,
@@ -45,15 +78,13 @@ def main() -> None:
                 "salt": salt.hex(),
                 "verifier": password_verifier(value, salt),
                 "totp": seed,
+                "recovery_hashes": [recovery_hash(code, salt) for code in recovery],
             }
-        ]
+        ],
     }
+    write_private(args.enrollment, enrollment)
+    write_private(args.recovery, "\n".join(recovery) + "\n")
     write_private(args.config, json.dumps(config))
-    write_private(
-        args.enrollment,
-        f"otpauth://totp/{quote('SaneTrade Preview:' + args.login)}"
-        f"?secret={seed}&issuer={quote('SaneTrade Preview')}&digits=6&period=30",
-    )
     print("Private configuration and enrollment files were created.")
 
 

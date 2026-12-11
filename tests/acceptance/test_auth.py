@@ -5,7 +5,7 @@ from time import time
 
 from fastapi.testclient import TestClient
 
-from services.api.auth import password_verifier, totp_value
+from services.api.auth import password_verifier, recovery_hash, totp_value
 from services.api.main import make_app
 from services.api.settings import Settings
 
@@ -65,3 +65,54 @@ def test_synthetic_auth_rejects_reuse_and_restricts_researcher(tmp_path: Path) -
         assert client.get("/v1/data/chunks?year=2026&month=3", headers=headers).status_code == 403
     with TestClient(make_app(config)) as replacement:
         assert replacement.post("/v1/auth/login", json=payload).status_code == 401
+
+
+def test_production_session_origin_cookie_recovery_and_revocation(tmp_path: Path) -> None:
+    import secrets
+
+    password = secrets.token_urlsafe(24)
+    sample_code = secrets.token_hex(16)
+    salt = secrets.token_bytes(16)
+    path = tmp_path / "synthetic-production.json"
+    path.write_text(
+        json.dumps(
+            {
+                "identities": [
+                    {
+                        "login": "fixture",
+                        "role": "owner",
+                        "salt": salt.hex(),
+                        "verifier": password_verifier(password, salt),
+                        "totp": base64.b32encode(secrets.token_bytes(20)).decode(),
+                        "recovery_hashes": [recovery_hash(sample_code, salt)],
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    path.chmod(0o600)
+    origin = "https://trade.sanehajiha.ir"
+    config = Settings(
+        auth_file=path, auth_counter_file=tmp_path / "counters", production_sessions=True
+    )
+    body = {"login": "fixture", "password": password, "code": sample_code}
+    with TestClient(make_app(config), base_url=origin) as client:
+        assert client.post("/v1/auth/login", json=body).status_code == 403
+        allowed = {"Origin": origin}
+        result = client.post("/v1/auth/login", json=body, headers=allowed)
+        assert result.status_code == 200 and result.json()["access_token"] == ""
+        cookie = result.headers["set-cookie"]
+        assert all(
+            item in cookie
+            for item in ("__Host-sanetrade=", "Secure", "HttpOnly", "SameSite=strict")
+        )
+        assert client.get("/v1/access-status").status_code == 204
+        assert (
+            client.post("/v1/auth/logout", headers={"Origin": "https://example.test"}).status_code
+            == 403
+        )
+        assert client.post("/v1/auth/logout", headers=allowed).status_code == 204
+        assert client.get("/v1/access-status").status_code == 403
+    with TestClient(make_app(config), base_url=origin) as replacement:
+        assert replacement.post("/v1/auth/login", json=body, headers=allowed).status_code == 401

@@ -1,0 +1,70 @@
+# راهنمای مالک برای Preview، پیام‌رسان‌ها و انتشار HTTPS
+
+## ثبت خصوصی هویت Preview
+
+در SSH مدیریتی Core، متغیر REV را روی Commit گزارش‌شده بگذارید. این فرمان‌ها روی مسیر جدید مالک اجرا می‌شوند. مجوزهای فایل و overlay را قبل از راه‌اندازی بررسی کنید. رمز در prompt غیرنمایشی وارد می‌شود.
+
+```bash
+REV='<Commit گزارش‌شده>'
+REL="/opt/sanetrade-preview/releases/$REV"
+PRIVATE=/opt/sanetrade-preview/owner-private
+install -d -m 0700 "$PRIVATE"
+docker run --rm -it --network none --user 0:0 +  --mount "type=bind,src=$REL/infra,dst=/app/infra,readonly" +  --mount "type=bind,src=$PRIVATE,dst=/private" +  "sanetrade-preview:$REV" /app/.venv/bin/python -m infra.provision_preview_auth +  --login owner --config /private/owner.json +  --enrollment /private/totp.uri --recovery /private/recovery.txt
+```
+
+فایل totp.uri را فقط به دستگاه خصوصی ثبت‌کننده منتقل کنید. اگر qrencode در همان محیط خصوصی موجود است، دستور زیر QR را بدون چاپ URI می‌سازد. در Google Authenticator یا Microsoft Authenticator گزینهٔ افزودن حساب TOTP یا «Other account» را انتخاب کنید. روش ورود دستی از seed موجود در URI خصوصی نیز قابل انجام است. پیش از فعال‌سازی، کدها را با ساعت درست دستگاه بررسی کنید. recovery.txt شامل هشت کد یک‌بارمصرف است و باید در محل خصوصی آفلاین نگهداری شود.
+
+```bash
+umask 077
+qrencode -t PNG -o "$PRIVATE/totp.png" < "$PRIVATE/totp.uri"
+```
+
+فقط owner.json برای سمت سرویس لازم است. state احراز هویت باید پوشهٔ اختصاصی با UID 10001 باشد. زیرپوشهٔ اصلی را خصوصی نگه دارید. برای فعال‌سازی overlay پس از تأیید مالک:
+
+```bash
+install -d -m 0700 -o 10001 -g 10001 "$PRIVATE/state"
+chgrp 10001 "$PRIVATE/owner.json"
+chmod 0440 "$PRIVATE/owner.json"
+cd "$REL"
+export SANETRADE_REVISION="$REV"
+export SANETRADE_PREVIEW_PASSWORD_FILE=/opt/sanetrade-preview/secrets/preview-postgres
+export SANETRADE_PREVIEW_AUTH_FILE="$PRIVATE/owner.json"
+export SANETRADE_PREVIEW_AUTH_STATE="$PRIVATE/state"
+export SANETRADE_PREVIEW_ENABLE_AUTH=1
+bash infra/preview.sh up
+bash infra/preview.sh verify
+```
+
+از تونل مدیریتی پورت ۱۸۰۰۱ وارد شوید. ابتدا دسترسی ناشناس به فضای پژوهش را بررسی کنید. سپس با TOTP یک ورود، ذخیرهٔ نسخهٔ پژوهشی و خروج را آزمایش کنید. از اسکن QR و کد بازیابی تصویر گزارش نگیرید.
+
+## Provision بله و تلگرام
+
+همان REV و REL و PRIVATE را در نشست خصوصی Core نگه دارید. دو فرمان جدا را اجرا کنید. هر بار توکن را تنها در prompt غیرنمایشی وارد کنید. سپس چالش نمایش‌داده‌شده را در گفت‌وگوی خصوصی با همان ربات وارد کنید و مقصد کشف‌شده را تأیید کنید. این فرمان فقط کشف و ثبت مقصد انجام می‌دهد.
+
+```bash
+for provider in bale telegram; do
+  docker run --rm -it --network host --user 0:0 +    --mount "type=bind,src=$REL/infra,dst=/app/infra,readonly" +    --mount "type=bind,src=$PRIVATE,dst=/private" +    "sanetrade-preview:$REV" /app/.venv/bin/python -m infra.provision_bots +    "$provider" --config "/private/$provider.json" || break
+done
+```
+
+برای اتصال اولیه هر ربات یک مصرف‌کنندهٔ polling داشته باشد. فایل‌های پیکربندی مستقیماً در پوشهٔ خصوصی می‌مانند. دسترسی HTTPS روی هر دو دامنه بررسی شد. ثبت مقصد، آزمون API با توکن و اجازهٔ ارسال آزمایشی مراحل جدا هستند. [مستندات بله](https://docs.bale.ai/) · [Telegram Bot API](https://core.telegram.org/bots/api)
+
+پس از تأیید ارسال آزمایشی، provider را روی bale یا telegram بگذارید و فرمان زیر را اجرا کنید. در تکرار همان درخواست، EVENT را حفظ کنید تا رکورد صف دوباره ارسال نشود. وضعیت unknown به بررسی رسید در گفت‌وگوی خصوصی نیاز دارد.
+
+```bash
+provider='bale'
+EVENT=$(cat /proc/sys/kernel/random/uuid)
+docker run --rm -it --network host --user 0:0 +  --mount "type=bind,src=$REL/infra,dst=/app/infra,readonly" +  --mount "type=bind,src=$PRIVATE,dst=/private" +  "sanetrade-preview:$REV" /app/.venv/bin/python -m infra.send_bot_test +  --config "/private/$provider.json" --queue /private/bot-test.sqlite3 --event "$EVENT"
+```
+
+## Production و TLS
+
+- DNS از میزبان مدیریتی برای A به 91.92.189.126 پاسخ داد. AAAA در همان آزمون پاسخ رکورد نداد. اتصال TCP هر دو پورت ۸۰ و ۴۴۳ برقرار نشد. مالک در پنل شبکه باید تطابق IP عمومی WAN با A، وجود CGNAT، فایروال ورودی و مسیر واقعی NAT را بررسی کند. یک آزمون WAN دوم خارج از شبکهٔ محلی بعد از تغییر لازم است.
+- اگر MikroTik مرز WAN است، ابتدا با فرمان‌های فقط‌خواندنی `/ip address print`، `/ip firewall nat print`، `/ip firewall filter print` و `/interface list member print` مسیر موجود را تعیین کنید. تنظیم نهایی فقط ۸۰ و ۴۴۳ به Reverse Proxy و فقط پس از تأیید انجام شود. SSH، PostgreSQL، MT5 Bridge، Ollama و Preview از WAN در دسترس نباشند. نوع WAN و نام زنجیرهٔ موجود برای تولید دستور تغییردهنده هنوز لازم‌اند.
+- فایل infra/nginx/trade.sanehajiha.ir.conf پیش‌نویس مستند است. پیکربندی اولیهٔ ACME فقط location مربوط به webroot را روی پورت ۸۰ لازم دارد. وقتی آدرس و پورت از بیرون بررسی شد، از `certbot certonly --webroot -w /var/www/sanetrade-acme -d trade.sanehajiha.ir` استفاده کنید. اگر HTTP-01 ممکن نیست و مالک به DNS API مجاز دسترسی دارد، DNS-01 را بررسی کنید.
+- نسخهٔ Production مستقل باید روی loopback در پورت ۸۰۰۲، با پایگاه داده و secret مستقل و `SANETRADE_PRODUCTION_SESSIONS=true` اجرا شود. Nginx نهایی بعد از وجود گواهی و `nginx -t` بارگذاری شود. سپس تمدید staging یا `certbot renew --dry-run`، redirect، cookie، TOTP، CSRF، Rate Limit، ورود مالک و نبود پورت‌های خصوصی را بسنجید. HSTS پس از راستی‌آزمایی بیرونی HTTPS فعال شود.
+- برای بازگشت، میزبان مجازی Production را غیرفعال و Nginx را reload کنید. سرویس‌های خصوصی Preview، Core و ضبط را در همین پروژهٔ Production تغییر ندهید. [چالش‌های Let's Encrypt](https://letsencrypt.org/docs/challenge-types/) · [راهنمای Certbot](https://eff-certbot.readthedocs.io/en/stable/using.html)
+
+## ثبت نمونهٔ واقعی
+
+در Preview وارد حساب مالک شوید. فایل CSV یا Parquet خود xChief را با دوره و آفست درست در نمودار بار کنید. Replay فایل را شروع کنید. روی کندل و سطح قیمت کلیک کرده و از بخش حاشیه‌نویسی حدود بازه، A، B، سقف و کف و دلیل تصمیم را ثبت کنید. BOS/CHoCH، Mitigation، Discount، کندل معتبر/نامعتبر و Entry/SL/TP نیز برچسب جدا دارند. «تأیید و ذخیرهٔ نمونه» فقط نشانه‌ها و SHA-256 فایل را در DB خصوصی ذخیره می‌کند. فایل خام در مرورگر باقی می‌ماند. نسخهٔ بعدی از نمونهٔ قبلی ساخته می‌شود. برای تطبیق موتور، تصویب baseline و شاهد زمان معتبر لازم است.

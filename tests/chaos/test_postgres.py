@@ -23,6 +23,7 @@ from services.api.holdout import claim as claim_holdout
 from services.api.holdout import seal as seal_holdout
 from services.api.main import make_app
 from services.api.outbox import claim, deliver, enqueue, run_next
+from services.api.owner_fixtures import OwnerFixture, ReviewedFixture, fixture_signature
 from services.api.settings import Settings
 from services.api.structure_journal import append_structure, box_as_of
 from services.api.telemetry import queue_metrics
@@ -105,7 +106,10 @@ def test_workspace_versions_resume_checkpoint_and_access(database, tmp_path, mon
             )
         )
     path = tmp_path / "workspace-auth.json"
-    path.write_text(json.dumps({"identities": identities}), encoding="utf-8")
+    signing_key = secrets.token_bytes(32)
+    path.write_text(
+        json.dumps({"identities": identities, "fixture_key": signing_key.hex()}), encoding="utf-8"
+    )
     path.chmod(0o600)
     settings = settings.model_copy(
         update={"auth_file": path, "auth_counter_file": tmp_path / "otp"}
@@ -187,6 +191,40 @@ def test_workspace_versions_resume_checkpoint_and_access(database, tmp_path, mon
         assert client.post(endpoint, json=superseded, headers=owner).status_code == 409
         listing = client.get(endpoint, headers=viewer).json()
         assert [row["status"] for row in listing] == ["ACTIVE", "SUPERSEDED"]
+
+        fixture_path = "/v1/workspace/owner-fixtures"
+        fixture = {
+            "source": "OWNER_REFERENCE",
+            "time_basis": "UNVERIFIED_DST",
+            "source_sha256": "f" * 64,
+            "input_offset_seconds": 7200,
+            "timeframe": "H4",
+            "direction": "DOWN",
+            "rationale": "یادداشت ساختگی برای آزمون.",
+            "from_time": 1773648000,
+            "through_time": 1773662400,
+            "marks": [
+                {"label": role, "display_time": 1773648000, "price": str(price)}
+                for role, price in (("A", 3405), ("B", 3392), ("BOX_LOW", 3390), ("BOX_HIGH", 3410))
+            ],
+        }
+        assert client.post(fixture_path, json=fixture, headers=viewer).status_code == 403
+        assert client.get(fixture_path, headers=viewer).status_code == 403
+        assert (
+            client.post(
+                fixture_path, json={**fixture, "source": "SYNTHETIC"}, headers=owner
+            ).status_code
+            == 422
+        )
+        first = client.post(fixture_path, json=fixture, headers=owner).json()
+        assert first["version"] == 1 and first["comparison_status"] == "BLOCKED_BASELINE_OPEN"
+        signed = ReviewedFixture.model_validate(first)
+        assert signed.signature == fixture_signature(
+            signing_key, signed.id, 1, signed.approved_at, OwnerFixture.model_validate(fixture)
+        )
+        next_revision = {**fixture, "parent_id": first["id"]}
+        assert client.post(fixture_path, json=next_revision, headers=owner).json()["version"] == 2
+        assert client.post(fixture_path, json=next_revision, headers=owner).status_code == 409
 
 
 def test_a11_queue_1000_messages_eight_workers(database):

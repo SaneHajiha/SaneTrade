@@ -85,7 +85,7 @@
 | CX-087 | G6 | PASS |
 | CX-088 | G6 | PENDING |
 | CX-089 | G6 | PENDING |
-| CX-054 | G0-S | PENDING |
+| CX-054 | G0-S | PASS |
 | CX-090 | G0-E | PASS |
 | CX-091 | G3a | PASS |
 | CX-092 | G6 | PENDING |

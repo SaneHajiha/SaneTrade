@@ -63,7 +63,7 @@ export function SecurityPanel({ session, setSession }: {
         <form className="chart-fields" onSubmit={event => void signIn(event)}>
           <label>نام کاربری<input name="login" autoComplete="username" required maxLength={48} dir="ltr" /></label>
           <label>رمز ورود<input name="password" type="password" autoComplete="current-password" required maxLength={128} dir="ltr" /></label>
-          <label>کد یک‌بارمصرف<input name="code" autoComplete="one-time-code" inputMode="numeric" pattern="[0-9]{6}" required dir="ltr" /></label>
+          <label>کد یک‌بارمصرف<input name="code" autoComplete="one-time-code" pattern="[0-9]{6}|[a-f0-9]{32}" maxLength={32} required dir="ltr" /></label>
           <button type="submit" disabled={working}>ورود</button>
         </form>
       )}

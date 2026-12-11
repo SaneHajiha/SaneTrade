@@ -187,6 +187,65 @@
         "title": "CaptureStatus",
         "type": "object"
       },
+      "ChartMark-Input": {
+        "additionalProperties": false,
+        "properties": {
+          "display_time": {
+            "maximum": 4102444800.0,
+            "minimum": 946684800.0,
+            "title": "Display Time",
+            "type": "integer"
+          },
+          "label": {
+            "$ref": "#/components/schemas/Marker"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 1000000000.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Price"
+          }
+        },
+        "required": [
+          "label",
+          "display_time",
+          "price"
+        ],
+        "title": "ChartMark",
+        "type": "object"
+      },
+      "ChartMark-Output": {
+        "additionalProperties": false,
+        "properties": {
+          "display_time": {
+            "maximum": 4102444800.0,
+            "minimum": 946684800.0,
+            "title": "Display Time",
+            "type": "integer"
+          },
+          "label": {
+            "$ref": "#/components/schemas/Marker"
+          },
+          "price": {
+            "title": "Price",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "display_time",
+          "price"
+        ],
+        "title": "ChartMark",
+        "type": "object"
+      },
       "ChunkPage": {
         "properties": {
           "chunks": {
@@ -565,7 +624,7 @@
         "properties": {
           "code": {
             "format": "password",
-            "maxLength": 6,
+            "maxLength": 32,
             "minLength": 6,
             "title": "Code",
             "type": "string",
@@ -614,6 +673,24 @@
         ],
         "title": "LoginResult",
         "type": "object"
+      },
+      "Marker": {
+        "enum": [
+          "A",
+          "B",
+          "BOX_HIGH",
+          "BOX_LOW",
+          "BOS",
+          "CHOCH",
+          "MITIGATION",
+          "DISCOUNT",
+          "VALID_CANDLE",
+          "INVALID_CANDLE",
+          "ENTRY",
+          "SL",
+          "TP"
+        ],
+        "type": "string"
       },
       "Observation": {
         "additionalProperties": false,
@@ -727,6 +804,115 @@
           "core_free_bytes"
         ],
         "title": "Observation",
+        "type": "object"
+      },
+      "OwnerFixture": {
+        "additionalProperties": false,
+        "properties": {
+          "direction": {
+            "enum": [
+              "DOWN",
+              "UP"
+            ],
+            "title": "Direction",
+            "type": "string"
+          },
+          "from_time": {
+            "maximum": 4102444800.0,
+            "minimum": 946684800.0,
+            "title": "From Time",
+            "type": "integer"
+          },
+          "input_offset_seconds": {
+            "enum": [
+              0,
+              7200,
+              10800
+            ],
+            "title": "Input Offset Seconds",
+            "type": "integer"
+          },
+          "marks": {
+            "items": {
+              "$ref": "#/components/schemas/ChartMark-Input"
+            },
+            "maxItems": 80,
+            "minItems": 4,
+            "title": "Marks",
+            "type": "array"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          },
+          "rationale": {
+            "maxLength": 1000,
+            "minLength": 8,
+            "title": "Rationale",
+            "type": "string"
+          },
+          "schema_version": {
+            "const": 1,
+            "default": 1,
+            "title": "Schema Version",
+            "type": "integer"
+          },
+          "source": {
+            "const": "OWNER_REFERENCE",
+            "title": "Source",
+            "type": "string"
+          },
+          "source_sha256": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Source Sha256",
+            "type": "string"
+          },
+          "through_time": {
+            "maximum": 4102444800.0,
+            "minimum": 946684800.0,
+            "title": "Through Time",
+            "type": "integer"
+          },
+          "time_basis": {
+            "enum": [
+              "UNVERIFIED_DST",
+              "EXPLICIT_UTC"
+            ],
+            "title": "Time Basis",
+            "type": "string"
+          },
+          "timeframe": {
+            "enum": [
+              "M1",
+              "M15",
+              "H1",
+              "H4"
+            ],
+            "title": "Timeframe",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "time_basis",
+          "source_sha256",
+          "input_offset_seconds",
+          "timeframe",
+          "direction",
+          "rationale",
+          "from_time",
+          "through_time",
+          "marks"
+        ],
+        "title": "OwnerFixture",
         "type": "object"
       },
       "Panel": {
@@ -913,6 +1099,144 @@
           "frames"
         ],
         "title": "ResearchPreview",
+        "type": "object"
+      },
+      "ReviewedFixture": {
+        "additionalProperties": false,
+        "properties": {
+          "approved_at": {
+            "format": "date-time",
+            "title": "Approved At",
+            "type": "string"
+          },
+          "comparison_status": {
+            "const": "BLOCKED_BASELINE_OPEN",
+            "default": "BLOCKED_BASELINE_OPEN",
+            "title": "Comparison Status",
+            "type": "string"
+          },
+          "direction": {
+            "enum": [
+              "DOWN",
+              "UP"
+            ],
+            "title": "Direction",
+            "type": "string"
+          },
+          "from_time": {
+            "maximum": 4102444800.0,
+            "minimum": 946684800.0,
+            "title": "From Time",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "input_offset_seconds": {
+            "enum": [
+              0,
+              7200,
+              10800
+            ],
+            "title": "Input Offset Seconds",
+            "type": "integer"
+          },
+          "marks": {
+            "items": {
+              "$ref": "#/components/schemas/ChartMark-Output"
+            },
+            "maxItems": 80,
+            "minItems": 4,
+            "title": "Marks",
+            "type": "array"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          },
+          "rationale": {
+            "maxLength": 1000,
+            "minLength": 8,
+            "title": "Rationale",
+            "type": "string"
+          },
+          "schema_version": {
+            "const": 1,
+            "default": 1,
+            "title": "Schema Version",
+            "type": "integer"
+          },
+          "signature": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Signature",
+            "type": "string"
+          },
+          "source": {
+            "const": "OWNER_REFERENCE",
+            "title": "Source",
+            "type": "string"
+          },
+          "source_sha256": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Source Sha256",
+            "type": "string"
+          },
+          "through_time": {
+            "maximum": 4102444800.0,
+            "minimum": 946684800.0,
+            "title": "Through Time",
+            "type": "integer"
+          },
+          "time_basis": {
+            "enum": [
+              "UNVERIFIED_DST",
+              "EXPLICIT_UTC"
+            ],
+            "title": "Time Basis",
+            "type": "string"
+          },
+          "timeframe": {
+            "enum": [
+              "M1",
+              "M15",
+              "H1",
+              "H4"
+            ],
+            "title": "Timeframe",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "source",
+          "time_basis",
+          "source_sha256",
+          "input_offset_seconds",
+          "timeframe",
+          "direction",
+          "rationale",
+          "from_time",
+          "through_time",
+          "marks",
+          "id",
+          "version",
+          "approved_at",
+          "signature"
+        ],
+        "title": "ReviewedFixture",
         "type": "object"
       },
       "Role": {
@@ -1784,6 +2108,64 @@
           }
         },
         "summary": "Audit"
+      }
+    },
+    "/v1/workspace/owner-fixtures": {
+      "get": {
+        "operationId": "owner_fixtures_v1_workspace_owner_fixtures_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ReviewedFixture"
+                  },
+                  "title": "Response Owner Fixtures V1 Workspace Owner Fixtures Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Owner Fixtures"
+      },
+      "post": {
+        "operationId": "approve_fixture_v1_workspace_owner_fixtures_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OwnerFixture"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewedFixture"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Approve Fixture"
       }
     },
     "/v1/workspace/runs": {

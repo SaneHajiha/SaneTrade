@@ -26,17 +26,23 @@ class Identity(BaseModel):
     salt: str = Field(pattern=r"^[a-f0-9]{32}$")
     verifier: SecretStr
     totp: SecretStr
+    recovery_hashes: tuple[str, ...] = Field(default=(), max_length=12)
 
 
 class Credentials(BaseModel):
     model_config = ConfigDict(extra="forbid")
     identities: tuple[Identity, ...] = Field(min_length=1, max_length=32)
+    fixture_key: SecretStr | None = None
 
 
 def password_verifier(value: str, salt: bytes) -> str:
     return hashlib.scrypt(
         value.encode(), salt=salt, n=2**17, r=8, p=1, maxmem=256 * 1024**2, dklen=32
     ).hex()
+
+
+def recovery_hash(code: str, salt: bytes) -> str:
+    return hashlib.sha256(b"SaneTrade recovery v1\0" + salt + code.encode("ascii")).hexdigest()
 
 
 def totp_value(seed: bytes, counter: int, digits: int = 6) -> str:
@@ -50,7 +56,7 @@ class LoginBody(BaseModel):
     model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
     login: str = Field(max_length=48)
     password: SecretStr = Field(min_length=1, max_length=128)
-    code: SecretStr = Field(min_length=6, max_length=6)
+    code: SecretStr = Field(min_length=6, max_length=32)
 
 
 class LoginResult(BaseModel):
@@ -68,8 +74,12 @@ class Auth:
         if len(raw) > 48 * 1024:
             raise ValueError("Authentication configuration exceeds its limit")
         configured = Credentials.model_validate_json(raw)
+        key = configured.fixture_key.get_secret_value() if configured.fixture_key else ""
+        if key and not re.fullmatch(r"[a-f0-9]{64}", key):
+            raise ValueError("Invalid fixture signing key")
+        self.fixture_key: bytes | None = bytes.fromhex(key) if key else None
         self.store = counters
-        self.identities: dict[str, tuple[Role, bytes, str, bytes]] = {}
+        self.identities: dict[str, tuple[Role, bytes, str, bytes, tuple[str, ...]]] = {}
         self.sessions: dict[str, tuple[float, Role]] = {}
         self.attempts: deque[float] = deque()
         self.lock = Lock()
@@ -81,9 +91,17 @@ class Auth:
                 item.login in self.identities
                 or not re.fullmatch(r"[a-f0-9]{64}", verifier)
                 or len(seed) < 20
+                or len(set(item.recovery_hashes)) != len(item.recovery_hashes)
+                or any(not re.fullmatch(r"[a-f0-9]{64}", digest) for digest in item.recovery_hashes)
             ):
                 raise ValueError("Invalid local authentication identity")
-            self.identities[item.login] = (item.role, bytes.fromhex(item.salt), verifier, seed)
+            self.identities[item.login] = (
+                item.role,
+                bytes.fromhex(item.salt),
+                verifier,
+                seed,
+                item.recovery_hashes,
+            )
         if sum(item[0] == "owner" for item in self.identities.values()) != 1:
             raise ValueError("Exactly one owner identity must be provisioned")
         try:
@@ -100,6 +118,22 @@ class Auth:
                     PRIMARY KEY (login, seed_digest)
                 )
             """)
+
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS used_recovery (
+                    login TEXT NOT NULL, digest TEXT NOT NULL, PRIMARY KEY(login, digest)
+                )
+            """)
+
+    def _consume_recovery(self, login: str, digest: str) -> bool:
+        with closing(sqlite3.connect(self.store, timeout=3)) as db, db:
+            return (
+                db.execute(
+                    "INSERT INTO used_recovery VALUES (?, ?) ON CONFLICT DO NOTHING",
+                    (login, digest),
+                ).rowcount
+                == 1
+            )
 
     def _consume_counter(self, login: str, seed: bytes, counter: int) -> bool:
         with closing(sqlite3.connect(self.store, timeout=3)) as db, db:
@@ -123,25 +157,20 @@ class Auth:
             return None
         try:
             found = self.identities.get(body.login)
-            role, salt, desired, seed = (
-                found if found else ("viewer", bytes(16), "0" * 64, bytes(20))
+            role, salt, desired, seed, recovery = (
+                found if found else ("viewer", bytes(16), "0" * 64, bytes(20), ())
             )
             submitted = password_verifier(body.password.get_secret_value(), salt)
             if not hmac.compare_digest(submitted, desired) or found is None:
                 return None
             code = body.code.get_secret_value()
-            if not re.fullmatch(r"[0-9]{6}", code):
-                return None
-            counter = int(time() if at is None else at) // 30
-            matching = next(
-                (
-                    step
-                    for step in (counter, counter - 1, counter + 1)
-                    if step >= 0 and hmac.compare_digest(totp_value(seed, step), code)
-                ),
-                None,
-            )
-            if matching is None or not self._consume_counter(body.login, seed, matching):
+            if re.fullmatch(r"[a-f0-9]{32}", code):
+                digest = recovery_hash(code, salt)
+                if not any(hmac.compare_digest(item, digest) for item in recovery):
+                    return None
+                if not self._consume_recovery(body.login, digest):
+                    return None
+            elif not self._check_totp(body.login, seed, code, at):
                 return None
         finally:
             self.work.release()
@@ -153,6 +182,20 @@ class Auth:
                 return None
             self.sessions[token] = (now + ttl, role)
         return LoginResult(access_token=token, expires_in=ttl, role=role)
+
+    def _check_totp(self, login: str, seed: bytes, code: str, at: float | None) -> bool:
+        if not re.fullmatch(r"[0-9]{6}", code):
+            return False
+        counter = int(time() if at is None else at) // 30
+        matching = next(
+            (
+                step
+                for step in (counter, counter - 1, counter + 1)
+                if step >= 0 and hmac.compare_digest(totp_value(seed, step), code)
+            ),
+            None,
+        )
+        return matching is not None and self._consume_counter(login, seed, matching)
 
     def role(self, bearer: str) -> Role | None:
         with self.lock:
