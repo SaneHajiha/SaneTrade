@@ -1,0 +1,64 @@
+services:
+  db:
+    image: postgres:16.16-bookworm@sha256:cd0e9518bda5f2ea667ff84d22795d089720c883f288e215d97ce57437e8ef37
+    environment:
+      POSTGRES_USER: sanetrade
+      POSTGRES_DB: sanetrade
+      POSTGRES_PASSWORD_FILE: /run/secrets/production_password
+      TZ: UTC
+    secrets: [production_password]
+    networks: [production_database]
+    volumes: [production_db:/var/lib/postgresql/data]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "sanetrade", "-d", "sanetrade"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  panel:
+    image: sanetrade-preview:${SANETRADE_REVISION:?Specify the tested development release}
+    user: "10001:10001"
+    environment:
+      SANETRADE_STATIC_DIR: /app/web
+      SANETRADE_DB_HOST: db
+      SANETRADE_DB_PORT: "5432"
+      SANETRADE_DB_PASSWORD_FILE: /run/secrets/production_password
+      SANETRADE_PRODUCTION_SESSIONS: "true"
+      SANETRADE_AUTH_FILE: /run/secrets/production_auth
+      SANETRADE_AUTH_COUNTER_FILE: /auth-state/counters.sqlite3
+    secrets: [production_password, production_auth]
+    volumes:
+      - type: bind
+        source: ${SANETRADE_PRODUCTION_AUTH_STATE:?Specify independent authentication state}
+        target: /auth-state
+        bind:
+          create_host_path: false
+    networks: [production_database, production_ingress]
+    ports: ["127.0.0.1:8002:8000"]
+    depends_on:
+      db:
+        condition: service_healthy
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs: ["/tmp:size=32m,mode=1777,noexec,nosuid,nodev"]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "/app/.venv/bin/python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=2).close()"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+networks:
+  production_database:
+    internal: true
+  production_ingress:
+    driver_opts:
+      com.docker.network.bridge.host_binding_ipv4: "127.0.0.1"
+      com.docker.network.bridge.enable_ip_masquerade: "false"
+secrets:
+  production_password:
+    file: ${SANETRADE_PRODUCTION_PASSWORD_FILE:?Specify an independent database credential file}
+  production_auth:
+    file: ${SANETRADE_PRODUCTION_AUTH_FILE:?Specify the new private production owner verifier}
+volumes:
+  production_db:
