@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test"
 
 test("Persian research preview displays only the selected replay prefix", async ({ page }) => {
+  await page.route("**/v1/auth/session", route => route.fulfill({ json: { production: false, role: null } }))
   await page.route("**/v1/research/synthetic-preview", route => route.fulfill({ json: {
     provenance: "SYNTHETIC", seed: 247, candidates: 16, observations: 96, splits: 70,
     pbo: 0.4, dsr: 0.3, brier: 0.16, baseline_brier: 0.25,

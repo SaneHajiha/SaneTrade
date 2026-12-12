@@ -7,7 +7,7 @@ const labels = {
   degraded: "ضبط یا فضای ذخیره در وضعیت محدود", stale: "شاهد تازهٔ ضبط یا انتقال دریافت نشد",
 }
 
-export function CaptureStatus() {
+export function CaptureStatus({ live }: { live: boolean }) {
   const [capture, setCapture] = useState<Capture>({ status: "unavailable", reasons: [] })
   useEffect(() => {
     let active = true
@@ -22,9 +22,25 @@ export function CaptureStatus() {
       }
     }
     void refresh()
-    const timer = setInterval(refresh, 15000)
-    return () => { active = false; clearInterval(timer) }
-  }, [])
+    let timer: ReturnType<typeof setInterval> | undefined = setInterval(refresh, 15000)
+    const socket = live && location.protocol === "https:"
+      ? new WebSocket(`wss://${location.host}/v1/live/capture-status`) : null
+    if (socket) {
+      socket.onmessage = event => {
+        if (!active) return
+        clearInterval(timer)
+        timer = undefined
+        setCapture(JSON.parse(event.data) as Capture)
+      }
+      socket.onclose = () => {
+        if (active && timer === undefined) {
+          void refresh()
+          timer = setInterval(refresh, 15000)
+        }
+      }
+    }
+    return () => { active = false; clearInterval(timer); socket?.close() }
+  }, [live])
   const observed = capture.observation
   return (
     <section className="chart" aria-labelledby="capture-title">

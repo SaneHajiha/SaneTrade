@@ -15,6 +15,7 @@ dependencies = [
   "sqlalchemy>=2.0,<2.1",
   "tzdata",
   "uvicorn>=0.35,<1",
+  "websockets==16.0",
 ]
 
 [dependency-groups]

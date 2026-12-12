@@ -1,3 +1,4 @@
+from asyncio import timeout
 from collections import defaultdict, deque
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -6,7 +7,7 @@ from time import monotonic
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
-from fastapi import Depends, FastAPI, Query, Request
+from fastapi import Depends, FastAPI, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
@@ -176,6 +177,36 @@ def make_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/v1/capture-status", response_model=CaptureStatus)
     def capture_status() -> CaptureStatus:
         return read_capture_status(config.capture_status_file)
+
+    @app.websocket("/v1/live/capture-status")
+    async def live_capture_status(socket: WebSocket) -> None:
+        auth: Auth | None = app.state.auth
+        token = socket.cookies.get(SESSION_COOKIE, "")
+        if (
+            not config.production_sessions
+            or socket.headers.get("Origin") != PRODUCTION_ORIGIN
+            or auth is None
+            or len(token) != 43
+            or auth.role(token) not in {"owner", "operator"}
+        ):
+            await socket.close(code=1008)
+            return
+        await socket.accept()
+        try:
+            while auth.role(token) in {"owner", "operator"}:
+                capture = await run_in_threadpool(read_capture_status, config.capture_status_file)
+                await socket.send_json(capture.model_dump(mode="json"))
+                try:
+                    async with timeout(10):
+                        frame = await socket.receive()
+                except TimeoutError:
+                    continue
+                if frame["type"] == "websocket.disconnect":
+                    return
+                break
+            await socket.close(code=1008)
+        except WebSocketDisconnect:
+            return
 
     @app.get("/v1/research/synthetic-preview", response_model=ResearchPreview)
     def research_preview() -> ResearchPreview:

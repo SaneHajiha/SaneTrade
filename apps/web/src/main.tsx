@@ -109,7 +109,7 @@ function App() {
             {observed !== null && <small> تهران</small>}</dd></div>
           <div><dt>آخرین قیمت</dt><dd><bdi dir="ltr" data-testid="quote">—</bdi></dd></div>
         </dl>
-        <CaptureStatus />
+        <CaptureStatus live={production === true} />
         <PriceChart key={session?.role ?? "anonymous"} theme={theme} session={session} />
         <ResearchPanel theme={theme} />
         <Workspace session={session} />

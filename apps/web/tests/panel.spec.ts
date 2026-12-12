@@ -4,6 +4,27 @@ test.beforeEach(async ({ page }) => {
   await page.route("**/v1/auth/session", route => route.fulfill({ json: { production: false, role: null } }))
 })
 
+test("Production hides the dashboard until a server-verified session", async ({ page }) => {
+  let role: "owner" | null = null
+  await page.route("**/v1/auth/session", route => route.fulfill({ json: { production: true, role } }))
+  await page.route("**/v1/panel-readiness", route => route.fulfill({
+    json: { status: "ready", database: "reachable" },
+  }))
+  await page.route("**/v1/auth/logout", async route => {
+    role = null
+    await route.fulfill({ status: 204 })
+  })
+  await page.goto("/")
+  await expect(page.getByRole("button", { name: "ورود", exact: true })).toBeVisible()
+  await expect(page.getByText("پایش زیرساخت")).toHaveCount(0)
+  role = "owner"
+  await page.reload()
+  await expect(page.getByRole("button", { name: "خروج", exact: true })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "پایش زیرساخت" })).toBeVisible()
+  await page.getByRole("button", { name: "خروج", exact: true }).click()
+  await expect(page.getByText("پایش زیرساخت")).toHaveCount(0)
+})
+
 test("Persian layout, status, theme, and quote direction", async ({ page }) => {
   await page.route("**/v1/panel-readiness", route => route.fulfill({
     json: { status: "ready", database: "reachable" },

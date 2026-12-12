@@ -5,6 +5,8 @@ import json
 import sys
 from http.client import HTTPConnection
 
+from websockets.sync.client import connect
+
 ORIGIN = "https://trade.sanehajiha.ir"
 
 
@@ -57,6 +59,16 @@ def main() -> None:
     session = cookie.split(";", 1)[0]
     check(request("GET", "/v1/panel-readiness", Cookie=session)[0] == 200, "database readiness")
     check(request("GET", "/v1/capture-status", Cookie=session)[0] == 200, "private capture API")
+    with connect(
+        "ws://127.0.0.1:8002/v1/live/capture-status",
+        origin=ORIGIN,
+        additional_headers={"Cookie": session},
+        open_timeout=8,
+        close_timeout=2,
+        proxy=None,
+    ) as stream:
+        observation = json.loads(stream.recv(timeout=8))
+        check(isinstance(observation.get("status"), str), "authenticated capture WebSocket")
     check(request("POST", "/v1/auth/logout", Cookie=session)[0] == 403, "CSRF rejects logout")
     check(
         request("POST", "/v1/auth/logout", Origin=ORIGIN, Cookie=session)[0] == 204,

@@ -102,6 +102,14 @@ def test_production_session_origin_cookie_recovery_and_revocation(tmp_path: Path
     path.write_text(json.dumps(dict(profile, profile="production_generated")), encoding="utf-8")
     body = {"login": "fixture", "password": password, "code": sample_code}
     with TestClient(make_app(config), base_url=origin) as client:
+        from starlette.websockets import WebSocketDisconnect
+
+        live = "/v1/live/capture-status"
+        with (
+            pytest.raises(WebSocketDisconnect),
+            client.websocket_connect(live, headers={"Origin": origin}),
+        ):
+            pytest.fail("Anonymous WebSocket accepted")
         assert client.get("/v1/auth/session").json() == {"production": True, "role": None}
         assert client.get("/v1/capture-status").status_code == 403
         assert client.get("/v1/panel-readiness").status_code == 403
@@ -117,6 +125,18 @@ def test_production_session_origin_cookie_recovery_and_revocation(tmp_path: Path
         assert client.get("/v1/access-status").status_code == 204
         assert client.get("/v1/auth/session").json() == {"production": True, "role": "owner"}
         assert client.get("/v1/capture-status").headers["cache-control"] == "no-store"
+        ws_headers = {"Origin": origin, "Cookie": cookie.split(";", 1)[0]}
+        with (
+            pytest.raises(WebSocketDisconnect),
+            client.websocket_connect(live, headers=dict(ws_headers, Origin="https://example.test")),
+        ):
+            pytest.fail("Foreign WebSocket origin accepted")
+        with client.websocket_connect(live, headers=ws_headers) as socket:
+            assert socket.receive_json()["status"] == "unavailable"
+            socket.send_text("read-only")
+            with pytest.raises(WebSocketDisconnect) as closed:
+                socket.receive_json()
+            assert closed.value.code == 1008
         assert (
             client.post("/v1/auth/logout", headers={"Origin": "https://example.test"}).status_code
             == 403
@@ -124,5 +144,7 @@ def test_production_session_origin_cookie_recovery_and_revocation(tmp_path: Path
         assert client.post("/v1/auth/logout", headers=allowed).status_code == 204
         assert client.get("/v1/access-status").status_code == 403
         assert client.get("/v1/auth/session").json()["role"] is None
+        with pytest.raises(WebSocketDisconnect), client.websocket_connect(live, headers=ws_headers):
+            pytest.fail("Revoked session reused through WebSocket")
     with TestClient(make_app(config), base_url=origin) as replacement:
         assert replacement.post("/v1/auth/login", json=body, headers=allowed).status_code == 401
