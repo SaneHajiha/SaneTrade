@@ -52,9 +52,10 @@ export function formData(event: FormEvent<HTMLFormElement>) {
 export function PasswordField({ name = "password", label, initial = false }: {
   name?: string; label: string; initial?: boolean
 }) {
+  const autocomplete = ["current-password", "new-password"][Number(initial)]
   return <label>{label}<input required type="password" dir="ltr" name={name}
     minLength={initial ? 15 : 1} maxLength={128}
-    autoComplete={initial ? "new-password" : "current-password"} /></label>
+    autoComplete={autocomplete} /></label>
 }
 
 export function TOTPField({ name = "code" }: { name?: string }) {
