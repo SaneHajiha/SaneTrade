@@ -229,7 +229,7 @@ def fan_out(engine: Engine, bot: Bot, capture: CaptureStatus, now: datetime) -> 
                 )
 
 
-def send_one(engine: Engine, bot: Bot) -> bool:
+def send_one(engine: Engine, bot: Bot, *, automatic: bool = True) -> bool:
     channel = {"channel": bot.channel}
     with engine.begin() as conn:
         if not conn.scalar(
@@ -267,10 +267,12 @@ def send_one(engine: Engine, bot: Bot) -> bool:
                 ready_at=clock_timestamp()
             WHERE id=(SELECT id FROM notification_recipient_event
                 WHERE channel=:channel AND state='queued' AND ready_at<=clock_timestamp()
+                  AND (:automatic OR kind IN ('TEST','TEST_REPORT','MANUAL_TEXT','CHART_IMAGE',
+                                             'AI_ANALYSIS','TRADE_REPORT'))
                 ORDER BY ready_at,id LIMIT 1 FOR UPDATE SKIP LOCKED)
             RETURNING id,recipient_id,link_id,kind,health,attempts,event_key
         """),
-            channel,
+            {**channel, "automatic": automatic},
         ).one_or_none()
     if event is None:
         return False

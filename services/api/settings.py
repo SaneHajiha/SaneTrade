@@ -26,9 +26,11 @@ class Settings(BaseSettings):
     capture_status_file: Path | None = None
     notification_history_file: Path | None = None
     notification_activation_enabled: bool = False
+    notification_automatic_enabled: bool = True
     auth_file: Path | None = Field(default=None, exclude=True, repr=False)
     auth_counter_file: Path | None = Field(default=None, exclude=True, repr=False)
     production_sessions: bool = False
+    managed_accounts: bool = False
 
     def connection_url(self) -> str | URL | None:
         if self.database_url is not None:

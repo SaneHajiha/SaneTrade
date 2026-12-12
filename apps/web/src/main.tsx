@@ -11,6 +11,9 @@ import { CaptureStatus } from "./CaptureStatus"
 import { DataCenter } from "./DataCenter"
 import { SecurityPanel } from "./SecurityPanel"
 import { Workspace } from "./Workspace"
+import { UserManagement } from "./UserManagement"
+import { ManagedDashboard } from "./ManagedDashboard"
+import type { Session } from "./accountClient"
 import type { components } from "./api-schema"
 import "./style.css"
 
@@ -21,8 +24,9 @@ const timeFormat = new Intl.DateTimeFormat("fa-IR", {
 })
 
 function App() {
-  const [session, setSession] = useState<components["schemas"]["LoginResult"] | null>(null)
+  const [session, setSession] = useState<Session | null>(null)
   const [production, setProduction] = useState<boolean | null>(null)
+  const [managed, setManaged] = useState(false)
   const [theme, setTheme] = useState<"light" | "dark">(() => localStorage.getItem("sanetrade-theme") === "light"
     ? "light" : "dark")
   const [attempt, retry] = useState(0)
@@ -36,12 +40,13 @@ function App() {
       signal: AbortSignal.any([controller.signal, AbortSignal.timeout(6000)]), cache: "no-store",
     }).then(async response => {
       if (!response.ok) throw new Error("session status")
-      const state: { production: boolean; role: NonNullable<typeof session>["role"] | null } = await response.json()
+      const state: components["schemas"]["SessionStatus"] = await response.json()
       if (controller.signal.aborted) return
       setProduction(state.production)
+      setManaged(state.managed === true)
       if (state.production && state.role) {
         const role = state.role
-        setSession(current => current ?? { role, access_token: "", expires_in: 0 })
+        setSession(current => current ?? { role, access_token: "", expires_in: 0, permissions: state.permissions })
       }
     }).catch(() => {
       if (!controller.signal.aborted) setProduction(true)
@@ -49,7 +54,7 @@ function App() {
     return () => controller.abort()
   }, [])
 
-  const showData = production === false || session !== null
+  const showData = !session?.permissions && ((!managed && production === false) || session !== null)
   useEffect(() => {
     document.documentElement.dataset.theme = theme
     localStorage.setItem("sanetrade-theme", theme)
@@ -90,7 +95,9 @@ function App() {
         </button>
       </header>
       <main>
-        <SecurityPanel session={session} setSession={setSession} />
+        <SecurityPanel session={session} setSession={setSession} managed={managed} />
+        {managed && session?.role === "owner" && <UserManagement token={session.access_token} />}
+        {session?.permissions && <ManagedDashboard session={session} theme={theme} />}
         {showData && <><section className="intro">
           <div className="context"><bdi>XAUUSD</bdi><span> / </span><bdi>xChief</bdi></div>
           <h1>پایش زیرساخت</h1>

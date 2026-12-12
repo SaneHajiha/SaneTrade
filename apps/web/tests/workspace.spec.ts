@@ -1,10 +1,22 @@
 import { expect, test } from "@playwright/test"
+import { createHmac, randomBytes } from "node:crypto"
 
 test.beforeEach(async ({ page }) => {
   await page.route("**/v1/auth/session", route => route.fulfill({ json: { production: false, role: null } }))
 })
 
 const server = process.env.SANETRADE_WORKSPACE_TEST_URL
+
+function codeAt(seed: string, offset: number) {
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
+  const bits = Array.from(seed, char => alphabet.indexOf(char).toString(2).padStart(5, "0")).join("")
+  const key = Buffer.from(bits.match(/.{8}/g)!.map(byte => parseInt(byte, 2)))
+  const time = Buffer.alloc(8)
+  time.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000) + offset))
+  const digest = createHmac("sha1", key).update(time).digest()
+  const position = digest[digest.length - 1] & 15
+  return String((digest.readUInt32BE(position) & 0x7fffffff) % 1000000).padStart(6, "0")
+}
 
 test("locked workspace exposes no anonymous controls", async ({ page }) => {
   await page.route("**/v1/panel-readiness", route => route.fulfill({ json: { status: "ready", database: "reachable" } }))
@@ -21,15 +33,17 @@ test("locked workspace exposes no anonymous controls", async ({ page }) => {
   await expect(page.getByLabel("کد یک‌بارمصرف")).toBeFocused()
 })
 
-test("workspace round trip with real API and PostgreSQL", async ({ page }) => {
+test("workspace round trip with real API and PostgreSQL", async ({ page, browser }) => {
   test.skip(!server, "Requires the isolated browser fixture")
+  test.setTimeout(75_000)
+  await page.unroute("**/v1/auth/session")
   await page.goto(server!)
   const denied = await page.request.get(server + "/v1/workspace/runs")
   expect(denied.status()).toBe(403)
   const chart = "/v1/workspace/chart/XAUUSD.p/H4/2026-03-16?dataset=xchief-h4-native"
   expect((await page.request.get(server + chart)).status()).toBe(403)
   expect((await page.request.get(server + "/v1/workspace/notifications")).status()).toBe(403)
-  await page.getByLabel("نام کاربری").fill("browser-fixture")
+  await page.getByLabel("نام کاربری", { exact: true }).fill("browser-fixture")
   await page.getByLabel("رمز ورود").fill(process.env.SANETRADE_WORKSPACE_FIXTURE_PASSWORD ?? "")
   await page.getByLabel("کد یک‌بارمصرف").fill(process.env.SANETRADE_WORKSPACE_FIXTURE_CODE ?? "")
   await page.getByRole("button", { name: "ورود", exact: true }).click()
@@ -52,6 +66,19 @@ test("workspace round trip with real API and PostgreSQL", async ({ page }) => {
   await expect(progress).toHaveAttribute("value", "26")
   await workspace.getByText("جزئیات سود، هزینه و حرکت قیمت", { exact: true }).click()
   await expect(workspace.getByText(/حرکت مساعد \/ نامساعد \(Tick\)/)).toHaveCount(2)
+  const [report] = await Promise.all([
+    page.waitForEvent("download"),
+    workspace.getByRole("button", { name: "گزارش اجرا CSV" }).click(),
+  ])
+  expect(report.suggestedFilename()).toMatch(/^sanetrade-research-[0-9a-f-]+\.csv$/)
+  await workspace.getByLabel("عنوان").fill("نسخه جاری")
+  await workspace.getByLabel("اسپرد مصنوعی، Tick").fill("5")
+  await workspace.getByRole("button", { name: "ذخیرهٔ نسخه" }).click()
+  await workspace.getByLabel("نسخهٔ مادر").selectOption({ label: "نسخه جاری" })
+  page.once("dialog", dialog => dialog.accept())
+  const original = workspace.getByRole("row", { name: /نسخه مرورگر/ }).first()
+  await original.getByRole("button", { name: "بازیابی به نسخهٔ تازه" }).click()
+  await expect(workspace.getByText("بازیابی پارامترهای نسخهٔ انتخاب‌شده", { exact: true })).toBeVisible()
   await workspace.getByRole("button", { name: "اجرای شورای پژوهش روی نمونه" }).click()
   await expect(workspace.getByText(/شورای پژوهش ·/)).toBeVisible()
   await expect(workspace.getByText("workspace.run.checkpoint").first()).toBeVisible()
@@ -84,6 +111,52 @@ test("workspace round trip with real API and PostgreSQL", async ({ page }) => {
   await recipients.getByRole("button", { name: "دعوت تلگرام" }).click()
   await expect(recipients.locator("code")).toHaveText(/^\/start [a-f0-9]{36}$/)
   await expect(recipients.getByRole("button", { name: "آزمون تلگرام" })).toHaveCount(0)
+  const access = page.getByRole("region", { name: "مدیریت کاربران و سطح دسترسی" })
+  await access.getByRole("button", { name: "مشاهدهٔ کاربران" }).click()
+  await access.getByText("ساخت حساب", { exact: true }).click()
+  const initial = randomBytes(24).toString("base64url")
+  const personal = randomBytes(24).toString("base64url")
+  await access.getByLabel("نام نمایشی").fill("کاربر مرورگر")
+  await access.getByLabel("نام کاربری تازه").fill("browser-member")
+  await access.getByLabel("رمز اولیهٔ خصوصی").fill(initial)
+  await access.getByRole("button", { name: "ساخت و دریافت کد فعال‌سازی" }).click()
+  const activation = await access.getByRole("status").locator("bdi").innerText()
+  const isolated = await browser.newContext({ viewport: { width: 390, height: 844 } })
+  try {
+    const member = await isolated.newPage()
+    await member.goto(server!)
+    await member.getByText("فعال‌سازی حساب تازه یا بازنشانی‌شده").click()
+    await member.getByLabel("نام کاربری حساب تازه").fill("browser-member")
+    await member.getByLabel("رمز اولیه", { exact: true }).fill(initial)
+    await member.getByLabel("رمز تازهٔ شخصی").fill(personal)
+    await member.getByLabel("کد فعال‌سازی خصوصی").fill(activation)
+    await member.getByRole("button", { name: "دریافت QR" }).click()
+    await expect(member.getByRole("img", { name: "QR اتصال Authenticator" })).toBeVisible()
+    await member.getByText("تنظیم دستی Authenticator").click()
+    const uri = await member.locator("p[dir=ltr]").innerText()
+    const seed = new URL(uri).searchParams.get("secret")!
+    await member.getByLabel("کد شش‌رقمی تازه").fill(codeAt(seed, -1))
+    await member.getByRole("button", { name: "تأیید و دریافت کد بازیابی" }).click()
+    await expect(member.getByRole("region", { name: "کدهای بازیابی حساب" }).getByRole("listitem")).toHaveCount(8)
+    await member.getByRole("button", { name: "کدها را ذخیره کردم" }).click()
+    await member.getByLabel("نام کاربری", { exact: true }).fill("browser-member")
+    await member.getByLabel("رمز ورود").fill(personal)
+    await member.getByLabel("کد یک‌بارمصرف").fill(codeAt(seed, 0))
+    await member.getByRole("button", { name: "ورود", exact: true }).click()
+    await member.getByRole("button", { name: "نمایش اطلاعات" }).click()
+    await expect(member.getByText("سامانه آماده است.")).toBeVisible()
+    await expect(member.getByRole("region", { name: "مدیریت کاربران و سطح دسترسی" })).toHaveCount(0)
+    await access.getByLabel("حساب مورد بررسی").selectOption("browser-member")
+    await access.getByLabel("فعال", { exact: true }).uncheck()
+    const [changed] = await Promise.all([
+      page.waitForResponse(item => item.url().endsWith("/v1/auth/users/browser-member")
+        && item.request().method() === "PUT"),
+      access.getByRole("button", { name: "ذخیرهٔ حساب" }).click(),
+    ])
+    expect(changed.status()).toBe(200)
+    await member.getByRole("button", { name: "نمایش اطلاعات" }).click()
+    await expect(member.getByRole("alert")).toContainText("مجوز معتبر")
+  } finally { await isolated.close() }
   await page.getByRole("button", { name: "خروج", exact: true }).click()
   await expect(page.getByText(/ساعت بومی بروکر • UNVERIFIED_DST/)).toHaveCount(0)
 })

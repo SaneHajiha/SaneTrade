@@ -135,6 +135,23 @@ function SignedWorkspace({ session }: { session: Login }) {
     } catch { setError("فایل پیش‌نویس پژوهشی معتبر نیست.") }
   }
 
+  async function exportRun(id: string, type: "csv" | "json") {
+    setError("")
+    try {
+      const response = await fetch(`/v1/workspace/runs/${id}/report/${type}`, {
+        headers: { Authorization: "Bearer " + token }, cache: "no-store",
+        signal: AbortSignal.timeout(10000),
+      })
+      if (!response.ok) throw new Error("report")
+      const url = URL.createObjectURL(await response.blob())
+      const link = document.createElement("a")
+      link.href = url
+      link.download = `sanetrade-research-${id}.${type}`
+      link.click()
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
+    } catch { setError("گزارش اجرا در دسترس نیست یا زمان پاسخ به پایان رسید.") }
+  }
+
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const data = new FormData(event.currentTarget)
@@ -192,6 +209,13 @@ function SignedWorkspace({ session }: { session: Login }) {
         <td>{item.change_reason || "—"}</td>
         <td><button type="button" onClick={() => exportDraft(item)}>خروجی JSON</button>
           {write && <button type="button" onClick={() => { setImported(null); setParent(item.id) }}>کپی به نسخهٔ تازه</button>}
+          {write && parent && parent !== item.id && <button type="button" disabled={busy}
+            onClick={() => {
+              if (!window.confirm("پارامترهای این نسخه در یک نسخهٔ پژوهشی تازه بازیابی شوند؟")) return
+              void mutate("/v1/workspace/strategies/" + item.id + "/restore", {
+                current: parent, reason: "بازیابی پارامترهای نسخهٔ انتخاب‌شده",
+              })
+            }}>بازیابی به نسخهٔ تازه</button>}
         </td>
       </tr>)}</tbody>
     </table></div> : !loading && <p>نسخه‌ای ذخیره نشده است.</p>}
@@ -232,7 +256,12 @@ function SignedWorkspace({ session }: { session: Login }) {
           <button type="button" disabled={busy} onClick={() => void mutate("/v1/workspace/runs/" + run.id + "/process", {})}>پردازش دسته</button>{" "}
           <button type="button" disabled={busy} onClick={() => void mutate("/v1/workspace/runs/" + run.id + "/cancel", {})}>توقف</button>
         </>}{write && (run.status === "cancelled" || run.status === "failed") &&
-          <button type="button" disabled={busy} onClick={() => void mutate("/v1/workspace/runs/" + run.id + "/resume", {})}>ادامه</button>}</td>
+          <button type="button" disabled={busy} onClick={() => void mutate("/v1/workspace/runs/" + run.id + "/resume", {})}>ادامه</button>}
+          {run.status === "done" && run.best && <>
+            <button type="button" onClick={() => void exportRun(run.id, "csv")}>گزارش اجرا CSV</button>
+            <button type="button" onClick={() => void exportRun(run.id, "json")}>گزارش اجرا JSON</button>
+          </>}
+        </td>
       </tr>)}</tbody>
     </table></div> : !loading && <p>اجرایی در صف ثبت نشده است.</p>}
     <section aria-label="سیگنال‌های پژوهشی">

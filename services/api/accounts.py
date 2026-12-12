@@ -1,0 +1,273 @@
+"""Managed account administration and self-service enrollment."""
+
+from base64 import b64encode
+from io import BytesIO
+from re import fullmatch
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import APIRouter, HTTPException, Request, Response
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, SecretStr
+from segno import make_qr
+from sqlalchemy import Engine, text
+
+from services.api.auth import Auth, LoginBody
+from services.api.managed_auth import Account, Accounts, MemberSession, Permission, SecurityEvent
+
+router = APIRouter(prefix="/v1/auth")
+type LoginName = Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9._-]{0,47}$")]
+type Password = Annotated[SecretStr, Field(min_length=15, max_length=128)]
+
+
+def _validate_code(code: SecretStr) -> SecretStr:
+    if not fullmatch(r"[0-9]{6}", code.get_secret_value()):
+        raise ValueError("Invalid TOTP format")
+    return code
+
+
+type OneTimeCode = Annotated[SecretStr, AfterValidator(_validate_code)]
+
+
+class Input(BaseModel):
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True, str_strip_whitespace=False)
+
+
+class UserDetails(Input):
+    name: str = Field(min_length=1, max_length=100)
+    description: str = Field(default="", max_length=500)
+    role: LoginName = "viewer"
+
+
+class CreateUser(UserDetails):
+    login: LoginName
+    password: Password
+
+
+class UpdateUser(UserDetails):
+    enabled: bool
+    recipient_id: UUID | None
+
+
+class OwnerProof(Input):
+    owner_password: SecretStr = Field(min_length=1, max_length=128)
+    owner_code: OneTimeCode
+
+
+class ResetUser(OwnerProof):
+    password: Password
+
+
+class Activation(BaseModel):
+    code: str
+
+
+class StartEnrollment(Input):
+    login: LoginName
+    password: Password
+    new_password: Password
+    activation: SecretStr = Field(min_length=32, max_length=32)
+
+
+class Enrollment(BaseModel):
+    challenge: str
+    qr_png: str
+    manual_setup: str
+
+
+class ConfirmEnrollment(Input):
+    login: LoginName
+    challenge: SecretStr = Field(min_length=43, max_length=43)
+    code: OneTimeCode
+
+
+class Recovery(BaseModel):
+    codes: list[str]
+
+
+class ChangePassword(Input):
+    password: Password
+    new_password: Password
+    code: OneTimeCode
+
+
+class RoleAccess(Input):
+    permissions: set[Permission]
+
+
+class RecipientOption(BaseModel):
+    id: UUID
+    name: str
+
+
+def _store(request: Request) -> Accounts:
+    accounts: Accounts | None = request.app.state.accounts
+    if accounts is None:
+        raise HTTPException(404, "managed_accounts_disabled")
+    return accounts
+
+
+def _owner(request: Request) -> str:
+    subject = getattr(request.state, "verified_subject", None)
+    if getattr(request.state, "verified_role", None) != "owner" or not isinstance(subject, str):
+        raise HTTPException(403, "forbidden")
+    return subject
+
+
+def _reauth(request: Request, proof: OwnerProof) -> str:
+    owner = _owner(request)
+    auth: Auth = request.app.state.auth
+    result = auth.login(
+        LoginBody(login=owner, password=proof.owner_password, code=proof.owner_code)
+    )
+    if result is None:
+        raise HTTPException(403, "owner_reauth_failed")
+    auth.revoke(result.access_token)
+    return owner
+
+
+@router.get("/users", response_model=list[Account])
+def users(request: Request) -> list[Account]:
+    _owner(request)
+    return _store(request).list_accounts()
+
+
+@router.post("/users", response_model=Activation, status_code=201)
+def create(request: Request, body: CreateUser) -> Activation:
+    owner = _owner(request)
+    return Activation(
+        code=_store(request).create(
+            body.login,
+            body.name,
+            body.description,
+            body.role,
+            body.password.get_secret_value(),
+            owner,
+        )
+    )
+
+
+@router.put("/users/{login}", response_model=Account)
+def update(request: Request, login: LoginName, body: UpdateUser) -> Account:
+    owner = _owner(request)
+    account = _store(request)
+    if body.recipient_id is not None:
+        engine: Engine | None = request.app.state.engine
+        if engine is None:
+            raise HTTPException(503, "database_unconfigured")
+        with engine.connect() as conn:
+            valid = conn.scalar(
+                text("SELECT id FROM notification_recipient WHERE id=:key AND deleted_at IS NULL"),
+                {"key": body.recipient_id},
+            )
+            if valid is None:
+                raise HTTPException(404, "recipient_missing")
+    return account.change(
+        login,
+        owner,
+        name=body.name,
+        description=body.description,
+        role=body.role,
+        enabled=body.enabled,
+        recipient_id=str(body.recipient_id) if body.recipient_id else None,
+    )
+
+
+@router.delete("/users/{login}", status_code=204)
+def delete(request: Request, login: LoginName) -> Response:
+    _store(request).delete(login, _owner(request))
+    return Response(status_code=204)
+
+
+@router.post("/users/{login}/reset", response_model=Activation)
+def reset(request: Request, login: LoginName, body: ResetUser) -> Activation:
+    owner = _reauth(request, body)
+    return Activation(code=_store(request).reset(login, owner, body.password.get_secret_value()))
+
+
+@router.get("/users/{login}/sessions", response_model=list[MemberSession])
+def sessions(request: Request, login: LoginName) -> list[MemberSession]:
+    _owner(request)
+    return _store(request).sessions(login)
+
+
+@router.delete("/users/{login}/sessions/{key}", status_code=204)
+def revoke(request: Request, login: LoginName, key: str) -> Response:
+    owner = _owner(request)
+    if not _store(request).revoke(login, key, owner):
+        raise HTTPException(404, "session_missing")
+    return Response(status_code=204)
+
+
+@router.get("/users/{login}/events", response_model=list[SecurityEvent])
+def events(request: Request, login: LoginName) -> list[SecurityEvent]:
+    _owner(request)
+    return _store(request).events(login)
+
+
+@router.get("/roles", response_model=dict[str, frozenset[Permission]])
+def roles(request: Request) -> dict[str, frozenset[Permission]]:
+    _owner(request)
+    return _store(request).roles()
+
+
+@router.put("/roles/{role}", status_code=204)
+def save_role(request: Request, role: LoginName, body: RoleAccess) -> Response:
+    _store(request).save_role(role, body.permissions, _owner(request))
+    return Response(status_code=204)
+
+
+@router.get("/recipient-options", response_model=list[RecipientOption])
+def recipients(request: Request) -> list[RecipientOption]:
+    _owner(request)
+    _store(request)
+    engine: Engine | None = request.app.state.engine
+    if engine is None:
+        raise HTTPException(503, "database_unconfigured")
+    with engine.connect() as conn:
+        return [
+            RecipientOption(id=row.id, name=row.name)
+            for row in conn.execute(
+                text(
+                    "SELECT id,name FROM notification_recipient WHERE deleted_at IS NULL "
+                    "ORDER BY name"
+                )
+            )
+        ]
+
+
+@router.post("/enrollment/start", response_model=Enrollment)
+def start(request: Request, body: StartEnrollment) -> Enrollment:
+    token, uri = _store(request).begin(
+        body.login,
+        body.password.get_secret_value(),
+        body.new_password.get_secret_value(),
+        body.activation.get_secret_value(),
+    )
+    png = BytesIO()
+    make_qr(uri).save(png, kind="png", scale=5, border=4)
+    return Enrollment(challenge=token, qr_png=b64encode(png.getvalue()).decode(), manual_setup=uri)
+
+
+@router.post("/enrollment/confirm", response_model=Recovery)
+def confirm(request: Request, body: ConfirmEnrollment) -> Recovery:
+    return Recovery(
+        codes=_store(request).finish(
+            body.login,
+            body.challenge.get_secret_value(),
+            body.code.get_secret_value(),
+        )
+    )
+
+
+@router.post("/change-password", status_code=204)
+def change_password(request: Request, body: ChangePassword) -> Response:
+    principal = getattr(request.state, "managed_principal", None)
+    if principal is None:
+        raise HTTPException(403, "forbidden")
+    _store(request).update_password(
+        principal[0],
+        body.password.get_secret_value(),
+        body.new_password.get_secret_value(),
+        body.code.get_secret_value(),
+    )
+    return Response(status_code=204)

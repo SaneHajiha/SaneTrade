@@ -1,11 +1,11 @@
 import { useState } from "react"
 import type { FormEvent } from "react"
+import { accountCall, type Session } from "./accountClient"
+import { MemberEnrollment, MemberPassword } from "./MemberEnrollment"
 import type { components } from "./api-schema"
 
-type Login = components["schemas"]["LoginResult"]
-
-export function SecurityPanel({ session, setSession }: {
-  session: Login | null; setSession: (session: Login | null) => void
+export function SecurityPanel({ session, setSession, managed }: {
+  session: Session | null; setSession: (session: Session | null) => void; managed: boolean
 }) {
   const [notice, setNotice] = useState("")
   const [working, setWorking] = useState(false)
@@ -26,7 +26,13 @@ export function SecurityPanel({ session, setSession }: {
       if (response.status === 503) setNotice("ورود دومرحله‌ای برای این محیط هنوز فعال نشده است.")
       else if (!response.ok) setNotice("ورود تأیید نشد.")
       else {
-        setSession(await response.json())
+        const signed: Session = await response.json()
+        if (managed) {
+          const current = await accountCall<components["schemas"]["SessionStatus"]>(
+            "/v1/auth/session", "GET", undefined, signed.access_token,
+          )
+          setSession({ ...signed, permissions: current.permissions })
+        } else setSession(signed)
         form.reset()
       }
     } catch {
@@ -67,6 +73,11 @@ export function SecurityPanel({ session, setSession }: {
           <button type="submit" disabled={working}>ورود</button>
         </form>
       )}
+      {managed && !session && <MemberEnrollment />}
+      {session?.permissions && <MemberPassword session={session} signedOut={() => {
+        setSession(null)
+        setNotice("رمز تغییر کرد. با رمز تازه وارد شوید.")
+      }} />}
       {notice && <p role="alert">{notice}</p>}
     </section>
   )

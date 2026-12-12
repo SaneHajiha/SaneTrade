@@ -1,6 +1,74 @@
 {
   "components": {
     "schemas": {
+      "Account": {
+        "properties": {
+          "deleted": {
+            "title": "Deleted",
+            "type": "boolean"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "enrolled": {
+            "title": "Enrolled",
+            "type": "boolean"
+          },
+          "login": {
+            "title": "Login",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "recipient_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recipient Id"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "login",
+          "name",
+          "description",
+          "role",
+          "enabled",
+          "enrolled",
+          "deleted",
+          "recipient_id"
+        ],
+        "title": "Account",
+        "type": "object"
+      },
+      "Activation": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "title": "Activation",
+        "type": "object"
+      },
       "Advisory": {
         "additionalProperties": false,
         "properties": {
@@ -216,6 +284,27 @@
           "status"
         ],
         "title": "CaptureStatus",
+        "type": "object"
+      },
+      "ChangePassword": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/OneTimeCode"
+          },
+          "new_password": {
+            "$ref": "#/components/schemas/Password"
+          },
+          "password": {
+            "$ref": "#/components/schemas/Password"
+          }
+        },
+        "required": [
+          "password",
+          "new_password",
+          "code"
+        ],
+        "title": "ChangePassword",
         "type": "object"
       },
       "Channel": {
@@ -519,6 +608,32 @@
         "title": "ChunkSummary",
         "type": "object"
       },
+      "ConfirmEnrollment": {
+        "additionalProperties": false,
+        "properties": {
+          "challenge": {
+            "format": "password",
+            "maxLength": 43,
+            "minLength": 43,
+            "title": "Challenge",
+            "type": "string",
+            "writeOnly": true
+          },
+          "code": {
+            "$ref": "#/components/schemas/OneTimeCode"
+          },
+          "login": {
+            "$ref": "#/components/schemas/LoginName"
+          }
+        },
+        "required": [
+          "login",
+          "challenge",
+          "code"
+        ],
+        "title": "ConfirmEnrollment",
+        "type": "object"
+      },
       "CouncilRequest": {
         "additionalProperties": false,
         "properties": {
@@ -627,6 +742,40 @@
           "rows"
         ],
         "title": "Coverage",
+        "type": "object"
+      },
+      "CreateUser": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Description",
+            "type": "string"
+          },
+          "login": {
+            "$ref": "#/components/schemas/LoginName"
+          },
+          "name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "password": {
+            "$ref": "#/components/schemas/Password"
+          },
+          "role": {
+            "$ref": "#/components/schemas/LoginName",
+            "default": "viewer"
+          }
+        },
+        "required": [
+          "name",
+          "login",
+          "password"
+        ],
+        "title": "CreateUser",
         "type": "object"
       },
       "Dataset": {
@@ -791,6 +940,29 @@
         "title": "Draft",
         "type": "object"
       },
+      "Enrollment": {
+        "properties": {
+          "challenge": {
+            "title": "Challenge",
+            "type": "string"
+          },
+          "manual_setup": {
+            "title": "Manual Setup",
+            "type": "string"
+          },
+          "qr_png": {
+            "title": "Qr Png",
+            "type": "string"
+          }
+        },
+        "required": [
+          "challenge",
+          "qr_png",
+          "manual_setup"
+        ],
+        "title": "Enrollment",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -868,6 +1040,10 @@
         "title": "LoginBody",
         "type": "object"
       },
+      "LoginName": {
+        "pattern": "^[a-z0-9][a-z0-9._-]{0,47}$",
+        "type": "string"
+      },
       "LoginResult": {
         "properties": {
           "access_token": {
@@ -879,7 +1055,8 @@
             "type": "integer"
           },
           "role": {
-            "$ref": "#/components/schemas/Role"
+            "title": "Role",
+            "type": "string"
           }
         },
         "required": [
@@ -909,6 +1086,31 @@
           "TP"
         ],
         "type": "string"
+      },
+      "MemberSession": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "created_at",
+          "expires_at"
+        ],
+        "title": "MemberSession",
+        "type": "object"
       },
       "MonthlyHealth": {
         "additionalProperties": false,
@@ -1079,6 +1281,11 @@
         "title": "Observation",
         "type": "object"
       },
+      "OneTimeCode": {
+        "format": "password",
+        "type": "string",
+        "writeOnly": true
+      },
       "OwnerFixture": {
         "additionalProperties": false,
         "properties": {
@@ -1207,6 +1414,26 @@
         "enum": [
           "live",
           "research"
+        ],
+        "type": "string"
+      },
+      "Password": {
+        "format": "password",
+        "maxLength": 128,
+        "minLength": 15,
+        "type": "string",
+        "writeOnly": true
+      },
+      "Permission": {
+        "enum": [
+          "dashboard",
+          "research",
+          "strategies",
+          "backtest",
+          "optimization",
+          "scanner",
+          "ai",
+          "data"
         ],
         "type": "string"
       },
@@ -1572,6 +1799,41 @@
         "title": "RecipientDraft",
         "type": "object"
       },
+      "RecipientOption": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "RecipientOption",
+        "type": "object"
+      },
+      "Recovery": {
+        "properties": {
+          "codes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Codes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "codes"
+        ],
+        "title": "Recovery",
+        "type": "object"
+      },
       "ResearchPreview": {
         "properties": {
           "atr_synthetic_net_r": {
@@ -1703,6 +1965,54 @@
           "frames"
         ],
         "title": "ResearchPreview",
+        "type": "object"
+      },
+      "ResetUser": {
+        "additionalProperties": false,
+        "properties": {
+          "owner_code": {
+            "$ref": "#/components/schemas/OneTimeCode"
+          },
+          "owner_password": {
+            "format": "password",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Owner Password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "password": {
+            "$ref": "#/components/schemas/Password"
+          }
+        },
+        "required": [
+          "owner_password",
+          "owner_code",
+          "password"
+        ],
+        "title": "ResetUser",
+        "type": "object"
+      },
+      "RestoreDraft": {
+        "additionalProperties": false,
+        "properties": {
+          "current": {
+            "format": "uuid",
+            "title": "Current",
+            "type": "string"
+          },
+          "reason": {
+            "maxLength": 400,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "current",
+          "reason"
+        ],
+        "title": "RestoreDraft",
         "type": "object"
       },
       "ReviewedFixture": {
@@ -1858,14 +2168,23 @@
         "title": "ReviewedFixture",
         "type": "object"
       },
-      "Role": {
-        "enum": [
-          "owner",
-          "operator",
-          "researcher",
-          "viewer"
+      "RoleAccess": {
+        "additionalProperties": false,
+        "properties": {
+          "permissions": {
+            "items": {
+              "$ref": "#/components/schemas/Permission"
+            },
+            "title": "Permissions",
+            "type": "array",
+            "uniqueItems": true
+          }
+        },
+        "required": [
+          "permissions"
         ],
-        "type": "string"
+        "title": "RoleAccess",
+        "type": "object"
       },
       "Run": {
         "properties": {
@@ -2041,8 +2360,58 @@
         "title": "Score",
         "type": "object"
       },
+      "SecurityEvent": {
+        "properties": {
+          "actor": {
+            "title": "Actor",
+            "type": "string"
+          },
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "event": {
+            "title": "Event",
+            "type": "string"
+          }
+        },
+        "required": [
+          "actor",
+          "event",
+          "at"
+        ],
+        "title": "SecurityEvent",
+        "type": "object"
+      },
       "SessionStatus": {
         "properties": {
+          "managed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Managed"
+          },
+          "permissions": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/Permission"
+                },
+                "type": "array",
+                "uniqueItems": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Permissions"
+          },
           "production": {
             "title": "Production",
             "type": "boolean"
@@ -2050,12 +2419,13 @@
           "role": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/Role"
+                "type": "string"
               },
               {
                 "type": "null"
               }
-            ]
+            ],
+            "title": "Role"
           }
         },
         "required": [
@@ -2230,6 +2600,36 @@
         "title": "SignalRecord",
         "type": "object"
       },
+      "StartEnrollment": {
+        "additionalProperties": false,
+        "properties": {
+          "activation": {
+            "format": "password",
+            "maxLength": 32,
+            "minLength": 32,
+            "title": "Activation",
+            "type": "string",
+            "writeOnly": true
+          },
+          "login": {
+            "$ref": "#/components/schemas/LoginName"
+          },
+          "new_password": {
+            "$ref": "#/components/schemas/Password"
+          },
+          "password": {
+            "$ref": "#/components/schemas/Password"
+          }
+        },
+        "required": [
+          "login",
+          "password",
+          "new_password",
+          "activation"
+        ],
+        "title": "StartEnrollment",
+        "type": "object"
+      },
       "TestRequest": {
         "additionalProperties": false,
         "properties": {
@@ -2267,6 +2667,50 @@
           "health"
         ],
         "type": "string"
+      },
+      "UpdateUser": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Description",
+            "type": "string"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "recipient_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recipient Id"
+          },
+          "role": {
+            "$ref": "#/components/schemas/LoginName",
+            "default": "viewer"
+          }
+        },
+        "required": [
+          "name",
+          "enabled",
+          "recipient_id"
+        ],
+        "title": "UpdateUser",
+        "type": "object"
       },
       "ValidationError": {
         "properties": {
@@ -2674,6 +3118,113 @@
         "summary": "Access Status"
       }
     },
+    "/v1/auth/change-password": {
+      "post": {
+        "operationId": "change_password_v1_auth_change_password_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangePassword"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Change Password"
+      }
+    },
+    "/v1/auth/enrollment/confirm": {
+      "post": {
+        "operationId": "confirm_v1_auth_enrollment_confirm_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmEnrollment"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Recovery"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Confirm"
+      }
+    },
+    "/v1/auth/enrollment/start": {
+      "post": {
+        "operationId": "start_v1_auth_enrollment_start_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartEnrollment"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Enrollment"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start"
+      }
+    },
     "/v1/auth/login": {
       "post": {
         "operationId": "login_v1_auth_login_post",
@@ -2743,6 +3294,97 @@
         "summary": "Logout"
       }
     },
+    "/v1/auth/recipient-options": {
+      "get": {
+        "operationId": "recipients_v1_auth_recipient_options_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RecipientOption"
+                  },
+                  "title": "Response Recipients V1 Auth Recipient Options Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Recipients"
+      }
+    },
+    "/v1/auth/roles": {
+      "get": {
+        "operationId": "roles_v1_auth_roles_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "items": {
+                      "$ref": "#/components/schemas/Permission"
+                    },
+                    "type": "array",
+                    "uniqueItems": true
+                  },
+                  "title": "Response Roles V1 Auth Roles Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Roles"
+      }
+    },
+    "/v1/auth/roles/{role}": {
+      "put": {
+        "operationId": "save_role_v1_auth_roles__role__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "role",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9][a-z0-9._-]{0,47}$",
+              "title": "Role",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoleAccess"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Role"
+      }
+    },
     "/v1/auth/session": {
       "get": {
         "operationId": "session_status_v1_auth_session_get",
@@ -2759,6 +3401,325 @@
           }
         },
         "summary": "Session Status"
+      }
+    },
+    "/v1/auth/users": {
+      "get": {
+        "operationId": "users_v1_auth_users_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Account"
+                  },
+                  "title": "Response Users V1 Auth Users Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Users"
+      },
+      "post": {
+        "operationId": "create_v1_auth_users_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateUser"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Activation"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create"
+      }
+    },
+    "/v1/auth/users/{login}": {
+      "delete": {
+        "operationId": "delete_v1_auth_users__login__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "login",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9][a-z0-9._-]{0,47}$",
+              "title": "Login",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete"
+      },
+      "put": {
+        "operationId": "update_v1_auth_users__login__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "login",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9][a-z0-9._-]{0,47}$",
+              "title": "Login",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateUser"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Account"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update"
+      }
+    },
+    "/v1/auth/users/{login}/events": {
+      "get": {
+        "operationId": "events_v1_auth_users__login__events_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "login",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9][a-z0-9._-]{0,47}$",
+              "title": "Login",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SecurityEvent"
+                  },
+                  "title": "Response Events V1 Auth Users  Login  Events Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Events"
+      }
+    },
+    "/v1/auth/users/{login}/reset": {
+      "post": {
+        "operationId": "reset_v1_auth_users__login__reset_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "login",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9][a-z0-9._-]{0,47}$",
+              "title": "Login",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResetUser"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Activation"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reset"
+      }
+    },
+    "/v1/auth/users/{login}/sessions": {
+      "get": {
+        "operationId": "sessions_v1_auth_users__login__sessions_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "login",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9][a-z0-9._-]{0,47}$",
+              "title": "Login",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MemberSession"
+                  },
+                  "title": "Response Sessions V1 Auth Users  Login  Sessions Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Sessions"
+      }
+    },
+    "/v1/auth/users/{login}/sessions/{key}": {
+      "delete": {
+        "operationId": "revoke_v1_auth_users__login__sessions__key__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "login",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9][a-z0-9._-]{0,47}$",
+              "title": "Login",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "title": "Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Revoke"
       }
     },
     "/v1/capture-status": {
@@ -3773,6 +4734,52 @@
         "summary": "Submit Run"
       }
     },
+    "/v1/workspace/runs/{key}/report/{kind}": {
+      "get": {
+        "operationId": "run_report_v1_workspace_runs__key__report__kind__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "enum": [
+                "json",
+                "csv"
+              ],
+              "title": "Kind",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Run Report"
+      }
+    },
     "/v1/workspace/runs/{key}/{action}": {
       "post": {
         "operationId": "act_v1_workspace_runs__key___action__post",
@@ -3941,6 +4948,56 @@
           }
         },
         "summary": "Create Strategy"
+      }
+    },
+    "/v1/workspace/strategies/{source}/restore": {
+      "post": {
+        "operationId": "restore_strategy_v1_workspace_strategies__source__restore_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "source",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Source",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestoreDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Version"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Restore Strategy"
       }
     }
   }

@@ -95,6 +95,7 @@ def _browser(url: str, folder: Path, static: Path) -> int:
             auth_counter_file=folder / "counter",
             static_dir=static,
             owner_research_chart_root=chart_root,
+            managed_accounts=True,
         )
     )
     server = uvicorn.Server(uvicorn.Config(app, access_log=False, log_level="warning"))
@@ -126,7 +127,7 @@ def _browser(url: str, folder: Path, static: Path) -> int:
                     "SANETRADE_WORKSPACE_FIXTURE_PASSWORD": sample,
                     "SANETRADE_WORKSPACE_FIXTURE_CODE": totp_value(seed, int(time()) // 30),
                 },
-                timeout=60,
+                timeout=100,
                 check=False,
             ).returncode
         finally:

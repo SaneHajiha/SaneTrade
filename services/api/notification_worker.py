@@ -169,6 +169,7 @@ def channel_tick(
     selection: ChannelPreferences,
     capture: CaptureStatus,
     now: datetime,
+    automatic: bool = True,
 ) -> None:
     try:
         bot = load_bot(private / f"{channel}.json", channel)
@@ -179,12 +180,13 @@ def channel_tick(
         poll(database, bot)
     except (OSError, ValueError):
         print(f"{channel}: invitation provider unavailable", flush=True)
-    if selection.enabled:
+    if automatic and selection.enabled:
         with closing(open_queue(queue)) as delivery:
             tick(delivery, bot, selection, capture, now)
-    fan_out(database, bot, capture, now)
+    if automatic:
+        fan_out(database, bot, capture, now)
     for _ in range(10):
-        if not send_one(database, bot):
+        if not send_one(database, bot, automatic=automatic):
             break
         sleep(0.1)
 
@@ -229,6 +231,7 @@ def main() -> None:
                         getattr(prefs, channel),
                         capture,
                         now,
+                        settings.notification_automatic_enabled,
                     )
                     for channel in channels
                 ]

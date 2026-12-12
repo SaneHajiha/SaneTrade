@@ -63,7 +63,7 @@ class LoginBody(BaseModel):
 class LoginResult(BaseModel):
     access_token: str
     expires_in: int
-    role: Role
+    role: str
 
 
 class Auth:
@@ -88,7 +88,7 @@ class Auth:
         self.fixture_key: bytes | None = bytes.fromhex(key) if key else None
         self.store = counters
         self.identities: dict[str, tuple[Role, bytes, str, bytes, tuple[str, ...]]] = {}
-        self.sessions: dict[str, tuple[float, Role]] = {}
+        self.sessions: dict[str, tuple[float, Role, str]] = {}
         self.attempts: deque[float] = deque()
         self.lock = Lock()
         self.work = Semaphore(1)
@@ -188,7 +188,7 @@ class Auth:
             self.sessions = {key: data for key, data in self.sessions.items() if data[0] > now}
             if len(self.sessions) >= 128:
                 return None
-            self.sessions[token] = (now + ttl, role)
+            self.sessions[token] = (now + ttl, role, body.login)
         return LoginResult(access_token=token, expires_in=ttl, role=role)
 
     def _check_totp(self, login: str, seed: bytes, code: str, at: float | None) -> bool:
@@ -206,10 +206,14 @@ class Auth:
         return matching is not None and self._consume_counter(login, seed, matching)
 
     def role(self, bearer: str) -> Role | None:
+        session = self.session(bearer)
+        return session[1] if session else None
+
+    def session(self, bearer: str) -> tuple[float, Role, str] | None:
         with self.lock:
             session = self.sessions.get(bearer)
             if session is not None and session[0] > monotonic():
-                return session[1]
+                return session
             self.sessions.pop(bearer, None)
             return None
 

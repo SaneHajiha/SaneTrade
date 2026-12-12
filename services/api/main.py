@@ -18,10 +18,12 @@ from sqlalchemy.exc import SQLAlchemyError
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.base import RequestResponseEndpoint
 
-from services.api.auth import Auth, LoginBody, LoginResult, Role
+from services.api.accounts import router as accounts_router
+from services.api.auth import Auth, LoginBody, LoginResult
 from services.api.capture_status import CaptureStatus, read_capture_status
 from services.api.data_center import ChunkPage, describe_month
 from services.api.db import connect
+from services.api.managed_auth import SESSION_SECONDS, AccountError, Accounts, Permission
 from services.api.notification_center import router as notification_router
 from services.api.notification_recipients import router as recipient_router
 from services.api.research_preview import ResearchPreview, build_preview
@@ -33,6 +35,28 @@ from services.api.workspace import router as workspace_router
 
 PRODUCTION_ORIGIN = "https://trade.sanehajiha.ir"
 SESSION_COOKIE = "__Host-sanetrade"
+PUBLIC_AUTH = frozenset(
+    {
+        "/v1/auth/login",
+        "/v1/auth/session",
+        "/v1/auth/logout",
+        "/v1/auth/enrollment/start",
+        "/v1/auth/enrollment/confirm",
+    }
+)
+MANAGED_READ: dict[str, frozenset[Permission]] = {
+    "/v1/panel-readiness": frozenset({"dashboard"}),
+    "/v1/research/synthetic-preview": frozenset({"research"}),
+    "/v1/research/synthetic-report/html": frozenset({"research"}),
+    "/v1/research/synthetic-report/csv": frozenset({"research"}),
+    "/v1/research/synthetic-report/json": frozenset({"research"}),
+    "/v1/research/synthetic-report/md": frozenset({"research"}),
+    "/v1/workspace/strategies": frozenset({"strategies"}),
+    "/v1/workspace/runs": frozenset({"backtest", "optimization"}),
+    "/v1/workspace/signals": frozenset({"scanner"}),
+    "/v1/workspace/ai/runs": frozenset({"ai"}),
+    "/v1/data/chunks": frozenset({"data"}),
+}
 
 
 class Health(BaseModel):
@@ -51,7 +75,9 @@ class Problem(BaseModel):
 
 class SessionStatus(BaseModel):
     production: bool
-    role: Role | None = None
+    role: str | None = None
+    managed: bool | None = None
+    permissions: frozenset[Permission] | None = None
 
 
 def require_role(request: Request, allowed: frozenset[str]) -> bool:
@@ -64,7 +90,7 @@ def make_app(settings: Settings | None = None) -> FastAPI:
     config = settings or Settings()
     if (config.auth_file is None) != (config.auth_counter_file is None):
         raise ValueError("Authentication provisioning requires both private files")
-    if config.production_sessions and config.auth_file is None:
+    if (config.production_sessions or config.managed_accounts) and config.auth_file is None:
         raise ValueError("Production session authentication must be provisioned")
 
     @asynccontextmanager
@@ -73,6 +99,12 @@ def make_app(settings: Settings | None = None) -> FastAPI:
         app.state.auth = (
             Auth(config.auth_file, config.auth_counter_file, production=config.production_sessions)
             if config.auth_file is not None and config.auth_counter_file is not None
+            else None
+        )
+        auth: Auth | None = app.state.auth
+        app.state.accounts = (
+            Accounts(auth.store, frozenset(auth.identities))
+            if config.managed_accounts and auth is not None
             else None
         )
         try:
@@ -86,17 +118,34 @@ def make_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(workspace_router)
     app.include_router(notification_router)
     app.include_router(recipient_router)
+    app.include_router(accounts_router)
     requests: dict[str, deque[float]] = defaultdict(deque)
 
     @app.exception_handler(RequestValidationError)
     async def keep_auth_inputs_private(request: Request, error: RequestValidationError) -> Response:
-        if request.url.path == "/v1/auth/login" or request.url.path.startswith("/v1/workspace/"):
+        if request.url.path.startswith(("/v1/auth/", "/v1/workspace/")):
             code = (
                 "invalid_credentials" if request.url.path == "/v1/auth/login" else "invalid_input"
             )
             body = Problem(code=code, correlation_id=request.state.correlation_id)
             return JSONResponse(body.model_dump(mode="json"), status_code=422)
         return await request_validation_exception_handler(request, error)
+
+    @app.exception_handler(AccountError)
+    async def account_error(request: Request, error: AccountError) -> Response:
+        code = str(error)
+        status = {
+            "invalid_credentials": 401,
+            "authentication_busy": 429,
+            "account_missing": 404,
+        }.get(code, 409)
+        value = Problem(code=code, correlation_id=request.state.correlation_id)
+        return JSONResponse(value.model_dump(mode="json"), status_code=status)
+
+    @app.exception_handler(SQLiteError)
+    async def auth_database_error(request: Request, error: SQLiteError) -> Response:
+        value = Problem(code="auth_unavailable", correlation_id=request.state.correlation_id)
+        return JSONResponse(value.model_dump(mode="json"), status_code=503)
 
     @app.exception_handler(SQLAlchemyError)
     async def unavailable_database(request: Request, error: SQLAlchemyError) -> Response:
@@ -131,7 +180,7 @@ def make_app(settings: Settings | None = None) -> FastAPI:
             )
         else:
             recent.append(now)
-            auth = app.state.auth
+            auth: Auth | None = app.state.auth
             authorization = request.headers.get("Authorization", "")
             scheme, _, bearer = authorization.partition(" ")
             if config.production_sessions:
@@ -147,14 +196,38 @@ def make_app(settings: Settings | None = None) -> FastAPI:
                         headers={"Cache-Control": "no-store", "X-Correlation-ID": str(correlation)},
                     )
                 scheme, bearer = "bearer", request.cookies.get(SESSION_COOKIE, "")
-            if auth is not None and scheme.lower() == "bearer" and len(bearer) == 43:
-                request.state.verified_role = auth.role(bearer)
+            path = request.url.path
+            accounts: Accounts | None = app.state.accounts
+            if scheme.lower() == "bearer" and len(bearer) == 43:
+                session = auth.session(bearer) if auth is not None else None
+                if session is not None:
+                    request.state.verified_role = session[1]
+                    request.state.verified_subject = session[2]
+                elif accounts is not None:
+                    try:
+                        member = await run_in_threadpool(accounts.principal, bearer)
+                    except SQLiteError:
+                        return await auth_database_error(request, SQLiteError())
+                    if member is not None:
+                        request.state.managed_principal = member
+                        if request.method == "GET" and member[2] & MANAGED_READ.get(
+                            path, frozenset()
+                        ):
+                            request.state.verified_role = "viewer"
             if (
-                config.production_sessions
-                and request.url.path.startswith("/v1/")
-                and request.url.path
-                not in {"/v1/auth/login", "/v1/auth/session", "/v1/auth/logout"}
-                and not require_role(request, frozenset({"owner", "operator"}))
+                path.startswith("/v1/")
+                and path not in PUBLIC_AUTH
+                and (
+                    not require_role(request, frozenset({"viewer"}))
+                    if getattr(request.state, "managed_principal", None) is not None
+                    else (
+                        config.production_sessions
+                        and not require_role(request, frozenset({"owner", "operator"}))
+                        or config.managed_accounts
+                        and getattr(request.state, "verified_role", None) is None
+                    )
+                )
+                and path != "/v1/auth/change-password"
             ):
                 body = Problem(code="forbidden", correlation_id=correlation)
                 return JSONResponse(
@@ -164,7 +237,7 @@ def make_app(settings: Settings | None = None) -> FastAPI:
                 )
             response = await call_next(request)
         response.headers["X-Correlation-ID"] = str(correlation)
-        if request.url.path.startswith("/v1/workspace/") or (
+        if request.url.path.startswith(("/v1/workspace/", "/v1/auth/")) or (
             config.production_sessions and request.url.path.startswith("/v1/")
         ):
             response.headers["Cache-Control"] = "no-store"
@@ -232,8 +305,21 @@ def make_app(settings: Settings | None = None) -> FastAPI:
         request: Request, credentials: LoginBody, response: Response
     ) -> LoginResult | Response:
         auth: Auth | None = app.state.auth
+        accounts: Accounts | None = app.state.accounts
         try:
-            result = auth.login(credentials) if auth is not None else None
+            if accounts is not None and credentials.login not in accounts.reserved:
+                member = accounts.login(
+                    credentials.login,
+                    credentials.password.get_secret_value(),
+                    credentials.code.get_secret_value(),
+                )
+                result = (
+                    LoginResult(access_token=member[0], expires_in=SESSION_SECONDS, role=member[1])
+                    if member
+                    else None
+                )
+            else:
+                result = auth.login(credentials) if auth is not None else None
         except (OSError, SQLiteError):
             auth, result = None, None
         response.headers["Cache-Control"] = "no-store"
@@ -266,6 +352,9 @@ def make_app(settings: Settings | None = None) -> FastAPI:
             scheme, bearer = "bearer", request.cookies.get(SESSION_COOKIE, "")
         if auth is not None and scheme.lower() == "bearer" and len(bearer) == 43:
             auth.revoke(bearer)
+            accounts: Accounts | None = app.state.accounts
+            if accounts is not None:
+                accounts.logout(bearer)
         response = Response(status_code=204, headers={"Cache-Control": "no-store"})
         if config.production_sessions:
             response.delete_cookie(
@@ -273,15 +362,26 @@ def make_app(settings: Settings | None = None) -> FastAPI:
             )
         return response
 
-    @app.get("/v1/auth/session", response_model=SessionStatus)
+    @app.get("/v1/auth/session", response_model=SessionStatus, response_model_exclude_unset=True)
     def session_status(request: Request, response: Response) -> SessionStatus:
         response.headers["Cache-Control"] = "no-store"
-        return SessionStatus(
+        principal = getattr(request.state, "managed_principal", None)
+        if principal is not None:
+            return SessionStatus(
+                production=config.production_sessions,
+                role=principal[1],
+                managed=True,
+                permissions=principal[2],
+            )
+        result = SessionStatus(
             production=config.production_sessions,
             role=getattr(request.state, "verified_role", None)
             if config.production_sessions
             else None,
         )
+        if config.managed_accounts:
+            return result.model_copy(update={"managed": True})
+        return result
 
     @app.get("/ready", response_model=Readiness, responses={503: {"model": Readiness}})
     async def ready(response: Response) -> Readiness:

@@ -75,9 +75,14 @@ def load_preferences(conn: Connection) -> NotificationPreferences:
 
 
 def status(request: Request, prefs: NotificationPreferences) -> NotificationPreferences:
-    available = bool(request.app.state.settings.notification_activation_enabled)
+    settings = request.app.state.settings
+    available = bool(settings.notification_activation_enabled)
     dispatch = (
-        "ARMED" if available and (prefs.bale.enabled or prefs.telegram.enabled) else "INACTIVE"
+        "ARMED"
+        if available
+        and settings.notification_automatic_enabled
+        and (prefs.bale.enabled or prefs.telegram.enabled)
+        else "INACTIVE"
     )
     return prefs.model_copy(update={"activation_available": available, "dispatch": dispatch})
 

@@ -1,6 +1,8 @@
 """Authenticated research drafts and resumable synthetic workbench."""
 
+import csv
 import hashlib
+import io
 import json
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
@@ -9,6 +11,7 @@ from typing import Literal
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import Connection, Engine, text
 from sqlalchemy.exc import SQLAlchemyError
@@ -55,6 +58,12 @@ class Version(Draft):
     id: UUID
     created_at: datetime
     provenance: Literal["SYNTHETIC"] = "SYNTHETIC"
+
+
+class RestoreDraft(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    current: UUID
+    reason: str = Field(min_length=1, max_length=400)
 
 
 class RunRequest(BaseModel):
@@ -136,7 +145,6 @@ def strategies(request: Request) -> list[Version]:
 
 @router.post("/strategies", response_model=Version, status_code=201)
 def create_strategy(request: Request, draft: Draft) -> Version:
-    key = uuid4()
     with _engine(request, WRITERS).begin() as conn:
         if (
             draft.parent_id
@@ -146,19 +154,48 @@ def create_strategy(request: Request, draft: Draft) -> Version:
             is None
         ):
             raise HTTPException(404, "parent_missing")
-        at = conn.execute(
-            text("""
+        return _insert_strategy(conn, draft)
+
+
+def _insert_strategy(conn: Connection, draft: Draft, source: UUID | None = None) -> Version:
+    key = uuid4()
+    at = conn.execute(
+        text("""
                 INSERT INTO workspace_strategies (id,parent_id,spec)
                 VALUES (:id,:parent,CAST(:spec AS jsonb)) RETURNING created_at
-            """),
-            {
-                "id": key,
-                "parent": draft.parent_id,
-                "spec": draft.model_dump_json(exclude={"parent_id"}),
-            },
-        ).scalar_one()
+        """),
+        {
+            "id": key,
+            "parent": draft.parent_id,
+            "spec": draft.model_dump_json(exclude={"parent_id"}),
+        },
+    ).scalar_one()
+    if source is not None:
+        append_event(conn, "workspace.strategy.restore", {"id": str(key), "source": str(source)})
+    else:
         append_event(conn, "workspace.strategy.create", {"id": str(key)})
     return Version(id=key, created_at=at, **draft.model_dump())
+
+
+@router.post("/strategies/{source}/restore", response_model=Version, status_code=201)
+def restore_strategy(request: Request, source: UUID, body: RestoreDraft) -> Version:
+    with _engine(request, WRITERS).begin() as conn:
+        versions = dict(
+            conn.execute(
+                text("SELECT id,spec FROM workspace_strategies WHERE id IN (:current,:source)"),
+                {"current": body.current, "source": source},
+            )
+            .tuples()
+            .all()
+        )
+        if source == body.current:
+            raise HTTPException(409, "identical_strategy_versions")
+        if len(versions) != 2:
+            raise HTTPException(404, "strategy_missing")
+        draft = Draft.model_validate(
+            {**versions[source], "parent_id": body.current, "change_reason": body.reason}
+        )
+        return _insert_strategy(conn, draft, source)
 
 
 def _runs(conn: Connection, key: UUID | None = None) -> list[Run]:
@@ -184,7 +221,62 @@ def _find(conn: Connection, key: UUID) -> Run:
 @router.get("/runs", response_model=list[Run])
 def runs(request: Request) -> list[Run]:
     with _engine(request, READERS).connect() as conn:
-        return _runs(conn)
+        results = _runs(conn)
+    member = getattr(request.state, "managed_principal", None)
+    if member is None:
+        return results
+    return [
+        result
+        for result in results
+        if ("optimization" if result.mode == "grid" else "backtest") in member[2]
+    ]
+
+
+@router.get("/runs/{key}/report/{kind}", response_class=Response)
+def run_report(request: Request, key: UUID, kind: Literal["json", "csv"]) -> Response:
+    with _engine(request, READERS).connect() as conn:
+        result = _find(conn, key)
+    if result.status != "done" or result.best is None:
+        raise HTTPException(409, "run_result_unavailable")
+    report = result.model_dump(mode="json")
+    report["aggregate_metrics_unavailable"] = [
+        "win_rate",
+        "profit_factor",
+        "expectancy",
+        "drawdown",
+        "sharpe",
+        "calmar",
+    ]
+    report["aggregate_metrics_reason"] = "SINGLE_FIXTURE_PER_PORTFOLIO"
+    filename = f"sanetrade-research-{key}.{kind}"
+    headers = {
+        "Content-Disposition": f'attachment; filename="{filename}"',
+        "Cache-Control": "no-store",
+    }
+    if kind == "json":
+        return Response(
+            json.dumps(report, ensure_ascii=False), media_type="application/json", headers=headers
+        )
+    stream = io.StringIO()
+    writer = csv.writer(stream)
+    writer.writerow(["روش", "منشأ", "خالص R", "خالص حساب", "هزینه", "MFE", "MAE", "نتیجه"])
+    for book, value, net in (
+        ("Fixed", result.best.fixed, result.best.fixed_net_r),
+        ("ATR", result.best.atr, result.best.atr_net_r),
+    ):
+        writer.writerow(
+            [
+                book,
+                result.provenance,
+                net,
+                value.net_cash if value else None,
+                value.total_cost_cash if value else None,
+                value.mfe_ticks if value else None,
+                value.mae_ticks if value else None,
+                value.reason if value else None,
+            ]
+        )
+    return Response("\ufeff" + stream.getvalue(), media_type="text/csv", headers=headers)
 
 
 @router.post("/runs", response_model=Run, status_code=201)

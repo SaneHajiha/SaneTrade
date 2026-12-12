@@ -4,6 +4,7 @@ version = "0.1.0"
 requires-python = ">=3.12,<3.13"
 dependencies = [
   "alembic>=1.15,<2",
+  "cryptography>=46,<50",
   "duckdb>=1.4,<2",
   "fastapi>=0.116,<1",
   "opentelemetry-sdk>=1.30,<2",
@@ -12,6 +13,7 @@ dependencies = [
   "pyarrow>=20,<25",
   "pydantic-settings>=2.10,<3",
   "pyyaml>=6,<7",
+  "segno==1.6.6",
   "sqlalchemy>=2.0,<2.1",
   "tzdata",
   "uvicorn>=0.35,<1",
