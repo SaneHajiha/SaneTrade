@@ -1,6 +1,6 @@
 # تحویل وضعیت
 
-۱۳ دسامبر ۲۰۲۶ تهران، ثبت TOTP مالک Production موفق شد. گیرندگان و رسیدها در پایگاه خصوصی جدید بازسازی شدند. برای ادامه، اسکریپت‌های `infra/stage-production-panel.sh`، `infra/verify-private-production-edge.sh` و `infra/verify_private_production_login.py` و شواهد `evidence/production-release/` را بررسی کن. پس از تأیید کنترل‌های امنیتی و انتقال اعلان‌ها انتشار عمومی را انجام بده. Preview و Core بدون جایگزینی حفظ شوند.
+۱۳ دسامبر ۲۰۲۶ تهران، ورود و خروج خصوصی مالک و WebSocket احرازشده روی نسخهٔ `678592cb35b49e232aae2718e3e33f6ce79fec98` تأیید شد. مسیر عمومی در Nginx با HTTPS و HSTS فعال است. پاسخ ۲۰۰ ریشه از سه کشور ثبت شد. تنظیم بازگشت Nginx و شواهد در `evidence/production-release/public-cutover.log` هستند. ورود و گردش‌های کامل از مرورگر مالک و انتقال Worker اعلان ادامه دارند. Preview و Core بدون جایگزینی حفظ شوند.
 
 origin به مخزن عمومی SaneHajiha/SaneTrade اشاره می‌کند. `main` و نسخهٔ Core روی commit تأییدشدهٔ G0-E هستند. کار G0-D در `execution/g0-d-readiness` قرار دارد. اسناد حاکم با همان بایت‌های ورودی در `docs/master-plan/` هستند. commit آزموده‌شده را از Manifest و وضعیت تسک‌ها را از TASK_TRACKER.md بگیر.
 
