@@ -20,7 +20,8 @@ compose=(docker compose --project-name sanetrade-production -f compose.productio
 "${compose[@]}" config --quiet
 "${compose[@]}" up -d --wait db
 target() { "${compose[@]}" exec -T db "$@"; }
-if [[ "$(target psql -U sanetrade -d sanetrade -Atqc +    "select to_regclass('public.alembic_version') is not null")" != f ]]; then
+schema_exists=$(target psql -U sanetrade -d sanetrade -Atqc "select to_regclass('public.alembic_version') is not null")
+if [[ "$schema_exists" != f ]]; then
     printf 'Production DB already contains a restored schema. Existing data was preserved.\n' >&2
     exit 2
 fi
@@ -28,7 +29,7 @@ backup=$(mktemp "$root/backup/preview-${SANETRADE_REVISION:0:12}.XXXXXXXX")
 docker exec sanetrade-preview-db-1 pg_dump -U sanetrade -d sanetrade -Fc > "$backup"
 target pg_restore -l < "$backup" > /dev/null
 sha256sum "$backup" > "$backup.sha256"
-target pg_restore -U sanetrade -d sanetrade +    --no-owner --no-acl --exit-on-error --single-transaction < "$backup"
+target pg_restore -U sanetrade -d sanetrade --no-owner --no-acl --exit-on-error --single-transaction < "$backup"
 # Delivery intent belongs to the source deployment. Preserve history without replay.
 target psql -U sanetrade -d sanetrade -v ON_ERROR_STOP=1 -At <<'SQL'
 UPDATE notification_recipient_event SET state='expired' WHERE state='queued';
