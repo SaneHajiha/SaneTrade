@@ -199,13 +199,19 @@ def make_app(settings: Settings | None = None) -> FastAPI:
             path = request.url.path
             accounts: Accounts | None = app.state.accounts
             if scheme.lower() == "bearer" and len(bearer) == 43:
-                session = auth.session(bearer) if auth is not None else None
-                if session is not None:
-                    request.state.verified_role = session[1]
-                    request.state.verified_subject = session[2]
-                elif accounts is not None:
+                if auth is not None and accounts is None:
+                    request.state.verified_role = auth.role(bearer)
+                elif accounts is not None and auth is not None:
+                    session = auth.session(bearer)
+                    if session is not None:
+                        request.state.verified_role = session[1]
+                        request.state.verified_subject = session[2]
                     try:
-                        member = await run_in_threadpool(accounts.principal, bearer)
+                        member = (
+                            await run_in_threadpool(accounts.principal, bearer)
+                            if session is None
+                            else None
+                        )
                     except SQLiteError:
                         return await auth_database_error(request, SQLiteError())
                     if member is not None:

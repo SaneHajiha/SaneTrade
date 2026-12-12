@@ -202,6 +202,18 @@ def test_recipient_owner_approval_publication_dedup_and_isolation(database, monk
         assert send_one(engine, fake) and not send_one(engine, fake)
         assert deliveries[-1]["photo"] == png
         assert deliveries[-1]["chat_id"] == 202
+        automatic_key = uuid4()
+        with engine.begin() as conn:
+            conn.execute(
+                text("""
+                INSERT INTO notification_recipient_event
+                    (id,recipient_id,link_id,channel,kind,event_key,expires_at)
+                SELECT :id,recipient_id,id,channel,'DAILY_HEALTH',:id,
+                       clock_timestamp()+interval '10 minutes'
+                FROM notification_recipient_link WHERE recipient_id=:recipient
+            """),
+                {"id": automatic_key, "recipient": ids[1]},
+            )
         selected = {
             "event_key": str(uuid4()),
             "confirmed": True,
@@ -214,7 +226,17 @@ def test_recipient_owner_approval_publication_dedup_and_isolation(database, monk
             staged = client.post(base + "/publish", json=selected, headers=owner)
             assert staged.status_code == 202
             assert staged.json()["records"][0]["recipient_id"] == ids[1]
-        assert send_one(engine, fake) and not send_one(engine, fake)
+        assert send_one(engine, fake, automatic=False) and not send_one(
+            engine, fake, automatic=False
+        )
+        with engine.connect() as conn:
+            assert (
+                conn.scalar(
+                    text("SELECT state FROM notification_recipient_event WHERE id=:id"),
+                    {"id": automatic_key},
+                )
+                == "queued"
+            )
         assert deliveries[-1]["chat_id"] == 202 and selected["content"] in deliveries[-1]["text"]
         report = client.get(base + "/batches/" + selected["event_key"], headers=owner)
         assert len(report.json()["records"]) == 1
