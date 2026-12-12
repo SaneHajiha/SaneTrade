@@ -279,6 +279,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/workspace/notifications/recipients/batches/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Delivery Batch */
+        get: operations["delivery_batch_v1_workspace_notifications_recipients_batches__key__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/workspace/notifications/recipients/publish": {
         parameters: {
             query?: never;
@@ -527,6 +544,32 @@ export interface components {
              */
             occurred_at: string;
         };
+        /** BatchDelivery */
+        BatchDelivery: {
+            /** Attempts */
+            attempts: number;
+            /**
+             * Channel
+             * @enum {string}
+             */
+            channel: "bale" | "telegram";
+            /** Created At */
+            created_at?: string | null;
+            /** Incident */
+            incident: string;
+            /**
+             * Recipient Id
+             * Format: uuid
+             */
+            recipient_id: string;
+            /** Recipient Name */
+            recipient_name: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "queued" | "sending" | "sent" | "expired" | "failed" | "unknown";
+        };
         /** CaptureStatus */
         CaptureStatus: {
             observation?: components["schemas"]["Observation"] | null;
@@ -708,6 +751,16 @@ export interface components {
         };
         /** @enum {string} */
         Dataset: "reviewed" | "xchief-h4-native" | "xchief-m1-derived";
+        /** DeliveryBatch */
+        DeliveryBatch: {
+            /**
+             * Event Key
+             * Format: uuid
+             */
+            event_key: string;
+            /** Records */
+            records: components["schemas"]["BatchDelivery"][];
+        };
         /** DeliveryHistory */
         DeliveryHistory: {
             /** Records */
@@ -930,6 +983,8 @@ export interface components {
         };
         /** Publication */
         Publication: {
+            /** Channels */
+            channels?: components["schemas"]["Channel"][];
             /**
              * Confirmed
              * @constant
@@ -946,9 +1001,11 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "CHART_IMAGE" | "AI_ANALYSIS" | "TRADE_REPORT";
+            kind: "TEST" | "TEST_REPORT" | "MANUAL_TEXT" | "CHART_IMAGE" | "AI_ANALYSIS" | "TRADE_REPORT";
             /** Png */
             png?: string | null;
+            /** Recipients */
+            recipients?: string[] | null;
         };
         /** Readiness */
         Readiness: {
@@ -1950,6 +2007,37 @@ export interface operations {
             };
         };
     };
+    delivery_batch_v1_workspace_notifications_recipients_batches__key__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeliveryBatch"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     publish_v1_workspace_notifications_recipients_publish_post: {
         parameters: {
             query?: never;
@@ -1969,7 +2057,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["DeliveryBatch"];
                 };
             };
             /** @description Validation Error */

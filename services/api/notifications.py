@@ -30,6 +30,8 @@ type Incident = Literal[
     "CHART_IMAGE",
     "AI_ANALYSIS",
     "TRADE_REPORT",
+    "MANUAL_TEXT",
+    "TEST_REPORT",
     "TEST",
 ]
 TEMPLATES: dict[Incident, str] = {
@@ -45,6 +47,10 @@ TEMPLATES: dict[Incident, str] = {
     "CHART_IMAGE": "تصویر پژوهشی نمودار",
     "AI_ANALYSIS": "یادداشت پژوهشی هوش مصنوعی",
     "TRADE_REPORT": "خلاصهٔ پژوهشی معاملات مجازی",
+    "MANUAL_TEXT": "پیام SaneTrade",
+    "TEST_REPORT": (
+        "گزارش آزمایشی SaneTrade\nاین گزارش برای آزمون تحویل است و اطلاعات معاملاتی ندارد."
+    ),
     "TEST": "پیام آزمایشی SaneTrade برای تأیید مقصد خصوصی.",
 }
 

@@ -70,10 +70,28 @@ class TestRequest(BaseModel):
     confirmed: Literal[True]
 
 
+def default_channels() -> set[Channel]:
+    return {"bale", "telegram"}
+
+
 class Publication(TestRequest):
-    kind: Literal["CHART_IMAGE", "AI_ANALYSIS", "TRADE_REPORT"]
+    kind: Literal[
+        "TEST", "TEST_REPORT", "MANUAL_TEXT", "CHART_IMAGE", "AI_ANALYSIS", "TRADE_REPORT"
+    ]
     content: str = Field(max_length=400)
     png: str | None = Field(default=None, max_length=56000, repr=False)
+    recipients: set[UUID] | None = Field(default=None, min_length=1, max_length=200)
+    channels: set[Channel] = Field(default_factory=default_channels, min_length=1)
+
+
+class BatchDelivery(DeliveryRecord):
+    recipient_id: UUID
+    recipient_name: str
+
+
+class DeliveryBatch(BaseModel):
+    event_key: UUID
+    records: list[BatchDelivery]
 
 
 PUBLICATION_TOPICS: dict[Incident, Topic] = {
@@ -368,24 +386,30 @@ def queue_test(request: Request, key: UUID, channel: Channel, body: TestRequest)
 
 
 @router.post("/publish", status_code=202)
-def publish(request: Request, body: Publication) -> None:
+def publish(request: Request, body: Publication) -> DeliveryBatch:
     engine = _owner(request)
     if not request.app.state.settings.notification_activation_enabled:
         raise HTTPException(409, "notification_activation_unavailable")
     content = body.content.strip()
+    is_test = body.kind in ("TEST", "TEST_REPORT")
     if (
         bool(body.png) != (body.kind == "CHART_IMAGE")
-        or (not content and not body.png)
-        or re.search(r"[\x00-\x09\x0b-\x1f\x7f]|https?://|\[|\]|\x60", content, re.I)
+        or (not is_test and not content and not body.png)
+        or (is_test and content)
+        or re.search(r"[\x00-\x09\x0b-\x1f\x7f]", content)
     ):
         raise HTTPException(422, "invalid_research_publication")
     try:
         image = chart_image(body.png) if body.png else None
     except ValueError:
         raise HTTPException(422, "invalid_chart_image") from None
-    fingerprint = hashlib.sha256(
-        body.kind.encode() + b"\0" + content.encode() + b"\0" + (image or b"")
-    ).hexdigest()
+    targets = sorted(body.recipients) if body.recipients is not None else None
+    channels = sorted(body.channels)
+    audience = ",".join(map(str, targets)) if targets is not None else "all"
+    identity = f"{body.kind}\0{audience}\0{','.join(channels)}\0{content}"
+    fingerprint = hashlib.sha256(identity.encode() + b"\0" + (image or b"")).hexdigest()
+    # Bale interprets several characters as Markdown even without parse_mode.
+    content = content.translate(str.maketrans("[]`", "［］｀"))
     with engine.begin() as conn:
         inserted = conn.scalar(
             text("""
@@ -403,16 +427,25 @@ def publish(request: Request, body: Publication) -> None:
             )
             if previous != fingerprint:
                 raise HTTPException(409, "publication_identity_conflict")
-            return
+            return _batch(conn, body.event_key)
         rows = conn.execute(
             text("""
             SELECT l.id,l.recipient_id,l.channel FROM notification_recipient_link l
             JOIN notification_recipient r ON r.id=l.recipient_id
             WHERE l.approved AND r.enabled AND r.deleted_at IS NULL
-            AND r.profile->>'access' IS DISTINCT FROM 'technical_only'
-            AND jsonb_exists(r.profile->'topics', :topic)
+            AND l.channel=ANY(CAST(:channels AS text[]))
+            AND (CAST(:targets AS uuid[]) IS NULL OR r.id=ANY(CAST(:targets AS uuid[])))
+            AND (:is_test OR (
+                r.profile->>'access' IS DISTINCT FROM 'technical_only'
+                AND (CAST(:topic AS text) IS NULL OR jsonb_exists(r.profile->'topics', :topic))
+            ))
         """),
-            {"topic": PUBLICATION_TOPICS[body.kind]},
+            {
+                "topic": PUBLICATION_TOPICS.get(body.kind),
+                "targets": targets,
+                "channels": channels,
+                "is_test": is_test,
+            },
         ).all()
         if not rows:
             raise HTTPException(409, "no_eligible_recipients")
@@ -430,6 +463,33 @@ def publish(request: Request, body: Publication) -> None:
             "workspace.notification.recipient.publish",
             {"id": str(body.event_key), "kind": body.kind},
         )
+        return _batch(conn, body.event_key)
+
+
+def _batch(conn: Connection, key: UUID) -> DeliveryBatch:
+    records = conn.execute(
+        text("""
+        SELECT e.channel,e.kind AS incident,e.state,e.attempts,e.created_at,
+               e.recipient_id,r.name AS recipient_name
+        FROM notification_recipient_event e
+        JOIN notification_recipient r ON r.id=e.recipient_id
+        WHERE e.event_key=:key
+        ORDER BY r.name,e.channel
+    """),
+        {"key": key},
+    ).mappings()
+    return DeliveryBatch(
+        event_key=key, records=[BatchDelivery.model_validate(row) for row in records]
+    )
+
+
+@router.get("/batches/{key}", response_model=DeliveryBatch)
+def delivery_batch(request: Request, key: UUID) -> DeliveryBatch:
+    with _owner(request).connect() as conn:
+        batch = _batch(conn, key)
+        if not batch.records:
+            raise HTTPException(404, "notification_batch_missing")
+        return batch
 
 
 @router.get("/{key}/history", response_model=DeliveryHistory)

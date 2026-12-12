@@ -202,6 +202,23 @@ def test_recipient_owner_approval_publication_dedup_and_isolation(database, monk
         assert send_one(engine, fake) and not send_one(engine, fake)
         assert deliveries[-1]["photo"] == png
         assert deliveries[-1]["chat_id"] == 202
+        selected = {
+            "event_key": str(uuid4()),
+            "confirmed": True,
+            "kind": "MANUAL_TEXT",
+            "content": "متن آزمایش انتخاب مقصد",
+            "recipients": [ids[1]],
+            "channels": ["telegram"],
+        }
+        for _ in range(2):
+            staged = client.post(base + "/publish", json=selected, headers=owner)
+            assert staged.status_code == 202
+            assert staged.json()["records"][0]["recipient_id"] == ids[1]
+        assert send_one(engine, fake) and not send_one(engine, fake)
+        assert deliveries[-1]["chat_id"] == 202 and selected["content"] in deliveries[-1]["text"]
+        report = client.get(base + "/batches/" + selected["event_key"], headers=owner)
+        assert len(report.json()["records"]) == 1
+        assert report.json()["records"][0]["state"] == "sent"
         assert client.delete(base + "/" + ids[1], headers=owner).status_code == 204
         assert len(client.get(base, headers=owner).json()) == 1
 

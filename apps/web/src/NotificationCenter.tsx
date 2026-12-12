@@ -1,5 +1,6 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { RecipientManager } from "./RecipientManager"
+import { notificationRequest } from "./notificationRequest"
 import type { components } from "./api-schema"
 
 const kinds = {
@@ -21,39 +22,35 @@ export function NotificationCenter({ token }: { token: string }) {
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState("")
   const [history, setHistory] = useState<components["schemas"]["DeliveryHistory"] | null>(null)
+  const [confirm, setConfirm] = useState(false)
+
+  useEffect(() => {
+    let active = true
+    notificationRequest<Preferences>(token, "/v1/workspace/notifications").then(result => {
+      if (active) setValues(result)
+    }).catch(error => { if (active) setMessage(error.message) })
+    return () => { active = false }
+  }, [token])
 
   async function loadHistory() {
+    setBusy(true)
     try {
-      const response = await fetch("/v1/workspace/notifications/history", {
-        headers: { Authorization: "Bearer " + token }, cache: "no-store",
-        signal: AbortSignal.timeout(10000),
-      })
-      if (!response.ok) throw new Error()
-      setHistory(await response.json() as components["schemas"]["DeliveryHistory"])
-    } catch { setMessage("تاریخچهٔ تحویل در دسترس نیست.") }
+      setHistory(await notificationRequest(token, "/v1/workspace/notifications/history"))
+    } catch (error) { setMessage(error instanceof Error ? error.message : "تاریخچه در دسترس نیست.") }
+    finally { setBusy(false) }
   }
 
   async function exchange(save: boolean) {
     setBusy(true)
     setMessage("")
     try {
-      const response = await fetch("/v1/workspace/notifications", {
-        method: save ? "PUT" : "GET",
-        headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
-        body: save ? JSON.stringify(values) : undefined,
-        cache: "no-store",
-        signal: AbortSignal.timeout(10000),
-      })
-      if (response.status === 409) {
-        setMessage("تنظیمات تغییر کرده است. آخرین نسخه را بارگیری کنید.")
-        return
-      }
-      if (!response.ok) throw new Error()
-      const current = await response.json() as Preferences
+      const current = await notificationRequest<Preferences>(
+        token, "/v1/workspace/notifications", save ? "PUT" : "GET", save ? values : undefined,
+      )
       setValues(current)
       if (save) setMessage(current.dispatch === "ARMED" ? "تنظیمات ارسال عملیاتی ثبت شدند."
         : "انتخاب‌ها ثبت شدند. ارسال عملیاتی غیرفعال است.")
-    } catch { setMessage("ارتباط با مرکز اعلان‌ها برقرار نشد.") }
+    } catch (error) { setMessage(error instanceof Error ? error.message : "درخواست انجام نشد.") }
     finally { setBusy(false) }
   }
 
@@ -66,14 +63,16 @@ export function NotificationCenter({ token }: { token: string }) {
     <p>{values?.dispatch === "ARMED" ? "مالک ارسال عملیاتی را مجاز کرده است."
       : "ارسال عملیاتی غیرفعال است."} مقصد هر پیام‌رسان در نشست خصوصی Core ثبت می‌شود.</p>
     <button type="button" disabled={busy} onClick={() => void exchange(false)}>بارگیری تنظیمات اعلان</button>
-    {values && <form onSubmit={event => { event.preventDefault(); void exchange(true) }}>
+    {values && <form onSubmit={event => {
+      event.preventDefault()
+      if (values.bale?.enabled || values.telegram?.enabled) setConfirm(true)
+      else void exchange(true)
+    }}>
       {(Object.keys(channels) as Channel[]).map(channel => <fieldset disabled={busy} key={channel}>
         <legend>{channels[channel]}</legend>
         {values.activation_available && <label>
           <input type="checkbox" checked={values[channel]?.enabled ?? false} onChange={event => {
-            const enabled = event.target.checked
-            if (!enabled || window.confirm("ارسال اعلان عملیاتی به مقصد خصوصی این پیام‌رسان مجاز شود؟"))
-              change(channel, { enabled })
+            change(channel, { enabled: event.target.checked })
           }} /> مجوز ارسال عملیاتی
         </label>}
         {(Object.keys(kinds) as (keyof typeof kinds)[]).map(kind => <label key={kind}>
@@ -105,7 +104,12 @@ export function NotificationCenter({ token }: { token: string }) {
       </fieldset>)}
       <button type="submit" disabled={busy}>ذخیرهٔ انتخاب‌های اعلان</button>
     </form>}
-    <button type="button" onClick={() => void loadHistory()}>تاریخچهٔ تحویل</button>
+    {confirm && <div role="group" aria-label="تأیید تنظیمات اعلان">
+      <p>تنظیمات عملیاتی برای مقصدهای مالک ذخیره شود؟</p>
+      <button type="button" onClick={() => { setConfirm(false); void exchange(true) }}>تأیید تنظیمات</button>{" "}
+      <button type="button" onClick={() => setConfirm(false)}>لغو</button>
+    </div>}
+    <button type="button" disabled={busy} onClick={() => void loadHistory()}>تاریخچهٔ تحویل</button>
     {history && (history.records.length ? <ul>
       {history.records.map((item, index) => <li key={index}>{channels[item.channel]} · <bdi>{item.incident}</bdi>
         {" · "}{states[item.state]} · {item.attempts} تلاش</li>)}

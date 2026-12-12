@@ -119,8 +119,10 @@ def _claim_invite(conn: Connection, channel: Channel, code: str, chat: int) -> N
 
 
 def _permitted(profile: RecipientDraft, kind: Incident) -> bool:
-    if kind == "TEST":
+    if kind in ("TEST", "TEST_REPORT"):
         return True
+    if kind == "MANUAL_TEXT":
+        return profile.access == "receiver"
     topic = TOPICS.get(kind)
     if kind in PUBLICATION_TOPICS and profile.access == "technical_only":
         return False
@@ -286,7 +288,8 @@ def send_one(engine: Engine, bot: Bot) -> bool:
         ).one_or_none()
         kind = cast(Incident, event.kind)
         publication = None
-        if kind in PUBLICATION_TOPICS:
+        has_publication = kind in PUBLICATION_TOPICS or kind == "MANUAL_TEXT"
+        if has_publication:
             publication = conn.execute(
                 text("""
                 SELECT content,image FROM notification_recipient_publication WHERE id=:key
@@ -298,7 +301,7 @@ def send_one(engine: Engine, bot: Bot) -> bool:
         if (
             target
             and target.chat != bot.approved_chat
-            and (kind not in PUBLICATION_TOPICS or publication is not None)
+            and (not has_publication or publication is not None)
             and _permitted(
                 RecipientDraft.model_validate({**target.profile, "name": target.name}), kind
             )

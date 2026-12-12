@@ -1,6 +1,7 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import type { FormEvent } from "react"
 import type { components } from "./api-schema"
+import { notificationRequest } from "./notificationRequest"
 
 type Schemas = components["schemas"]
 type Recipient = Schemas["Recipient"]
@@ -21,6 +22,8 @@ const statusLabels = { queued: "در صف", sending: "در حال ارسال", s
   failed: "ناموفق", expired: "منقضی", unknown: "نامشخص" }
 const base = "/v1/workspace/notifications/recipients"
 const emptyDraft: Draft = { name: "", description: "", enabled: false, access: "receiver" }
+type Pending = { prompt: string; submit: () => Promise<void>; preview?: string }
+type Publication = Schemas["Publication"]
 
 function editable(recipient: Recipient): Draft {
   const { name, description, enabled, access, topics, daily_tehran, weekly, monthly } = recipient
@@ -35,9 +38,16 @@ export function RecipientManager({ token, live }: { token: string; live: boolean
   const [history, setHistory] = useState<Schemas["DeliveryHistory"] | null>(null)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState("")
-  const [publicationKind, setPublicationKind] = useState<Schemas["Publication"]["kind"]>("CHART_IMAGE")
+  const [publicationKind, setPublicationKind] = useState<Publication["kind"]>("MANUAL_TEXT")
   const [publicationText, setPublicationText] = useState("")
   const [publicationImage, setPublicationImage] = useState<File | null>(null)
+  const [pending, setPending] = useState<Pending | null>(null)
+  const [retry, setRetry] = useState<Pending | null>(null)
+  const [batch, setBatch] = useState<Schemas["DeliveryBatch"] | null>(null)
+  const [tracking, setTracking] = useState<string | null>(null)
+  const [targetMode, setTargetMode] = useState<"selected" | "all">("selected")
+  const [targets, setTargets] = useState<string[]>([])
+  const [targetChannels, setTargetChannels] = useState<Channel[]>(["bale", "telegram"])
   const recipient = recipients?.find(item => item.id === selected)
 
   function choose(item?: Recipient) {
@@ -45,19 +55,48 @@ export function RecipientManager({ token, live }: { token: string; live: boolean
     setDraft(item ? editable(item) : emptyDraft)
     setInvitation(null)
     setHistory(null)
+    setPending(null)
     setMessage("")
   }
 
   async function call<T>(path = "", method = "GET", body?: unknown): Promise<T> {
-    const response = await fetch(base + path, {
-      method, headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
-      body: body === undefined ? undefined : JSON.stringify(body), cache: "no-store",
-      signal: AbortSignal.timeout(12000),
+    return notificationRequest<T>(token, base + path, method, body)
+  }
+
+  const activeEvent = batch?.event_key
+  const unsettled = batch?.records.some(row => row.state === "queued" || row.state === "sending")
+  useEffect(() => {
+    if (!activeEvent || !unsettled) return
+    let active = true
+    let running = false
+    let attempts = 0
+    const timer = setInterval(async () => {
+      if (running) return
+      if (++attempts > 40) { clearInterval(timer); return }
+      running = true
+      try {
+        const report = await notificationRequest<Schemas["DeliveryBatch"]>(token, base + "/batches/" + activeEvent)
+        if (active) setBatch(report)
+      } catch {
+        if (active) setMessage("به‌روزرسانی خودکار وضعیت موقتاً ممکن نیست. وضعیت را دستی بررسی کنید.")
+      } finally { running = false }
+    }, 3000)
+    return () => { active = false; clearInterval(timer) }
+  }, [activeEvent, unsettled, token])
+
+  function prepare(body: Omit<Publication, "event_key" | "confirmed">, prompt: string) {
+    const eventKey = crypto.randomUUID()
+    const publication = { ...body, event_key: eventKey, confirmed: true }
+    setPending({
+      prompt, preview: body.kind === "TEST" ? "آزمایش SaneTrade" : body.content || body.kind,
+      submit: async () => {
+        setTracking(eventKey)
+        setBatch(null)
+        setBatch(await call<Schemas["DeliveryBatch"]>("/publish", "POST", publication))
+        setRetry(null)
+        setMessage("درخواست در صف ثبت شد.")
+      },
     })
-    if (!response.ok) throw new Error(response.status === 409
-      ? "وضعیت اتصال، تأیید دریافت‌کننده یا مجوز ارسال را بررسی کنید."
-      : "درخواست مدیریت دریافت‌کنندگان انجام نشد.")
-    return response.status === 204 || response.status === 202 ? undefined as T : response.json() as Promise<T>
   }
 
   async function run(operation: () => Promise<void>) {
@@ -81,15 +120,14 @@ export function RecipientManager({ token, live }: { token: string; live: boolean
   function action(channel: Channel, operation: "invite" | "approve" | "unlink" | "test") {
     if (!recipient) return
     const where = "/" + recipient.id + "/" + channel
-    if (operation === "test" && !window.confirm("یک پیام آزمایشی به مقصد تأییدشدهٔ این کاربر ارسال شود؟")) return
-    if (operation === "approve" && !window.confirm("هویت این شخص را بررسی کرده‌اید و مقصد را تأیید می‌کنید؟")) return
-    if (operation === "unlink" && !window.confirm("اتصال و دعوت این پیام‌رسان لغو شوند؟")) return
-    if (operation === "invite") setInvitation(null)
-    void run(async () => {
-      if (operation === "test") {
-        await call(where + "/test", "POST", { event_key: crypto.randomUUID(), confirmed: true })
-        setMessage("درخواست آزمایشی در صف قرار گرفت.")
-      } else if (operation === "invite") {
+    if (operation === "test") {
+      prepare({ kind: "TEST", content: "", recipients: [recipient.id], channels: [channel] },
+        "یک پیام آزمایشی به " + recipient.name + " از طریق " + channels[channel] + " ارسال شود؟")
+      return
+    }
+    const submit = async () => {
+      if (operation === "invite") {
+        setInvitation(null)
         setInvitation(await call<Schemas["Invitation"]>(where + "/invite", "POST"))
       } else {
         const updated = await call<Recipient>(operation === "unlink" ? where : where + "/approve",
@@ -97,24 +135,28 @@ export function RecipientManager({ token, live }: { token: string; live: boolean
         choose(updated)
       }
       setRecipients(await call<Recipient[]>())
-    })
+    }
+    if (operation === "invite") void run(submit)
+    else setPending({ prompt: operation === "approve" ? "هویت شخص را بررسی کرده‌اید و مقصد را تأیید می‌کنید؟"
+      : "اتصال و دعوت این پیام‌رسان لغو شوند؟", submit })
   }
 
   function publish(event: FormEvent) {
     event.preventDefault()
-    if (!window.confirm("محتوا فاقد اطلاعات حساب و اسرار است و برای دریافت‌کنندگان مجاز این دسته ارسال شود؟")) return
     void run(async () => {
+      if (!targetChannels.length || (targetMode === "selected" && !targets.length))
+        throw new Error("دریافت‌کننده و پیام‌رسان را انتخاب کنید.")
       let png: string | null = null
       if (publicationKind === "CHART_IMAGE") {
         if (!publicationImage || publicationImage.size > 42000) throw new Error("یک تصویر PNG حداکثر ۴۲ کیلوبایتی انتخاب کنید.")
         png = btoa(Array.from(new Uint8Array(await publicationImage.arrayBuffer()), byte => String.fromCharCode(byte)).join(""))
       }
-      await call("/publish", "POST", {
-        event_key: crypto.randomUUID(), confirmed: true, kind: publicationKind, content: publicationText, png,
-      })
-      setPublicationText("")
-      setPublicationImage(null)
-      setMessage("محتوای پژوهشی برای دریافت‌کنندگان مجاز در صف قرار گرفت.")
+      const audience = targetMode === "all" ? "همهٔ دریافت‌کنندگان مجاز"
+        : targets.map(id => recipients?.find(item => item.id === id)?.name ?? "—").join("، ")
+      prepare({
+        kind: publicationKind, content: publicationKind === "TEST_REPORT" ? "" : publicationText, png,
+        recipients: targetMode === "all" ? null : targets, channels: targetChannels,
+      }, "ارسال به " + audience + " از طریق " + targetChannels.map(channel => channels[channel]).join(" و ") + " تأیید شود؟")
     })
   }
 
@@ -188,11 +230,11 @@ export function RecipientManager({ token, live }: { token: string; live: boolean
         setHistory(await call<Schemas["DeliveryHistory"]>("/" + recipient.id + "/history"))
       })}>تاریخچهٔ این دریافت‌کننده</button>{" "}
       <button type="button" disabled={busy} onClick={() => {
-        if (window.confirm("این دریافت‌کننده حذف و هر دو مقصد لغو شوند؟")) void run(async () => {
+        setPending({ prompt: "این دریافت‌کننده حذف و هر دو مقصد لغو شوند؟", submit: async () => {
           await call("/" + recipient.id, "DELETE")
           setRecipients(await call())
           choose()
-        })
+        } })
       }}>حذف دریافت‌کننده</button>
       {history && (history.records.length ? <ul>
         {history.records.map((entry, i) => <li key={i}>{channels[entry.channel]} · {entry.incident} ·{" "}
@@ -201,7 +243,7 @@ export function RecipientManager({ token, live }: { token: string; live: boolean
       </ul> : <p>هنوز رکوردی وجود ندارد.</p>)}
     </div>}
     {live && <details>
-      <summary>ارسال دستی محتوای پژوهشی</summary>
+      <summary>ارسال دستی و آزمایشی</summary>
       <form className="chart-fields" onSubmit={publish}>
         <label>نوع محتوا<select value={publicationKind} onChange={event => {
           setPublicationKind(event.target.value as Schemas["Publication"]["kind"])
@@ -209,15 +251,55 @@ export function RecipientManager({ token, live }: { token: string; live: boolean
         }}>
           <option value="CHART_IMAGE">تصویر نمودار</option><option value="AI_ANALYSIS">یادداشت تحلیل هوش مصنوعی</option>
           <option value="TRADE_REPORT">خلاصه معاملات مجازی</option>
+          <option value="MANUAL_TEXT">متن دلخواه</option><option value="TEST_REPORT">گزارش آزمایشی</option>
         </select></label>
-        <label>متن پژوهشی<textarea maxLength={400} required={publicationKind !== "CHART_IMAGE"}
-          value={publicationText} onChange={event => setPublicationText(event.target.value)} /></label>
+        {publicationKind !== "TEST_REPORT" && <label>متن پیام<textarea maxLength={400}
+          required={publicationKind !== "CHART_IMAGE"} value={publicationText}
+          onChange={event => setPublicationText(event.target.value)} /></label>}
         {publicationKind === "CHART_IMAGE" && <label>فایل PNG تا ۴۲ کیلوبایت
           <input type="file" accept="image/png" required onChange={event => setPublicationImage(event.target.files?.[0] ?? null)} />
         </label>}
+        <label>مخاطبان<select value={targetMode} onChange={event => setTargetMode(event.target.value as "selected" | "all")}>
+          <option value="selected">انتخاب دریافت‌کنندگان</option><option value="all">همهٔ دریافت‌کنندگان مجاز</option>
+        </select></label>
+        {targetMode === "selected" && <fieldset><legend>دریافت‌کنندگان پیام</legend>
+          {recipients?.filter(item => item.enabled && Object.values(item.channels).includes("approved")).map(item =>
+            <label key={item.id}><input type="checkbox" checked={targets.includes(item.id)} onChange={event =>
+              setTargets(event.target.checked ? [...targets, item.id] : targets.filter(id => id !== item.id))
+            } />{item.name}</label>)}
+        </fieldset>}
+        <fieldset><legend>پیام‌رسان‌های ارسال</legend>
+          {(Object.keys(channels) as Channel[]).map(channel => <label key={channel}>
+            <input type="checkbox" checked={targetChannels.includes(channel)} onChange={event =>
+              setTargetChannels(event.target.checked ? [...targetChannels, channel] : targetChannels.filter(value => value !== channel))
+            } />{channels[channel]}</label>)}
+        </fieldset>
         <button type="submit" disabled={busy}>بازبینی و ارسال</button>
       </form>
     </details>}
+    {pending && <aside role="group" aria-label="پیش‌نمایش و تأیید">
+      <p>{pending.prompt}</p>
+      {pending.preview && <p>{pending.preview}</p>}
+      <button type="button" disabled={busy} onClick={() => {
+        setPending(null)
+        if (pending.preview) setRetry(pending)
+        void run(pending.submit)
+      }}>تأیید نهایی</button>{" "}
+      <button type="button" onClick={() => setPending(null)}>لغو</button>
+    </aside>}
+    {tracking && <div>
+      <p>شناسهٔ پیگیری <bdi>{tracking}</bdi></p>
+      <button type="button" disabled={busy} onClick={() => void run(async () => {
+        setBatch(await call<Schemas["DeliveryBatch"]>("/batches/" + tracking))
+        setRetry(null)
+      })}>بررسی وضعیت ارسال</button>{" "}
+      {retry && <button type="button" disabled={busy} onClick={() => setPending(retry)}>بازبینی همان درخواست</button>}
+      {batch && <ul aria-label="وضعیت ارسال">
+        {batch.records.map(row => <li key={row.recipient_id + row.channel}>
+          {row.recipient_name} · {channels[row.channel]} · {statusLabels[row.state]} · {row.attempts} تلاش
+        </li>)}
+      </ul>}
+    </div>}
     {message && <p role="status">{message}</p>}
   </section>
 }

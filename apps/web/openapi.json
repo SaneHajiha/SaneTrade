@@ -117,6 +117,70 @@
         "title": "AuditRow",
         "type": "object"
       },
+      "BatchDelivery": {
+        "properties": {
+          "attempts": {
+            "minimum": 0.0,
+            "title": "Attempts",
+            "type": "integer"
+          },
+          "channel": {
+            "enum": [
+              "bale",
+              "telegram"
+            ],
+            "title": "Channel",
+            "type": "string"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "incident": {
+            "title": "Incident",
+            "type": "string"
+          },
+          "recipient_id": {
+            "format": "uuid",
+            "title": "Recipient Id",
+            "type": "string"
+          },
+          "recipient_name": {
+            "title": "Recipient Name",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "queued",
+              "sending",
+              "sent",
+              "expired",
+              "failed",
+              "unknown"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "channel",
+          "incident",
+          "state",
+          "attempts",
+          "recipient_id",
+          "recipient_name"
+        ],
+        "title": "BatchDelivery",
+        "type": "object"
+      },
       "CaptureStatus": {
         "properties": {
           "observation": {
@@ -572,6 +636,28 @@
           "xchief-m1-derived"
         ],
         "type": "string"
+      },
+      "DeliveryBatch": {
+        "properties": {
+          "event_key": {
+            "format": "uuid",
+            "title": "Event Key",
+            "type": "string"
+          },
+          "records": {
+            "items": {
+              "$ref": "#/components/schemas/BatchDelivery"
+            },
+            "title": "Records",
+            "type": "array"
+          }
+        },
+        "required": [
+          "event_key",
+          "records"
+        ],
+        "title": "DeliveryBatch",
+        "type": "object"
       },
       "DeliveryHistory": {
         "properties": {
@@ -1207,6 +1293,15 @@
       "Publication": {
         "additionalProperties": false,
         "properties": {
+          "channels": {
+            "items": {
+              "$ref": "#/components/schemas/Channel"
+            },
+            "minItems": 1,
+            "title": "Channels",
+            "type": "array",
+            "uniqueItems": true
+          },
           "confirmed": {
             "const": true,
             "title": "Confirmed",
@@ -1224,6 +1319,9 @@
           },
           "kind": {
             "enum": [
+              "TEST",
+              "TEST_REPORT",
+              "MANUAL_TEXT",
               "CHART_IMAGE",
               "AI_ANALYSIS",
               "TRADE_REPORT"
@@ -1242,6 +1340,24 @@
               }
             ],
             "title": "Png"
+          },
+          "recipients": {
+            "anyOf": [
+              {
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "maxItems": 200,
+                "minItems": 1,
+                "type": "array",
+                "uniqueItems": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recipients"
           }
         },
         "required": [
@@ -3063,6 +3179,46 @@
         "summary": "Create Recipient"
       }
     },
+    "/v1/workspace/notifications/recipients/batches/{key}": {
+      "get": {
+        "operationId": "delivery_batch_v1_workspace_notifications_recipients_batches__key__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeliveryBatch"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delivery Batch"
+      }
+    },
     "/v1/workspace/notifications/recipients/publish": {
       "post": {
         "operationId": "publish_v1_workspace_notifications_recipients_publish_post",
@@ -3080,7 +3236,9 @@
           "202": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/DeliveryBatch"
+                }
               }
             },
             "description": "Successful Response"
