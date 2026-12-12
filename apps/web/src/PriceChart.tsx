@@ -150,6 +150,8 @@ export function PriceChart({ theme, session }: {
             : coreSource ? "نمودار تأییدشدهٔ Core، UTC" : "پیش‌نمایش فایل محلی، بدون تأیید DST"}</p>
           {coreSource?.quality === "H4_CLOSE_AND_VOLUME_MISMATCH" &&
             <p>در مقایسه با H4 بومی، اختلاف قیمت پایانی و تعداد Tick مشاهده شده است.</p>}
+          {coreSource?.quality === "H4_PRICE_MATCH_M1_UNVERIFIED" &&
+            <p>OHLC تجمیعی با H4 بومی مطابق است. تطبیق مستقل کندل‌های M1 با تاریخچهٔ خود بروکر باز است.</p>}
           {nativeClock && <details><summary>شناسهٔ نسخه و هش منابع</summary>
             <p dir="ltr">{sourceIdentity}</p>
             {coreSource.input_sha256?.map(hash => <p key={hash} dir="ltr">{hash}</p>)}

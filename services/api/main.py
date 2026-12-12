@@ -21,6 +21,7 @@ from services.api.auth import Auth, LoginBody, LoginResult
 from services.api.capture_status import CaptureStatus, read_capture_status
 from services.api.data_center import ChunkPage, describe_month
 from services.api.db import connect
+from services.api.notification_center import router as notification_router
 from services.api.research_preview import ResearchPreview, build_preview
 from services.api.research_report import EXTENSIONS, Export, export_report
 from services.api.settings import Settings
@@ -76,6 +77,7 @@ def make_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(title="SaneTrade API", version="0.1.0", lifespan=lifespan)
     app.state.settings = config
     app.include_router(workspace_router)
+    app.include_router(notification_router)
     requests: dict[str, deque[float]] = defaultdict(deque)
 
     @app.exception_handler(RequestValidationError)

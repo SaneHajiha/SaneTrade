@@ -85,11 +85,12 @@ def chart(root: Path, period: Frame, day: date, dataset: Dataset = "reviewed") -
                 or any(digit not in "0123456789abcdef" for digit in item)
                 for item in supplied
             )
+            or not isinstance(quality, str)
             or quality
-            != (
-                "H4_CLOSE_AND_VOLUME_MISMATCH"
+            not in (
+                {"H4_CLOSE_AND_VOLUME_MISMATCH", "H4_PRICE_MATCH_M1_UNVERIFIED"}
                 if dataset == "xchief-m1-derived"
-                else "BROKER_H4_UNVERIFIED_DST"
+                else {"BROKER_H4_UNVERIFIED_DST"}
             )
         ):
             raise ValueError("Research snapshot requires source hashes and quality status")

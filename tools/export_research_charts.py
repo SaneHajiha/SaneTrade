@@ -29,11 +29,20 @@ def m1_rows(path: Path) -> Iterable[Bar]:
             )
 
 
-def export(target: Path, dataset: str, inputs: list[Path], rows: Iterable[Bar]) -> int:
+def export(
+    target: Path,
+    dataset: str,
+    inputs: list[Path],
+    rows: Iterable[Bar],
+    *,
+    h4_checked: bool = False,
+) -> int:
     if dataset == "xchief-h4-native":
         frame, provenance, quality = "H4", "XCHIEF_NATIVE_H4", "BROKER_H4_UNVERIFIED_DST"
     else:
         frame, provenance, quality = "M1", "XCHIEF_DERIVED_M1", "H4_CLOSE_AND_VOLUME_MISMATCH"
+        if h4_checked:
+            quality = "H4_PRICE_MATCH_M1_UNVERIFIED"
     hashes = [checksum(path) for path in inputs]
     days: dict[str, list[dict[str, int | float]]] = defaultdict(list)
     last = -1
@@ -64,11 +73,20 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mt5_export", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--march-directory", default="private-native-march-weeks")
     args = parser.parse_args()
     args.output.mkdir(exist_ok=False)
     counts = {}
+    march = args.mt5_export / args.march_directory
+    status = json.loads((march / "status.json").read_text(encoding="utf-8-sig"))
+    if status["state"] != "done":
+        raise ValueError("March export is incomplete")
+    windows = {window["week_label"]: window for window in status["windows"]}
     for week, name in (("2026-03-02", "spring_before"), ("2026-03-16", "spring_after")):
-        raw = args.mt5_export / "private-native-march-weeks" / (week + ".native.csv")
+        raw = march / (week + ".native.csv")
+        window = windows[week]
+        if window["raw_sha256"] != checksum(raw):
+            raise ValueError("Tick snapshot hash mismatch")
         derived = raw.with_name(week + ".derived-m1.csv")
         native = args.mt5_export / "history-private-spring" / (name + ".json")
         rows: list[Bar] = []
@@ -76,7 +94,13 @@ def main() -> None:
             rows.append((stamp, op, hi, lo, cl))
         counts[week] = {
             "H4": export(args.output, "xchief-h4-native", [native], rows),
-            "M1": export(args.output, "xchief-m1-derived", [raw, derived], m1_rows(derived)),
+            "M1": export(
+                args.output,
+                "xchief-m1-derived",
+                [raw, derived],
+                m1_rows(derived),
+                h4_checked=window["h4_matched"] == window["h4_overlap"] == 30,
+            ),
         }
     for name in ("autumn_before", "autumn_after"):
         native = args.mt5_export / "history-private" / (name + ".json")

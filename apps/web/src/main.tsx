@@ -5,6 +5,7 @@ import "@fontsource/vazirmatn/700.css"
 import { getReadiness } from "./api"
 import { fa } from "./fa"
 import { PriceChart } from "./PriceChart"
+import { NotificationCenter } from "./NotificationCenter"
 import { ResearchPanel } from "./ResearchPanel"
 import { CaptureStatus } from "./CaptureStatus"
 import { DataCenter } from "./DataCenter"
@@ -90,6 +91,7 @@ function App() {
         <ResearchPanel theme={theme} />
         <SecurityPanel session={session} setSession={setSession} />
         <Workspace session={session} />
+        {session?.role === "owner" && <NotificationCenter token={session.access_token} />}
         {session && <DataCenter key={session.access_token} token={session.access_token} />}
         <section className="chart" aria-labelledby="help-title">
           <h2 id="help-title">راهنمای اتصال و پژوهش</h2>

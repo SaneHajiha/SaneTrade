@@ -226,6 +226,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/workspace/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Selections */
+        get: operations["selections_v1_workspace_notifications_get"];
+        /** Update Selections */
+        put: operations["update_selections_v1_workspace_notifications_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/workspace/owner-fixtures": {
         parameters: {
             query?: never;
@@ -367,6 +385,31 @@ export interface components {
              * @enum {string}
              */
             status: "unavailable" | "stale" | "degraded" | "active";
+        };
+        /** ChannelPreferences */
+        ChannelPreferences: {
+            /** Daily Health Tehran */
+            daily_health_tehran?: string | null;
+            /**
+             * Disk Low
+             * @default false
+             */
+            disk_low: boolean;
+            /**
+             * Mt5 Disconnect
+             * @default false
+             */
+            mt5_disconnect: boolean;
+            /**
+             * Recorder Stale
+             * @default false
+             */
+            recorder_stale: boolean;
+            /**
+             * Transfer Failure
+             * @default false
+             */
+            transfer_failure: boolean;
         };
         /** ChartMark */
         "ChartMark-Input": {
@@ -549,6 +592,22 @@ export interface components {
         };
         /** @enum {string} */
         Marker: "A" | "B" | "BOX_HIGH" | "BOX_LOW" | "BOS" | "CHOCH" | "MITIGATION" | "DISCOUNT" | "VALID_CANDLE" | "INVALID_CANDLE" | "SWING" | "REJECT" | "ENTRY" | "SL" | "TP";
+        /** NotificationPreferences */
+        NotificationPreferences: {
+            bale?: components["schemas"]["ChannelPreferences"];
+            /**
+             * Dispatch
+             * @default INACTIVE
+             * @constant
+             */
+            dispatch: "INACTIVE";
+            /**
+             * Revision
+             * @default 0
+             */
+            revision: number;
+            telegram?: components["schemas"]["ChannelPreferences"];
+        };
         /** Observation */
         Observation: {
             /**
@@ -1412,6 +1471,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ChartSnapshot"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    selections_v1_workspace_notifications_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationPreferences"];
+                };
+            };
+        };
+    };
+    update_selections_v1_workspace_notifications_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotificationPreferences"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationPreferences"];
                 };
             };
             /** @description Validation Error */
