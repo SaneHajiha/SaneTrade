@@ -25,7 +25,7 @@ def write_private_bytes(path: Path, content: bytes) -> None:
         stream.write(content)
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--login", required=True)
     parser.add_argument("--config", type=Path, required=True)
@@ -33,7 +33,7 @@ def main() -> None:
     parser.add_argument("--recovery", type=Path, required=True)
     parser.add_argument("--qr", type=Path)
     parser.add_argument("--production-password-file", type=Path)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if not re.fullmatch(r"[a-z0-9._-]{1,48}", args.login):
         raise ValueError("Invalid Preview owner login")
     paths = [args.config, args.enrollment, args.recovery]

@@ -2041,6 +2041,29 @@
         "title": "Score",
         "type": "object"
       },
+      "SessionStatus": {
+        "properties": {
+          "production": {
+            "title": "Production",
+            "type": "boolean"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Role"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "production"
+        ],
+        "title": "SessionStatus",
+        "type": "object"
+      },
       "SignalDocument": {
         "additionalProperties": false,
         "properties": {
@@ -2720,6 +2743,24 @@
         "summary": "Logout"
       }
     },
+    "/v1/auth/session": {
+      "get": {
+        "operationId": "session_status_v1_auth_session_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Session Status"
+      }
+    },
     "/v1/capture-status": {
       "get": {
         "operationId": "capture_status_v1_capture_status_get",
@@ -2831,6 +2872,24 @@
           }
         },
         "summary": "Data Chunks"
+      }
+    },
+    "/v1/panel-readiness": {
+      "get": {
+        "operationId": "ready_v1_panel_readiness_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Readiness"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Ready"
       }
     },
     "/v1/research/synthetic-preview": {

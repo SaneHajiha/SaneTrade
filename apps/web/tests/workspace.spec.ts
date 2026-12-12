@@ -1,9 +1,13 @@
 import { expect, test } from "@playwright/test"
 
+test.beforeEach(async ({ page }) => {
+  await page.route("**/v1/auth/session", route => route.fulfill({ json: { production: false, role: null } }))
+})
+
 const server = process.env.SANETRADE_WORKSPACE_TEST_URL
 
 test("locked workspace exposes no anonymous controls", async ({ page }) => {
-  await page.route("**/ready", route => route.fulfill({ json: { status: "ready", database: "reachable" } }))
+  await page.route("**/v1/panel-readiness", route => route.fulfill({ json: { status: "ready", database: "reachable" } }))
   await page.route("**/v1/capture-status", route => route.fulfill({ status: 503 }))
   await page.goto("/")
   const workspace = page.getByRole("region", { name: "فضای اجرای پژوهش" })

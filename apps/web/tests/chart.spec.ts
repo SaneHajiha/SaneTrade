@@ -1,7 +1,11 @@
 import { expect, test } from "@playwright/test"
 
 test.beforeEach(async ({ page }) => {
-  await page.route("**/ready", route => route.fulfill({
+  await page.route("**/v1/auth/session", route => route.fulfill({ json: { production: false, role: null } }))
+})
+
+test.beforeEach(async ({ page }) => {
+  await page.route("**/v1/panel-readiness", route => route.fulfill({
     json: { status: "ready", database: "reachable" },
   }))
 })

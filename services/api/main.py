@@ -17,7 +17,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.base import RequestResponseEndpoint
 
-from services.api.auth import Auth, LoginBody, LoginResult
+from services.api.auth import Auth, LoginBody, LoginResult, Role
 from services.api.capture_status import CaptureStatus, read_capture_status
 from services.api.data_center import ChunkPage, describe_month
 from services.api.db import connect
@@ -46,6 +46,11 @@ class Readiness(BaseModel):
 class Problem(BaseModel):
     code: str
     correlation_id: UUID
+
+
+class SessionStatus(BaseModel):
+    production: bool
+    role: Role | None = None
 
 
 def require_role(request: Request, allowed: frozenset[str]) -> bool:
@@ -143,9 +148,24 @@ def make_app(settings: Settings | None = None) -> FastAPI:
                 scheme, bearer = "bearer", request.cookies.get(SESSION_COOKIE, "")
             if auth is not None and scheme.lower() == "bearer" and len(bearer) == 43:
                 request.state.verified_role = auth.role(bearer)
+            if (
+                config.production_sessions
+                and request.url.path.startswith("/v1/")
+                and request.url.path
+                not in {"/v1/auth/login", "/v1/auth/session", "/v1/auth/logout"}
+                and not require_role(request, frozenset({"owner", "operator"}))
+            ):
+                body = Problem(code="forbidden", correlation_id=correlation)
+                return JSONResponse(
+                    body.model_dump(mode="json"),
+                    status_code=403,
+                    headers={"Cache-Control": "no-store", "X-Correlation-ID": str(correlation)},
+                )
             response = await call_next(request)
         response.headers["X-Correlation-ID"] = str(correlation)
-        if request.url.path.startswith("/v1/workspace/"):
+        if request.url.path.startswith("/v1/workspace/") or (
+            config.production_sessions and request.url.path.startswith("/v1/")
+        ):
             response.headers["Cache-Control"] = "no-store"
         return response
 
@@ -222,6 +242,16 @@ def make_app(settings: Settings | None = None) -> FastAPI:
             )
         return response
 
+    @app.get("/v1/auth/session", response_model=SessionStatus)
+    def session_status(request: Request, response: Response) -> SessionStatus:
+        response.headers["Cache-Control"] = "no-store"
+        return SessionStatus(
+            production=config.production_sessions,
+            role=getattr(request.state, "verified_role", None)
+            if config.production_sessions
+            else None,
+        )
+
     @app.get("/ready", response_model=Readiness, responses={503: {"model": Readiness}})
     async def ready(response: Response) -> Readiness:
         engine = app.state.engine
@@ -242,6 +272,8 @@ def make_app(settings: Settings | None = None) -> FastAPI:
 
     def authorized(request: Request) -> bool:
         return require_role(request, frozenset({"owner", "operator"}))
+
+    app.add_api_route("/v1/panel-readiness", ready, response_model=Readiness)
 
     @app.get("/v1/access-status", responses={403: {"model": Problem}})
     def access_status(request: Request, allowed: Annotated[bool, Depends(authorized)]) -> Response:

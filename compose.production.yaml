@@ -26,11 +26,25 @@ services:
       SANETRADE_PRODUCTION_SESSIONS: "true"
       SANETRADE_AUTH_FILE: /run/secrets/production_auth
       SANETRADE_AUTH_COUNTER_FILE: /auth-state/counters.sqlite3
+      SANETRADE_CAPTURE_STATUS_FILE: /capture/status.json
+      SANETRADE_OWNER_RESEARCH_CHART_ROOT: /research-charts
     secrets: [production_password, production_auth]
     volumes:
       - type: bind
         source: ${SANETRADE_PRODUCTION_AUTH_STATE:?Specify independent authentication state}
         target: /auth-state
+        bind:
+          create_host_path: false
+      - type: bind
+        source: /run/sanetrade-raw-replica
+        target: /capture
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: /opt/sanetrade-preview/research-charts-r2
+        target: /research-charts
+        read_only: true
         bind:
           create_host_path: false
     networks: [production_database, production_ingress]

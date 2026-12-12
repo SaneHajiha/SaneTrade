@@ -22,6 +22,7 @@ const timeFormat = new Intl.DateTimeFormat("fa-IR", {
 
 function App() {
   const [session, setSession] = useState<components["schemas"]["LoginResult"] | null>(null)
+  const [production, setProduction] = useState<boolean | null>(null)
   const [theme, setTheme] = useState<"light" | "dark">(() => localStorage.getItem("sanetrade-theme") === "light"
     ? "light" : "dark")
   const [attempt, retry] = useState(0)
@@ -30,11 +31,32 @@ function App() {
   })
 
   useEffect(() => {
+    const controller = new AbortController()
+    fetch("/v1/auth/session", {
+      signal: AbortSignal.any([controller.signal, AbortSignal.timeout(6000)]), cache: "no-store",
+    }).then(async response => {
+      if (!response.ok) throw new Error("session status")
+      const state: { production: boolean; role: NonNullable<typeof session>["role"] | null } = await response.json()
+      if (controller.signal.aborted) return
+      setProduction(state.production)
+      if (state.production && state.role) {
+        const role = state.role
+        setSession(current => current ?? { role, access_token: "", expires_in: 0 })
+      }
+    }).catch(() => {
+      if (!controller.signal.aborted) setProduction(true)
+    })
+    return () => controller.abort()
+  }, [])
+
+  const showData = production === false || session !== null
+  useEffect(() => {
     document.documentElement.dataset.theme = theme
     localStorage.setItem("sanetrade-theme", theme)
   }, [theme])
 
   useEffect(() => {
+    if (!showData) return
     const controller = new AbortController()
     const deadline = AbortSignal.timeout(8_000)
     const signal = AbortSignal.any([controller.signal, deadline])
@@ -54,7 +76,7 @@ function App() {
       controller.abort()
       clearTimeout(timer)
     }
-  }, [attempt])
+  }, [attempt, showData])
 
   const { state, observed } = result
   return (
@@ -68,7 +90,8 @@ function App() {
         </button>
       </header>
       <main>
-        <section className="intro">
+        <SecurityPanel session={session} setSession={setSession} />
+        {showData && <><section className="intro">
           <div className="context"><bdi>XAUUSD</bdi><span> / </span><bdi>xChief</bdi></div>
           <h1>پایش زیرساخت</h1>
           <p>وضعیت API و اتصال پایگاه داده</p>
@@ -89,20 +112,19 @@ function App() {
         <CaptureStatus />
         <PriceChart key={session?.role ?? "anonymous"} theme={theme} session={session} />
         <ResearchPanel theme={theme} />
-        <SecurityPanel session={session} setSession={setSession} />
         <Workspace session={session} />
         {session?.role === "owner" && <NotificationCenter token={session.access_token} />}
         {session && <DataCenter key={session.access_token} token={session.access_token} />}
         <section className="chart" aria-labelledby="help-title">
           <h2 id="help-title">راهنمای اتصال و پژوهش</h2>
           <ol>
-            <li>برای Preview از تونل مدیریتی SSH به پورت محلی <bdi>18001</bdi> استفاده کنید.</li>
+            {production === false && <li>برای Preview از تونل مدیریتی SSH به پورت محلی <bdi>18001</bdi> استفاده کنید.</li>}
             <li>در Windows، ترمینال xChief را با دسترسی Investor باز بگذارید و وضعیت ضبط را در داشبورد بررسی کنید.</li>
             <li>برای ذخیرهٔ نسخه، پردازش یا دیدن دفتر ممیزی، هویت محلی و TOTP را خصوصی ثبت کنید.</li>
             <li>در فضای پژوهش نسخه بسازید، بذر و تعداد ترکیب را وارد کنید و پیشرفت هر دسته را بررسی کنید.</li>
             <li>کلید ارائه‌دهندهٔ AI و توکن بله را مستقیم در محل خصوصی مدیر ثبت کنید. فرم‌های پژوهش و سیگنال برای اعتبارنامه کاربرد ندارند.</li>
           </ol>
-        </section>
+        </section></>}
       </main>
     </>
   )

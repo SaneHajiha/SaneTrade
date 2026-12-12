@@ -102,6 +102,9 @@ def test_production_session_origin_cookie_recovery_and_revocation(tmp_path: Path
     path.write_text(json.dumps(dict(profile, profile="production_generated")), encoding="utf-8")
     body = {"login": "fixture", "password": password, "code": sample_code}
     with TestClient(make_app(config), base_url=origin) as client:
+        assert client.get("/v1/auth/session").json() == {"production": True, "role": None}
+        assert client.get("/v1/capture-status").status_code == 403
+        assert client.get("/v1/panel-readiness").status_code == 403
         assert client.post("/v1/auth/login", json=body).status_code == 403
         allowed = {"Origin": origin}
         result = client.post("/v1/auth/login", json=body, headers=allowed)
@@ -112,11 +115,14 @@ def test_production_session_origin_cookie_recovery_and_revocation(tmp_path: Path
             for item in ("__Host-sanetrade=", "Secure", "HttpOnly", "SameSite=strict")
         )
         assert client.get("/v1/access-status").status_code == 204
+        assert client.get("/v1/auth/session").json() == {"production": True, "role": "owner"}
+        assert client.get("/v1/capture-status").headers["cache-control"] == "no-store"
         assert (
             client.post("/v1/auth/logout", headers={"Origin": "https://example.test"}).status_code
             == 403
         )
         assert client.post("/v1/auth/logout", headers=allowed).status_code == 204
         assert client.get("/v1/access-status").status_code == 403
+        assert client.get("/v1/auth/session").json()["role"] is None
     with TestClient(make_app(config), base_url=origin) as replacement:
         assert replacement.post("/v1/auth/login", json=body, headers=allowed).status_code == 401
