@@ -689,6 +689,19 @@ export interface components {
         };
         /** @enum {string} */
         Panel: "live" | "research";
+        /** PortfolioMetrics */
+        PortfolioMetrics: {
+            /** Mae Ticks */
+            mae_ticks: string | null;
+            /** Mfe Ticks */
+            mfe_ticks: string | null;
+            /** Net Cash */
+            net_cash: string | null;
+            /** Reason */
+            reason: string;
+            /** Total Cost Cash */
+            total_cost_cash: string | null;
+        };
         /** Problem */
         Problem: {
             /** Code */
@@ -884,10 +897,12 @@ export interface components {
         };
         /** Score */
         Score: {
+            atr?: components["schemas"]["PortfolioMetrics"] | null;
             /** Atr Net R */
             atr_net_r: string | null;
             /** Candidate */
             candidate: number;
+            fixed?: components["schemas"]["PortfolioMetrics"] | null;
             /** Fixed Net R */
             fixed_net_r: string | null;
         };

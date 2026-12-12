@@ -8,7 +8,7 @@ from decimal import Decimal
 from typing import Literal
 
 from packages.data.timebase import utc
-from packages.strategy_core.costs import ObservedQuote, Rollover, Scenario
+from packages.strategy_core.costs import ObservedQuote, Rollover, Scenario, estimate_cost
 from packages.strategy_core.signals import ExitPlan, Signal, plan_exits
 
 type Portfolio = Literal["FIXED", "ATR"]
@@ -25,6 +25,10 @@ class ReplayTrade:
     fill_ticks: Decimal | None = None
     exit_ticks: Decimal | None = None
     net_r: Decimal | None = None
+    net_cash: Decimal | None = None
+    total_cost_cash: Decimal | None = None
+    mfe_ticks: Decimal | None = None
+    mae_ticks: Decimal | None = None
 
 
 @dataclass(frozen=True)
@@ -109,8 +113,12 @@ def _exit(
     rollovers: tuple[RolloverEvent, ...],
 ) -> ReplayTrade:
     orientation = 1 if plan.signal.side == "LONG" else -1
+    initial = orientation * (_fill(plan.signal.side, False, entry, scenario) - plan.fill_ticks)
+    favorable, adverse = max(Decimal(0), initial), min(Decimal(0), initial)
     for quote in future:
         trigger = _fill(plan.signal.side, False, quote, scenario, slippage=False)
+        movement = orientation * (trigger - plan.fill_ticks) - scenario.exit_slippage_ticks
+        favorable, adverse = max(favorable, movement), min(adverse, movement)
         reason: ExitReason
         if orientation * (trigger - plan.stop_ticks) <= 0:
             reason = "STOP"
@@ -119,18 +127,21 @@ def _exit(
         else:
             continue
         price = _fill(plan.signal.side, False, quote, scenario)
-        rates = (
-            item.long if orientation == 1 else item.short
-            for item in rollovers
-            if entry.available_at < item.available_at <= quote.available_at
+        cost = estimate_cost(
+            scenario=scenario,
+            side=plan.signal.side,
+            signal_available_at=plan.signal.available_at,
+            entry=entry,
+            exit_quote=quote,
+            tick_value_per_lot=account.tick_value_per_lot,
+            lots=account.lots,
+            risk_cash=account.risk_cash,
+            rollovers=tuple(
+                item.long if orientation == 1 else item.short
+                for item in rollovers
+                if entry.available_at < item.available_at <= quote.available_at
+            ),
         )
-        swap = sum((rate.rate_per_lot_cash * rate.multiplier for rate in rates), Decimal(0))
-        cash = (
-            orientation * (price - plan.fill_ticks) * account.tick_value_per_lot
-            - scenario.entry_commission_per_lot
-            - scenario.exit_commission_per_lot
-            + swap
-        ) * account.lots
         return ReplayTrade(
             plan.signal.breakout_id,
             plan.portfolio,
@@ -139,7 +150,11 @@ def _exit(
             quote.available_at,
             plan.fill_ticks,
             price,
-            cash / account.risk_cash,
+            net_r=cost.net_r,
+            net_cash=cost.net_cash,
+            total_cost_cash=cost.total_cost_cash,
+            mfe_ticks=favorable,
+            mae_ticks=-adverse,
         )
     return ReplayTrade(
         plan.signal.breakout_id,
@@ -147,6 +162,8 @@ def _exit(
         "OPEN",
         entry.available_at,
         fill_ticks=plan.fill_ticks,
+        mfe_ticks=favorable,
+        mae_ticks=-adverse,
     )
 
 
@@ -161,7 +178,7 @@ def tick_backtest(
     atr_reward_multiple: Decimal | None,
     rollovers: tuple[RolloverEvent, ...],
 ) -> tuple[ReplayTrade, ...]:
-    """Run separate portfolios on the same research tape. No PnL booked for open results."""
+    """Run separate portfolios with gross executable excursions through each observed exit."""
     for tape in (
         tuple(signal.available_at for signal in signals),
         tuple(quote.available_at for quote in quotes),

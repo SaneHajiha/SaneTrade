@@ -43,6 +43,17 @@ def test_synthetic_tick_backtest_keeps_portfolios_independent_and_no_early_fill(
     assert fixed.exit_at == quotes[3].available_at and atr.exit_at == quotes[2].available_at
     assert fixed.net_r == Decimal("1.775")
     assert atr.net_r == Decimal("0.3")
+    assert (fixed.mfe_ticks, fixed.mae_ticks, fixed.net_cash, fixed.total_cost_cash) == (
+        Decimal(39),
+        Decimal(3),
+        Decimal("35.5"),
+        Decimal("6.5"),
+    )
+    assert (atr.mfe_ticks, atr.mae_ticks) == (Decimal(8), Decimal(3))
+    partial_fixed, partial_atr = tick_backtest((SIGNAL,), quotes[:3], **args)
+    assert partial_fixed.reason == "OPEN" and partial_fixed.net_cash is None
+    assert (partial_fixed.mfe_ticks, partial_fixed.mae_ticks) == (Decimal(8), Decimal(3))
+    assert partial_atr == atr
     assert (fixed, atr) == tick_backtest((SIGNAL,), quotes, **args)
 
 

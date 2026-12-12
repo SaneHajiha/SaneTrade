@@ -46,6 +46,8 @@ test("workspace round trip with real API and PostgreSQL", async ({ page }) => {
   await workspace.getByRole("button", { name: "ادامه" }).click()
   await workspace.getByRole("button", { name: "پردازش دسته" }).click()
   await expect(progress).toHaveAttribute("value", "26")
+  await workspace.getByText("جزئیات سود، هزینه و حرکت قیمت", { exact: true }).click()
+  await expect(workspace.getByText(/حرکت مساعد \/ نامساعد \(Tick\)/)).toHaveCount(2)
   await workspace.getByRole("button", { name: "اجرای شورای پژوهش روی نمونه" }).click()
   await expect(workspace.getByText(/شورای پژوهش ·/)).toBeVisible()
   await expect(workspace.getByText("workspace.run.checkpoint").first()).toBeVisible()

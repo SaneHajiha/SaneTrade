@@ -168,7 +168,20 @@ function SignedWorkspace({ session }: { session: Login }) {
         <th scope="row">{versions.find(v => v.id === run.strategy_id)?.title ?? "نسخهٔ پژوهشی"}</th>
         <td>{labels[run.status]}</td><td><progress aria-label="پیشرفت ترکیب‌ها" max={run.candidates} value={run.position} />
           {" "}{format.format(run.position)} / {format.format(run.candidates)}</td>
-        <td><bdi>{run.best?.fixed_net_r ?? "—"} / {run.best?.atr_net_r ?? "—"}</bdi></td>
+        <td><bdi>{run.best?.fixed_net_r ?? "—"} / {run.best?.atr_net_r ?? "—"}</bdi>
+          {(run.best?.fixed || run.best?.atr) && <details>
+            <summary>جزئیات سود، هزینه و حرکت قیمت</summary>
+            {(["fixed", "atr"] as const).map(portfolio => {
+              const metrics = run.best?.[portfolio]
+              return metrics && <p key={portfolio}>
+                <bdi>{portfolio.toUpperCase()}</bdi>
+                {" · "}خالص <bdi>{metrics.net_cash ?? "—"}</bdi>
+                {" · "}هزینه <bdi>{metrics.total_cost_cash ?? "—"}</bdi>
+                {" · "}حرکت مساعد / نامساعد (Tick) <bdi>{metrics.mfe_ticks ?? "—"} / {metrics.mae_ticks ?? "—"}</bdi>
+              </p>
+            })}
+          </details>}
+        </td>
         <td>{write && (run.status === "queued" || run.status === "running") && <>
           <button type="button" disabled={busy} onClick={() => void mutate("/v1/workspace/runs/" + run.id + "/process", {})}>پردازش دسته</button>{" "}
           <button type="button" disabled={busy} onClick={() => void mutate("/v1/workspace/runs/" + run.id + "/cancel", {})}>توقف</button>

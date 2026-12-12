@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import Connection, Engine, text
 from sqlalchemy.exc import SQLAlchemyError
 
-from packages.strategy_core.backtest import ResearchAccount, tick_backtest
+from packages.strategy_core.backtest import ReplayTrade, ResearchAccount, tick_backtest
 from packages.strategy_core.costs import ObservedQuote, Scenario
 from packages.strategy_core.signals import Signal
 from services.api import research_jobs
@@ -71,10 +71,24 @@ class RunRequest(BaseModel):
         return self
 
 
+class PortfolioMetrics(BaseModel):
+    reason: str
+    net_cash: Decimal | None
+    total_cost_cash: Decimal | None
+    mfe_ticks: Decimal | None
+    mae_ticks: Decimal | None
+
+    @classmethod
+    def from_trade(cls, trade: ReplayTrade) -> "PortfolioMetrics":
+        return cls.model_validate(trade, from_attributes=True)
+
+
 class Score(BaseModel):
     candidate: int
     fixed_net_r: Decimal | None
     atr_net_r: Decimal | None
+    fixed: PortfolioMetrics | None = None
+    atr: PortfolioMetrics | None = None
 
 
 class Run(BaseModel):
@@ -233,7 +247,13 @@ def _score(draft: Draft, seed: int, candidate: int) -> Score:
         atr_reward_multiple=multiple,
         rollovers=(),
     )
-    return Score(candidate=candidate, fixed_net_r=fixed.net_r, atr_net_r=atr.net_r)
+    return Score(
+        candidate=candidate,
+        fixed_net_r=fixed.net_r,
+        atr_net_r=atr.net_r,
+        fixed=PortfolioMetrics.from_trade(fixed),
+        atr=PortfolioMetrics.from_trade(atr),
+    )
 
 
 def _process(engine: Engine, key: UUID) -> Run:

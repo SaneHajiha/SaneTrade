@@ -966,6 +966,67 @@
         ],
         "type": "string"
       },
+      "PortfolioMetrics": {
+        "properties": {
+          "mae_ticks": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mae Ticks"
+          },
+          "mfe_ticks": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mfe Ticks"
+          },
+          "net_cash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net Cash"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "total_cost_cash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Cost Cash"
+          }
+        },
+        "required": [
+          "reason",
+          "net_cash",
+          "total_cost_cash",
+          "mfe_ticks",
+          "mae_ticks"
+        ],
+        "title": "PortfolioMetrics",
+        "type": "object"
+      },
       "Problem": {
         "properties": {
           "code": {
@@ -1426,6 +1487,16 @@
       },
       "Score": {
         "properties": {
+          "atr": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PortfolioMetrics"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "atr_net_r": {
             "anyOf": [
               {
@@ -1440,6 +1511,16 @@
           "candidate": {
             "title": "Candidate",
             "type": "integer"
+          },
+          "fixed": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PortfolioMetrics"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "fixed_net_r": {
             "anyOf": [
