@@ -23,6 +23,7 @@ services:
       SANETRADE_STATIC_DIR: /app/web
       SANETRADE_DB_HOST: db
       SANETRADE_DB_PORT: "5432"
+      SANETRADE_DB_NAME: ${SANETRADE_PRODUCTION_DB_NAME:-sanetrade}
       SANETRADE_DB_PASSWORD_FILE: /run/secrets/production_password
       SANETRADE_PRODUCTION_SESSIONS: "true"
       SANETRADE_AUTH_FILE: /run/secrets/production_auth
