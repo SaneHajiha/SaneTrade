@@ -10,7 +10,7 @@ from pathlib import Path
 from pydantic import SecretStr
 
 from infra.provision_preview_auth import write_private
-from services.api.bot_delivery import HOSTS, Bot
+from services.api.bot_delivery import HOSTS, Bot, ProviderRejected, RetryLater
 
 
 def main() -> None:
@@ -24,17 +24,28 @@ def main() -> None:
         or (os.name == "posix" and args.config.parent.stat().st_mode & 0o077)
     ):
         raise SystemExit("مسیر تازه در پوشهٔ خصوصی لازم است.")
-    token = SecretStr(getpass.getpass("توکن ربات: "))
+    token = SecretStr(getpass.getpass("Bot token (hidden): ").strip())
     code = secrets.token_hex(12)
-    print("در گفت‌وگوی خصوصی با همین ربات این پیام را وارد کنید: /start " + code)
-    if getpass.getpass("پس از ارسال پیام در خود ربات، اینجا فقط Enter بزنید: "):
-        raise SystemExit("اینجا متنی وارد نشود. برای اتصال دوباره تلاش کنید.")
-    try:
-        chat = Bot(args.provider, token, None).discover(code)
-    except (OSError, ValueError):
-        raise SystemExit("اعتبار ربات یا مقصد خصوصی احراز نشد. هیچ فایلی نوشته نشد.") from None
-    if getpass.getpass("مقصد خصوصی کشف شد. برای ثبت واژهٔ YES را وارد کنید: ") != "YES":
-        raise SystemExit("ثبت مقصد لغو شد.")
+    print("Send this exact line to your bot in a private chat: /start " + code)
+    bot = Bot(args.provider, token, None)
+    for _ in range(3):
+        if getpass.getpass("After sending it in the app, press Enter here: "):
+            raise SystemExit("Only press Enter at this prompt.")
+        try:
+            chat = bot.discover(code)
+            break
+        except ProviderRejected as error:
+            raise SystemExit(f"Bot API returned HTTP {error.status}. Setup stopped.") from None
+        except RetryLater as error:
+            raise SystemExit(f"Bot API is rate-limited. Retry after {error.seconds}s.") from None
+        except ValueError:
+            raise SystemExit("The token format is invalid.") from None
+        except OSError as error:
+            print(str(error))
+    else:
+        raise SystemExit("Private chat confirmation did not complete.")
+    if getpass.getpass("Private destination confirmed. Type YES to save it: ") != "YES":
+        raise SystemExit("Destination was not saved.")
     write_private(
         args.config,
         json.dumps(

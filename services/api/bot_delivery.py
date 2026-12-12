@@ -27,6 +27,12 @@ class RetryLater(OSError):
         self.seconds = min(3600, max(1, seconds))
 
 
+class ProviderRejected(OSError):
+    def __init__(self, status: int) -> None:
+        super().__init__("Provider rejected bot API request")
+        self.status = status
+
+
 def bot_http(host: str, path: str, payload: dict[str, int | str]) -> dict[str, Any]:
     try:
         with closing(http.client.HTTPSConnection(host, timeout=15)) as conn:
@@ -34,6 +40,8 @@ def bot_http(host: str, path: str, payload: dict[str, int | str]) -> dict[str, A
             with conn.getresponse() as response:
                 status = response.status
                 body = response.read(64 * 1024 + 1)
+        if status not in (200, 429):
+            raise ProviderRejected(status)
         if len(body) > 64 * 1024:
             raise ValueError
         reply = json.loads(body)
@@ -43,10 +51,10 @@ def bot_http(host: str, path: str, payload: dict[str, int | str]) -> dict[str, A
             parameters = reply.get("parameters")
             delay = parameters.get("retry_after") if isinstance(parameters, dict) else None
             raise RetryLater(delay if type(delay) is int else 60)
-        if status != 200 or reply.get("ok") is not True:
+        if reply.get("ok") is not True:
             raise ValueError
         return reply
-    except RetryLater:
+    except (RetryLater, ProviderRejected):
         raise
     except (OSError, ValueError, http.client.HTTPException):
         raise OSError("Unconfirmed provider response") from None
