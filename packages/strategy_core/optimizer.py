@@ -28,14 +28,24 @@ class GridCheckpoint:
     scores: tuple[tuple[ParameterRow, float], ...]
 
 
-def stable_plateau(
+@dataclass(frozen=True)
+class SensitivityPoint:
+    parameters: ParameterRow
+    score: float
+    expected_neighbours: int
+    observed_neighbours: int
+    neighbourhood_floor: float | None
+    stable: bool
+
+
+def sensitivity_map(
     results: GridCheckpoint, *, allowed_drop: float, minimum_neighbours: int
-) -> ParameterRow | None:
-    """Select a resilient point using adjacent axis levels of the observed grid."""
+) -> tuple[SensitivityPoint, ...]:
+    """Measure each point against the immediate grid neighbourhood."""
     if not math.isfinite(allowed_drop) or allowed_drop < 0 or minimum_neighbours < 1:
         raise ValueError("Plateau sensitivity requires explicit tolerances")
     if not results.scores:
-        return None
+        return ()
     names = tuple(name for name, _ in results.scores[0][0])
     samples = {tuple(value for _, value in row): objective for row, objective in results.scores}
     if len(samples) != len(results.scores) or any(
@@ -50,22 +60,44 @@ def stable_plateau(
         {value: axis[max(0, i - 1) : i] + axis[i + 1 : i + 2] for i, value in enumerate(axis)}
         for axis in axes
     ]
-    qualifying = []
-    for coordinates, point in samples.items():
+    points = []
+    for coordinates, point in sorted(samples.items()):
         neighbours = [
             coordinates[:i] + (value,) + coordinates[i + 1 :]
             for i, coordinate in enumerate(coordinates)
             for value in nearby[i][coordinate]
         ]
-        if len(neighbours) < minimum_neighbours or not all(row in samples for row in neighbours):
-            continue
-        floor = min(samples[row] for row in neighbours)
-        if floor >= point - allowed_drop:
-            qualifying.append((min(point, floor), point, coordinates))
-    if not qualifying:
-        return None
-    _, _, best = max(qualifying)
-    return tuple(zip(names, best, strict=True))
+        observed = [samples[row] for row in neighbours if row in samples]
+        floor = min(observed, default=None)
+        points.append(
+            SensitivityPoint(
+                tuple(zip(names, coordinates, strict=True)),
+                point,
+                len(neighbours),
+                len(observed),
+                floor,
+                floor is not None
+                and len(observed) == len(neighbours)
+                and len(observed) >= minimum_neighbours
+                and floor >= point - allowed_drop,
+            )
+        )
+    return tuple(points)
+
+
+def stable_plateau(
+    results: GridCheckpoint, *, allowed_drop: float, minimum_neighbours: int
+) -> ParameterRow | None:
+    """Select a resilient point using adjacent axis levels of the observed grid."""
+    ranked = (
+        (min(point.score, point.neighbourhood_floor), point.score, point.parameters)
+        for point in sensitivity_map(
+            results, allowed_drop=allowed_drop, minimum_neighbours=minimum_neighbours
+        )
+        if point.stable and point.neighbourhood_floor is not None
+    )
+    best = max(ranked, default=None)
+    return best[2] if best else None
 
 
 def _measure(work: tuple[Score, ParameterRow, tuple[float, ...]]) -> tuple[ParameterRow, float]:
