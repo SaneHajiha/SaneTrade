@@ -48,6 +48,7 @@ class Draft(BaseModel):
     fee_minor: int = Field(ge=0, le=10)
     atr_ticks: int = Field(ge=2, le=8)
     parent_id: UUID | None = None
+    change_reason: str | None = Field(default=None, max_length=500)
 
 
 class Version(Draft):

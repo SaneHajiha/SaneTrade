@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react"
-import { CandlestickSeries, ColorType, createChart, createSeriesMarkers } from "lightweight-charts"
+import { CandlestickSeries, ColorType, LineStyle, createChart, createSeriesMarkers } from "lightweight-charts"
 import type { IChartApi, ISeriesApi, ISeriesMarkersPluginApi, Time, UTCTimestamp } from "lightweight-charts"
 import { aggregate, importChart, periods, syntheticChart } from "./chartData"
 import type { Period } from "./chartData"
@@ -24,8 +24,10 @@ export function PriceChart({ theme, session }: {
   const [coreDate, setCoreDate] = useState("")
   const [dataset, setDataset] = useState<components["schemas"]["Dataset"]>("xchief-h4-native")
   const [coreSource, setCoreSource] = useState<components["schemas"]["ChartSnapshot"] | null>(null)
+  const [fullScreen, setFullScreen] = useState(false)
   const nativeClock = coreSource?.time_basis === "UNVERIFIED_DST"
   const container = useRef<HTMLDivElement>(null)
+  const section = useRef<HTMLElement>(null)
   const api = useRef<IChartApi | null>(null)
   const series = useRef<ISeriesApi<"Candlestick"> | null>(null)
   const markerPlugin = useRef<ISeriesMarkersPluginApi<Time> | null>(null)
@@ -90,6 +92,36 @@ export function PriceChart({ theme, session }: {
         shape: "circle", text: mark.label, color: "#b87229" })))
   }, [bars, marks, replay])
 
+  useEffect(() => {
+    const active = series.current
+    if (!active) return
+    const visible = new Set((replay === null ? bars : bars.slice(0, replay)).map(bar => Number(bar.time)))
+    const floor = marks.find(mark => mark.label === "BOX_LOW" && visible.has(mark.display_time))
+    const ceiling = marks.find(mark => mark.label === "BOX_HIGH" && visible.has(mark.display_time))
+    if (!floor || !ceiling || Number(floor.price) >= Number(ceiling.price)) return
+    const lines = [
+      { price: Number(floor.price), color: "#b87229", title: "کف باکس" },
+      { price: Number(ceiling.price), color: "#b87229", title: "سقف باکس" },
+      { price: (Number(floor.price) + Number(ceiling.price)) / 2, color: "#738cce", title: "۵۰٪" },
+    ].map(line => active.createPriceLine({ ...line, lineStyle: LineStyle.Dashed, lineWidth: 1 }))
+    return () => {
+      if (series.current === active) lines.forEach(line => active.removePriceLine(line))
+    }
+  }, [bars, marks, replay])
+
+  useEffect(() => {
+    const changed = () => setFullScreen(document.fullscreenElement === section.current)
+    document.addEventListener("fullscreenchange", changed)
+    return () => document.removeEventListener("fullscreenchange", changed)
+  }, [])
+
+  async function toggleFullScreen() {
+    try {
+      if (document.fullscreenElement === section.current) await document.exitFullscreen()
+      else await section.current?.requestFullscreen()
+    } catch { setMessage("نمای تمام‌صفحه در این مرورگر در دسترس نیست.") }
+  }
+
   async function load(file: File) {
     setLoading(true)
     setMessage("")
@@ -141,7 +173,7 @@ export function PriceChart({ theme, session }: {
   }
 
   return (
-    <section className="chart" aria-labelledby="price-chart-title">
+    <section ref={section} className="chart price-chart" aria-labelledby="price-chart-title">
       <div className="chart-heading">
         <div>
           <h2 id="price-chart-title">نمودار کندلی</h2>
@@ -157,9 +189,14 @@ export function PriceChart({ theme, session }: {
             {coreSource.input_sha256?.map(hash => <p key={hash} dir="ltr">{hash}</p>)}
           </details>}
         </div>
-        <button type="button" className="theme" onClick={() => api.current?.timeScale().fitContent()}>
-          بازنشانی زوم
-        </button>
+        <div className="chart-fields">
+          <button type="button" className="theme" onClick={() => api.current?.timeScale().fitContent()}>
+            بازنشانی زوم
+          </button>
+          <button type="button" className="theme" onClick={() => void toggleFullScreen()}>
+            {fullScreen ? "خروج از تمام‌صفحه" : "نمای تمام‌صفحه"}
+          </button>
+        </div>
       </div>
       {session?.role === "owner" && <div className="chart-fields">
         <label>نماد Core<select dir="ltr"><option>XAUUSD.p</option></select></label>

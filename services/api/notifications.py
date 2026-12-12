@@ -17,11 +17,26 @@ from pydantic import SecretStr
 
 from packages.data.timebase import utc
 
-type Incident = Literal["CAPTURE_STALE", "DISK_HEADROOM_LOW", "CAPTURE_RESTORED", "TEST"]
+type Incident = Literal[
+    "CAPTURE_STALE",
+    "DISK_HEADROOM_LOW",
+    "CAPTURE_RESTORED",
+    "MT5_DISCONNECTED",
+    "TRANSFER_STALE",
+    "CORE_STATUS_UNAVAILABLE",
+    "DAILY_HEALTH",
+    "WEEKLY_HEALTH",
+    "TEST",
+]
 TEMPLATES: dict[Incident, str] = {
     "CAPTURE_STALE": "دریافت دادهٔ بازار متوقف یا قدیمی شده است.",
     "DISK_HEADROOM_LOW": "فضای ذخیره‌سازی ضبط بازار کم است.",
     "CAPTURE_RESTORED": "دریافت دادهٔ بازار دوباره برقرار است.",
+    "MT5_DISCONNECTED": "اتصال یا دسترسی خواندن MT5 برقرار نیست.",
+    "TRANSFER_STALE": "آخرین تأیید انتقال داده به Core قدیمی است.",
+    "CORE_STATUS_UNAVAILABLE": "سامانهٔ اعلان به وضعیت پایش Core دسترسی ندارد.",
+    "DAILY_HEALTH": "گزارش روزانهٔ سلامت ضبط و انتقال SaneTrade",
+    "WEEKLY_HEALTH": "گزارش هفتگی سلامت ضبط و انتقال SaneTrade",
     "TEST": "پیام آزمایشی SaneTrade برای تأیید مقصد خصوصی.",
 }
 

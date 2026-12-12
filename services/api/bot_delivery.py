@@ -17,7 +17,14 @@ from pydantic import SecretStr
 from services.api.notifications import TEMPLATES, Incident
 
 type Channel = Literal["bale", "telegram"]
+type Health = Literal["active", "degraded", "stale", "unavailable"]
 HOSTS: dict[Channel, str] = {"bale": "tapi.bale.ai", "telegram": "api.telegram.org"}
+HEALTH_LABELS: dict[Health, str] = {
+    "active": "فعال",
+    "degraded": "دارای هشدار",
+    "stale": "به‌روزرسانی با تأخیر",
+    "unavailable": "در دسترس نیست",
+}
 METHODS = frozenset({"getMe", "getUpdates", "sendMessage"})
 
 
@@ -101,14 +108,17 @@ class Bot:
             raise OSError("The private ownership challenge has not resolved to one chat")
         return int(matches.pop())
 
-    def send(self, key: UUID, incident: Incident) -> int:
+    def send(self, key: UUID, incident: Incident, health: Health | None = None) -> int:
         if self.approved_chat is None:
             raise ValueError("A private destination must be explicitly configured")
+        body = TEMPLATES[incident]
+        if health is not None:
+            body += "\nوضعیت هنگام ثبت گزارش: " + HEALTH_LABELS[health]
         receipt = self._invoke(
             "sendMessage",
             {
                 "chat_id": self.approved_chat,
-                "text": TEMPLATES[incident] + "\nشناسهٔ رخداد " + str(key),
+                "text": body + "\nشناسهٔ رخداد " + str(key),
             },
         )
         if not isinstance(receipt, dict) or type(receipt.get("message_id")) is not int:
@@ -126,26 +136,44 @@ def open_queue(path: Path) -> sqlite3.Connection:
             PRIMARY KEY(channel, id)
         )
     """)
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS notification_cooldown (
+            channel TEXT PRIMARY KEY, until REAL NOT NULL
+        )
+    """)
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS notification_context (
+            channel TEXT NOT NULL, id TEXT NOT NULL, health TEXT NOT NULL,
+            PRIMARY KEY(channel, id)
+        )
+    """)
     return conn
 
 
-def enqueue(conn: sqlite3.Connection, bot: Bot, key: UUID, incident: Incident) -> None:
+def enqueue(
+    conn: sqlite3.Connection, bot: Bot, key: UUID, incident: Incident, health: Health | None = None
+) -> None:
     if bot.approved_chat is None:
         raise ValueError("A private destination must be explicitly configured")
     now = time()
     with conn:
-        conn.execute(
+        inserted = conn.execute(
             """
             INSERT INTO notification_delivery(channel,id,kind,chat,state,ready_at,expires_at)
             VALUES(?,?,?,?,'queued',?,?) ON CONFLICT(channel,id) DO NOTHING
         """,
             (bot.channel, str(key), incident, bot.approved_chat, now, now + 300),
-        )
+        ).rowcount
         if conn.execute(
             "SELECT kind,chat FROM notification_delivery WHERE channel=? AND id=?",
             (bot.channel, str(key)),
         ).fetchone() != (incident, bot.approved_chat):
             raise ValueError("Notification dedup key already has a different incident")
+        if inserted and health is not None:
+            conn.execute(
+                "INSERT INTO notification_context (channel,id,health) VALUES(?,?,?)",
+                (bot.channel, str(key), health),
+            )
 
 
 def dispatch_one(conn: sqlite3.Connection, bot: Bot) -> str:
@@ -169,6 +197,10 @@ def dispatch_one(conn: sqlite3.Connection, bot: Bot) -> str:
             (bot.channel, now),
         )
         if conn.execute(
+            "SELECT 1 FROM notification_cooldown WHERE channel=? AND until>?", (bot.channel, now)
+        ).fetchone():
+            return "idle"
+        if conn.execute(
             """
             SELECT 1 FROM notification_delivery WHERE channel=? AND
             (state='sending' OR (state='sent' AND ready_at > ?)) LIMIT 1
@@ -188,17 +220,33 @@ def dispatch_one(conn: sqlite3.Connection, bot: Bot) -> str:
     if row is None:
         return "idle"
     key, kind, attempts = row
+    context = conn.execute(
+        "SELECT health FROM notification_context WHERE channel=? AND id=?",
+        (bot.channel, key),
+    ).fetchone()
     receipt = None
     due = time()
+    cooldown = False
     try:
-        receipt = bot.send(UUID(key), kind)
+        receipt = bot.send(UUID(key), kind, context[0] if context else None)
         state = "sent"
     except RetryLater as error:
         state = "queued" if attempts < 3 else "failed"
         due += error.seconds
+        cooldown = True
+    except ProviderRejected as error:
+        state = "failed" if 400 <= error.status < 500 else "unknown"
     except OSError:
         state = "unknown"
     with conn:
+        if cooldown:
+            conn.execute(
+                """
+                INSERT INTO notification_cooldown(channel,until) VALUES(?,?)
+                ON CONFLICT(channel) DO UPDATE SET until=max(until,excluded.until)
+            """,
+                (bot.channel, due),
+            )
         conn.execute(
             """
             UPDATE notification_delivery SET state=?,receipt=?,ready_at=?

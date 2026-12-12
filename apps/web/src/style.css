@@ -71,6 +71,8 @@ dd { margin: .25rem 0 0; font-weight: 700; }
   background: var(--panel); color: var(--ink);
 }
 .chart-surface { width: 100%; min-height: 330px; }
+.price-chart:fullscreen { overflow: auto; margin: 0; border-radius: 0; }
+.price-chart:fullscreen .chart-surface { height: min(60vh, 760px); }
 @media (max-width: 540px) {
   .facts { grid-template-columns: 1fr; }
   .status { align-items: flex-start; flex-direction: column; }

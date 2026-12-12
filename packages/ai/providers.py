@@ -110,8 +110,9 @@ class Ollama:
                 "model": request.model,
                 "messages": _messages(request),
                 "stream": False,
+                "think": False,
                 "format": Advisory.model_json_schema(),
-                "options": {"num_predict": request.max_output},
+                "options": {"num_predict": request.max_output, "num_ctx": 2048, "num_thread": 2},
             },
         )
         if reply.get("model") != request.model or reply.get("done") is not True:

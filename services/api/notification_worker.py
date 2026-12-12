@@ -1,0 +1,209 @@
+"""Drain a private operational queue after explicit operator and owner opt-in."""
+
+import argparse
+import json
+import os
+import sqlite3
+from contextlib import closing
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from time import sleep
+from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
+from zoneinfo import ZoneInfo
+
+from pydantic import SecretStr
+
+from services.api.bot_delivery import Bot, Channel, dispatch_one, enqueue, open_queue
+from services.api.capture_status import CaptureStatus, read_capture_status
+from services.api.db import connect
+from services.api.notification_center import (
+    ChannelPreferences,
+    DeliveryHistory,
+    DeliveryRecord,
+    load_preferences,
+)
+from services.api.notifications import Incident
+from services.api.settings import Settings
+
+TEHRAN = ZoneInfo("Asia/Tehran")
+
+
+def active_incidents(prefs: ChannelPreferences, capture: CaptureStatus) -> set[Incident]:
+    reasons = set(capture.reasons)
+    active: set[Incident] = set()
+    if prefs.mt5_disconnect and reasons & {"disconnected", "permission_blocked"}:
+        active.add("MT5_DISCONNECTED")
+    if prefs.recorder_stale and "capture_stale" in reasons:
+        active.add("CAPTURE_STALE")
+    if prefs.transfer_failure and "transfer_stale" in reasons:
+        active.add("TRANSFER_STALE")
+    if prefs.disk_low and "disk_headroom_low" in reasons:
+        active.add("DISK_HEADROOM_LOW")
+    if prefs.core_failure and capture.status == "unavailable":
+        active.add("CORE_STATUS_UNAVAILABLE")
+    return active
+
+
+def scheduled(prefs: ChannelPreferences, now: datetime) -> list[tuple[Incident, UUID]]:
+    local = now.astimezone(TEHRAN)
+    weekly = prefs.weekly_health
+    schedules: dict[Incident, str | None] = {
+        "DAILY_HEALTH": prefs.daily_health_tehran,
+        "WEEKLY_HEALTH": weekly.tehran_time
+        if weekly and local.weekday() == weekly.weekday
+        else None,
+    }
+    due = []
+    for kind, at in schedules.items():
+        if at is None:
+            continue
+        hour, minute = map(int, at.split(":"))
+        start = local.replace(hour=hour, minute=minute, second=0, microsecond=0)
+        if timedelta(0) <= local - start < timedelta(minutes=5):
+            due.append((kind, uuid5(NAMESPACE_URL, f"sanetrade/{kind}/{start.isoformat()}")))
+    return due
+
+
+def tick(
+    conn: sqlite3.Connection,
+    bot: Bot,
+    prefs: ChannelPreferences,
+    capture: CaptureStatus,
+    now: datetime,
+) -> str:
+    if not prefs.enabled:
+        return "disabled"
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS notification_active (
+            channel TEXT NOT NULL, kind TEXT NOT NULL, id TEXT NOT NULL,
+            PRIMARY KEY (channel, kind)
+        )
+    """)
+    active = active_incidents(prefs, capture)
+    with conn:
+        conn.execute("BEGIN IMMEDIATE")
+        for kind, key in conn.execute(
+            "SELECT kind,id FROM notification_active WHERE channel=?", (bot.channel,)
+        ).fetchall():
+            if kind in active:
+                continue
+            conn.execute(
+                "DELETE FROM notification_active WHERE channel=? AND kind=?", (bot.channel, kind)
+            )
+            conn.execute(
+                """
+                UPDATE notification_delivery SET state='expired'
+                WHERE channel=? AND id=? AND state='queued'
+            """,
+                (bot.channel, key),
+            )
+        for kind in sorted(active):
+            conn.execute(
+                """
+                INSERT INTO notification_active(channel, kind, id) VALUES(?,?,?)
+                ON CONFLICT(channel, kind) DO NOTHING
+            """,
+                (bot.channel, kind, str(uuid4())),
+            )
+        keys = dict(
+            conn.execute("SELECT kind,id FROM notification_active WHERE channel=?", (bot.channel,))
+        )
+    for kind in sorted(active):
+        enqueue(conn, bot, UUID(keys[kind]), kind)
+    for kind, key in scheduled(prefs, now):
+        enqueue(conn, bot, key, kind, capture.status)
+    return dispatch_one(conn, bot)
+
+
+def write_history(conn: sqlite3.Connection, path: Path) -> None:
+    rows = conn.execute("""
+        SELECT channel,kind,state,attempts FROM notification_delivery
+        ORDER BY rowid DESC LIMIT 100
+    """)
+    payload = DeliveryHistory(
+        records=[
+            DeliveryRecord(channel=channel, incident=kind, state=state, attempts=attempts)
+            for channel, kind, state, attempts in rows
+        ]
+    )
+    pending = path.with_name(f".{path.name}.{uuid4().hex}")
+    try:
+        with pending.open("x", encoding="utf-8") as stream:
+            stream.write(payload.model_dump_json())
+        if os.name == "posix":
+            pending.chmod(0o640)
+        pending.replace(path)
+    finally:
+        pending.unlink(missing_ok=True)
+
+
+def load_bot(path: Path, channel: Channel) -> Bot:
+    try:
+        if (
+            path.is_symlink()
+            or not path.is_file()
+            or os.name == "posix"
+            and path.stat().st_mode & 0o077
+        ):
+            raise ValueError
+        with path.open(encoding="utf-8") as stream:
+            raw = stream.read(4097)
+        if len(raw) > 4096:
+            raise ValueError
+        data = json.loads(raw)
+        if data["provider"] != channel or type(data["approved_chat"]) is not int:
+            raise ValueError
+        return Bot(channel, SecretStr(data["token"]), data["approved_chat"])
+    except (OSError, ValueError, KeyError, TypeError):
+        raise ValueError("Invalid private bot configuration") from None
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--private-directory", type=Path, required=True)
+    parser.add_argument("--history", type=Path, required=True)
+    parser.add_argument("--interval", type=int, default=0, choices=(0, 30))
+    args = parser.parse_args()
+    settings = Settings()
+    if not settings.notification_activation_enabled:
+        return
+    private = args.private_directory
+    queue = private / "operational-delivery.sqlite3"
+    if (
+        private.is_symlink()
+        or queue.is_symlink()
+        or (os.name == "posix" and private.stat().st_mode & 0o077)
+    ):
+        raise SystemExit("Private notification directory required")
+    if os.name == "posix":
+        os.umask(0o077)
+    database = connect(settings)
+    if database is None:
+        raise SystemExit("Notification preferences database is unavailable")
+    try:
+        while True:
+            with database.connect() as conn:
+                prefs = load_preferences(conn)
+            now = datetime.now(UTC)
+            capture = read_capture_status(settings.capture_status_file, now)
+            with closing(open_queue(queue)) as delivery:
+                channels: tuple[Channel, ...] = ("bale", "telegram")
+                for channel in channels:
+                    selection = getattr(prefs, channel)
+                    if selection.enabled:
+                        try:
+                            bot = load_bot(private / f"{channel}.json", channel)
+                        except ValueError:
+                            print(f"{channel}: private configuration unavailable", flush=True)
+                            continue
+                        tick(delivery, bot, selection, capture, now)
+                write_history(delivery, args.history)
+            if not args.interval:
+                return
+            sleep(args.interval)
+    finally:
+        database.dispose()
+
+
+if __name__ == "__main__":
+    main()

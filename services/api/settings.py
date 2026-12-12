@@ -23,6 +23,8 @@ class Settings(BaseSettings):
     owner_chart_root: Path | None = None
     owner_research_chart_root: Path | None = None
     capture_status_file: Path | None = None
+    notification_history_file: Path | None = None
+    notification_activation_enabled: bool = False
     auth_file: Path | None = Field(default=None, exclude=True, repr=False)
     auth_counter_file: Path | None = Field(default=None, exclude=True, repr=False)
     production_sessions: bool = False

@@ -10,6 +10,7 @@ type Audit = Schemas["AuditRow"]
 type Draft = Schemas["Draft"]
 type Council = Schemas["CouncilResult"]
 type Signal = Schemas["SignalRecord"]
+type DraftParameters = Pick<Draft, "title" | "spread_ticks" | "fee_minor" | "atr_ticks" | "change_reason">
 const format = new Intl.NumberFormat("fa-IR")
 const labels = {
   queued: "در صف", running: "در حال اجرا", cancelled: "متوقف", failed: "ناموفق", done: "پایان‌یافته",
@@ -46,12 +47,14 @@ function SignedWorkspace({ session }: { session: Login }) {
   const [loading, setLoading] = useState(true)
   const [reload, setReload] = useState(0)
   const [parent, setParent] = useState("")
+  const [imported, setImported] = useState<DraftParameters | null>(null)
   const [previousSignal, setPreviousSignal] = useState("")
   const [type, setType] = useState<"replay" | "grid">("grid")
   const write = session.role === "owner" || session.role === "researcher"
   const inspectAudit = session.role === "owner" || session.role === "operator"
   const token = session.access_token
   const previous = versions.find(item => item.id === parent)
+  const initial = imported ?? previous
 
   useEffect(() => {
     let active = true
@@ -97,7 +100,39 @@ function SignedWorkspace({ session }: { session: Login }) {
       fee_minor: Number(data.get("fee")),
       atr_ticks: Number(data.get("atr")),
       parent_id: parent || null,
+      change_reason: String(data.get("reason")).trim() || null,
     } satisfies Omit<Draft, "title"> & { title: FormDataEntryValue | null })
+  }
+
+  function exportDraft(source: Version) {
+    const { title, spread_ticks, fee_minor, atr_ticks, change_reason } = source
+    const body = { schema: "sanetrade-research-draft-v1", provenance: "SYNTHETIC",
+      title, spread_ticks, fee_minor, atr_ticks, change_reason }
+    const url = URL.createObjectURL(new Blob([JSON.stringify(body, null, 2)], { type: "application/json" }))
+    const link = document.createElement("a")
+    link.href = url
+    link.download = "sanetrade-research-" + source.id + ".json"
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
+
+  async function importDraft(file: File) {
+    try {
+      if (file.size > 16384) throw new Error()
+      const body = JSON.parse(await file.text()) as Record<string, unknown> | null
+      if (!body || body.schema !== "sanetrade-research-draft-v1" || body.provenance !== "SYNTHETIC" ||
+          typeof body.title !== "string" || !body.title.length || body.title.length > 60) throw new Error()
+      const fromNumber = (key: string, low: number, high: number) => {
+        const n = body[key]
+        if (typeof n !== "number" || !Number.isInteger(n) || n < low || n > high) throw new Error()
+        return n
+      }
+      setImported({ title: body.title, spread_ticks: fromNumber("spread_ticks", 0, 6),
+        fee_minor: fromNumber("fee_minor", 0, 10), atr_ticks: fromNumber("atr_ticks", 2, 8),
+        change_reason: typeof body.change_reason === "string" ? body.change_reason.slice(0, 500) : null })
+      setParent("")
+      setError("")
+    } catch { setError("فایل پیش‌نویس پژوهشی معتبر نیست.") }
   }
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -128,25 +163,36 @@ function SignedWorkspace({ session }: { session: Login }) {
     <h3>نسخه‌های استراتژی</h3>
     {write && <>
       <label>نسخهٔ مادر
-        <select value={parent} onChange={event => setParent(event.target.value)}>
+        <select value={parent} onChange={event => { setImported(null); setParent(event.target.value) }}>
           <option value="">نسخهٔ مستقل</option>
           {versions.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
         </select>
       </label>
-      <form className="chart-fields" onSubmit={draft} key={parent}>
-        <label>عنوان<input name="title" required maxLength={60} /></label>
-        <label>اسپرد مصنوعی، Tick<input name="spread" type="number" min={0} max={6} defaultValue={previous?.spread_ticks} required /></label>
-        <label>هزینهٔ مصنوعی، دهم واحد<input name="fee" type="number" min={0} max={10} defaultValue={previous?.fee_minor} required /></label>
-        <label>ATR مصنوعی، Tick<input name="atr" type="number" min={2} max={8} defaultValue={previous?.atr_ticks} required /></label>
+      <label>ورود JSON پیش‌نویس پژوهشی<input type="file" accept=".json,application/json"
+        onChange={event => {
+          const file = event.target.files?.[0]
+          event.target.value = ""
+          if (file) void importDraft(file)
+        }} /></label>
+      <form className="chart-fields" onSubmit={draft} key={parent + JSON.stringify(imported)}>
+        <label>عنوان<input name="title" required maxLength={60} defaultValue={imported?.title} /></label>
+        <label>اسپرد مصنوعی، Tick<input name="spread" type="number" min={0} max={6} defaultValue={initial?.spread_ticks} required /></label>
+        <label>هزینهٔ مصنوعی، دهم واحد<input name="fee" type="number" min={0} max={10} defaultValue={initial?.fee_minor} required /></label>
+        <label>ATR مصنوعی، Tick<input name="atr" type="number" min={2} max={8} defaultValue={initial?.atr_ticks} required /></label>
+        <label>دلیل تغییر<input name="reason" maxLength={500} defaultValue={imported?.change_reason ?? ""} /></label>
         <button type="submit" disabled={busy}>ذخیرهٔ نسخه</button>
       </form>
     </>}
     {versions.length ? <div className="scroll-table"><table>
       <caption>مقایسهٔ نسخه‌های ذخیره‌شده</caption>
-      <thead><tr><th scope="col">عنوان</th><th scope="col">اسپرد</th><th scope="col">هزینه</th><th scope="col">ATR</th><th scope="col">مادر</th></tr></thead>
+      <thead><tr><th scope="col">عنوان</th><th scope="col">اسپرد</th><th scope="col">هزینه</th><th scope="col">ATR</th><th scope="col">مادر</th><th scope="col">دلیل تغییر</th><th scope="col">عملیات</th></tr></thead>
       <tbody>{versions.map(item => <tr key={item.id}>
         <th scope="row">{item.title}</th><td>{item.spread_ticks}</td><td>{item.fee_minor}</td><td>{item.atr_ticks}</td>
         <td>{versions.find(found => found.id === item.parent_id)?.title ?? "—"}</td>
+        <td>{item.change_reason || "—"}</td>
+        <td><button type="button" onClick={() => exportDraft(item)}>خروجی JSON</button>
+          {write && <button type="button" onClick={() => { setImported(null); setParent(item.id) }}>کپی به نسخهٔ تازه</button>}
+        </td>
       </tr>)}</tbody>
     </table></div> : !loading && <p>نسخه‌ای ذخیره نشده است.</p>}
     <h3>صف اجرای پژوهش</h3>

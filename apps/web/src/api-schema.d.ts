@@ -244,6 +244,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/workspace/notifications/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Delivery History */
+        get: operations["delivery_history_v1_workspace_notifications_history_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/workspace/owner-fixtures": {
         parameters: {
             query?: never;
@@ -388,6 +405,11 @@ export interface components {
         };
         /** ChannelPreferences */
         ChannelPreferences: {
+            /**
+             * Core Failure
+             * @default false
+             */
+            core_failure: boolean;
             /** Daily Health Tehran */
             daily_health_tehran?: string | null;
             /**
@@ -395,6 +417,11 @@ export interface components {
              * @default false
              */
             disk_low: boolean;
+            /**
+             * Enabled
+             * @default false
+             */
+            enabled: boolean;
             /**
              * Mt5 Disconnect
              * @default false
@@ -410,6 +437,7 @@ export interface components {
              * @default false
              */
             transfer_failure: boolean;
+            weekly_health?: components["schemas"]["WeeklyHealth"] | null;
         };
         /** ChartMark */
         "ChartMark-Input": {
@@ -540,10 +568,34 @@ export interface components {
         };
         /** @enum {string} */
         Dataset: "reviewed" | "xchief-h4-native" | "xchief-m1-derived";
+        /** DeliveryHistory */
+        DeliveryHistory: {
+            /** Records */
+            records: components["schemas"]["DeliveryRecord"][];
+        };
+        /** DeliveryRecord */
+        DeliveryRecord: {
+            /** Attempts */
+            attempts: number;
+            /**
+             * Channel
+             * @enum {string}
+             */
+            channel: "bale" | "telegram";
+            /** Incident */
+            incident: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "queued" | "sending" | "sent" | "expired" | "failed" | "unknown";
+        };
         /** Draft */
         Draft: {
             /** Atr Ticks */
             atr_ticks: number;
+            /** Change Reason */
+            change_reason?: string | null;
             /** Fee Minor */
             fee_minor: number;
             /** Parent Id */
@@ -594,13 +646,18 @@ export interface components {
         Marker: "A" | "B" | "BOX_HIGH" | "BOX_LOW" | "BOS" | "CHOCH" | "MITIGATION" | "DISCOUNT" | "VALID_CANDLE" | "INVALID_CANDLE" | "SWING" | "REJECT" | "ENTRY" | "SL" | "TP";
         /** NotificationPreferences */
         NotificationPreferences: {
+            /**
+             * Activation Available
+             * @default false
+             */
+            activation_available: boolean;
             bale?: components["schemas"]["ChannelPreferences"];
             /**
              * Dispatch
              * @default INACTIVE
-             * @constant
+             * @enum {string}
              */
-            dispatch: "INACTIVE";
+            dispatch: "INACTIVE" | "ARMED";
             /**
              * Revision
              * @default 0
@@ -1009,6 +1066,8 @@ export interface components {
         Version: {
             /** Atr Ticks */
             atr_ticks: number;
+            /** Change Reason */
+            change_reason?: string | null;
             /**
              * Created At
              * Format: date-time
@@ -1033,6 +1092,13 @@ export interface components {
             spread_ticks: number;
             /** Title */
             title: string;
+        };
+        /** WeeklyHealth */
+        WeeklyHealth: {
+            /** Tehran Time */
+            tehran_time: string;
+            /** Weekday */
+            weekday: number;
         };
         /** Candle */
         services__api__owner_chart__Candle: {
@@ -1548,6 +1614,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delivery_history_v1_workspace_notifications_history_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeliveryHistory"];
                 };
             };
         };

@@ -1,5 +1,6 @@
 """Owner selections for provisioned destinations, with no transport capability."""
 
+from pathlib import Path
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Request
@@ -17,9 +18,18 @@ class ChannelPreferences(BaseModel):
     recorder_stale: bool = False
     transfer_failure: bool = False
     disk_low: bool = False
+    core_failure: bool = False
+    enabled: bool = False
     daily_health_tehran: str | None = Field(
         default=None, pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$"
     )
+    weekly_health: "WeeklyHealth | None" = None
+
+
+class WeeklyHealth(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    weekday: int = Field(ge=0, le=6)
+    tehran_time: str = Field(pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$")
 
 
 class NotificationPreferences(BaseModel):
@@ -27,7 +37,19 @@ class NotificationPreferences(BaseModel):
     revision: int = Field(default=0, ge=0)
     bale: ChannelPreferences = Field(default_factory=ChannelPreferences)
     telegram: ChannelPreferences = Field(default_factory=ChannelPreferences)
-    dispatch: Literal["INACTIVE"] = "INACTIVE"
+    dispatch: Literal["INACTIVE", "ARMED"] = "INACTIVE"
+    activation_available: bool = False
+
+
+class DeliveryRecord(BaseModel):
+    channel: Literal["bale", "telegram"]
+    incident: str
+    state: Literal["queued", "sending", "sent", "expired", "failed", "unknown"]
+    attempts: int = Field(ge=0)
+
+
+class DeliveryHistory(BaseModel):
+    records: list[DeliveryRecord] = Field(max_length=100)
 
 
 def _owner(request: Request) -> Engine:
@@ -39,7 +61,7 @@ def _owner(request: Request) -> Engine:
     return engine
 
 
-def _load(conn: Connection) -> NotificationPreferences:
+def load_preferences(conn: Connection) -> NotificationPreferences:
     saved = conn.execute(
         text("SELECT revision, document FROM notification_preferences WHERE singleton")
     ).one_or_none()
@@ -50,21 +72,54 @@ def _load(conn: Connection) -> NotificationPreferences:
     )
 
 
+def status(request: Request, prefs: NotificationPreferences) -> NotificationPreferences:
+    available = bool(request.app.state.settings.notification_activation_enabled)
+    dispatch = (
+        "ARMED" if available and (prefs.bale.enabled or prefs.telegram.enabled) else "INACTIVE"
+    )
+    return prefs.model_copy(update={"activation_available": available, "dispatch": dispatch})
+
+
 @router.get("", response_model=NotificationPreferences)
 def selections(request: Request) -> NotificationPreferences:
     with _owner(request).connect() as conn:
-        return _load(conn)
+        return status(request, load_preferences(conn))
+
+
+@router.get("/history", response_model=DeliveryHistory)
+def delivery_history(request: Request) -> DeliveryHistory:
+    _owner(request)
+    path: Path | None = request.app.state.settings.notification_history_file
+    if path is None or not path.is_file():
+        return DeliveryHistory(records=[])
+    try:
+        with path.open("rb") as stream:
+            data = stream.read(32769)
+        if len(data) > 32768:
+            raise ValueError
+        return DeliveryHistory.model_validate_json(data)
+    except (OSError, ValueError):
+        raise HTTPException(503, "notification_history_unavailable") from None
 
 
 @router.put("", response_model=NotificationPreferences)
 def update_selections(request: Request, body: NotificationPreferences) -> NotificationPreferences:
     with _owner(request).begin() as conn:
         conn.execute(text("SELECT pg_advisory_xact_lock(239009)"))
-        current = _load(conn)
+        current = load_preferences(conn)
+        body = body.model_copy(update={"activation_available": False, "dispatch": "INACTIVE"})
         if body.revision != current.revision:
             raise HTTPException(409, "notification_preference_conflict")
         if body == current:
-            return current
+            return status(request, current)
+        if (
+            any(
+                new.enabled and not old.enabled
+                for new, old in ((body.bale, current.bale), (body.telegram, current.telegram))
+            )
+            and not request.app.state.settings.notification_activation_enabled
+        ):
+            raise HTTPException(409, "notification_activation_unavailable")
         conn.execute(
             text("""
                 INSERT INTO notification_preferences (singleton, revision, document)
@@ -74,8 +129,10 @@ def update_selections(request: Request, body: NotificationPreferences) -> Notifi
             """),
             {
                 "revision": current.revision + 1,
-                "document": body.model_dump_json(exclude={"revision", "dispatch"}),
+                "document": body.model_dump_json(
+                    exclude={"revision", "dispatch", "activation_available"}
+                ),
             },
         )
         append_event(conn, "workspace.notification.preferences", {"revision": current.revision + 1})
-        return _load(conn)
+        return status(request, load_preferences(conn))

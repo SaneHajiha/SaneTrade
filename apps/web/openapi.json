@@ -157,6 +157,11 @@
       "ChannelPreferences": {
         "additionalProperties": false,
         "properties": {
+          "core_failure": {
+            "default": false,
+            "title": "Core Failure",
+            "type": "boolean"
+          },
           "daily_health_tehran": {
             "anyOf": [
               {
@@ -174,6 +179,11 @@
             "title": "Disk Low",
             "type": "boolean"
           },
+          "enabled": {
+            "default": false,
+            "title": "Enabled",
+            "type": "boolean"
+          },
           "mt5_disconnect": {
             "default": false,
             "title": "Mt5 Disconnect",
@@ -188,6 +198,16 @@
             "default": false,
             "title": "Transfer Failure",
             "type": "boolean"
+          },
+          "weekly_health": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WeeklyHealth"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "title": "ChannelPreferences",
@@ -546,6 +566,64 @@
         ],
         "type": "string"
       },
+      "DeliveryHistory": {
+        "properties": {
+          "records": {
+            "items": {
+              "$ref": "#/components/schemas/DeliveryRecord"
+            },
+            "maxItems": 100,
+            "title": "Records",
+            "type": "array"
+          }
+        },
+        "required": [
+          "records"
+        ],
+        "title": "DeliveryHistory",
+        "type": "object"
+      },
+      "DeliveryRecord": {
+        "properties": {
+          "attempts": {
+            "minimum": 0.0,
+            "title": "Attempts",
+            "type": "integer"
+          },
+          "channel": {
+            "enum": [
+              "bale",
+              "telegram"
+            ],
+            "title": "Channel",
+            "type": "string"
+          },
+          "incident": {
+            "title": "Incident",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "queued",
+              "sending",
+              "sent",
+              "expired",
+              "failed",
+              "unknown"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "channel",
+          "incident",
+          "state",
+          "attempts"
+        ],
+        "title": "DeliveryRecord",
+        "type": "object"
+      },
       "Draft": {
         "additionalProperties": false,
         "properties": {
@@ -554,6 +632,18 @@
             "minimum": 2.0,
             "title": "Atr Ticks",
             "type": "integer"
+          },
+          "change_reason": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change Reason"
           },
           "fee_minor": {
             "maximum": 10.0,
@@ -699,12 +789,20 @@
       "NotificationPreferences": {
         "additionalProperties": false,
         "properties": {
+          "activation_available": {
+            "default": false,
+            "title": "Activation Available",
+            "type": "boolean"
+          },
           "bale": {
             "$ref": "#/components/schemas/ChannelPreferences"
           },
           "dispatch": {
-            "const": "INACTIVE",
             "default": "INACTIVE",
+            "enum": [
+              "INACTIVE",
+              "ARMED"
+            ],
             "title": "Dispatch",
             "type": "string"
           },
@@ -1757,6 +1855,18 @@
             "title": "Atr Ticks",
             "type": "integer"
           },
+          "change_reason": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change Reason"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -1814,6 +1924,28 @@
           "created_at"
         ],
         "title": "Version",
+        "type": "object"
+      },
+      "WeeklyHealth": {
+        "additionalProperties": false,
+        "properties": {
+          "tehran_time": {
+            "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+            "title": "Tehran Time",
+            "type": "string"
+          },
+          "weekday": {
+            "maximum": 6.0,
+            "minimum": 0.0,
+            "title": "Weekday",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "weekday",
+          "tehran_time"
+        ],
+        "title": "WeeklyHealth",
         "type": "object"
       },
       "services__api__owner_chart__Candle": {
@@ -2530,6 +2662,24 @@
           }
         },
         "summary": "Update Selections"
+      }
+    },
+    "/v1/workspace/notifications/history": {
+      "get": {
+        "operationId": "delivery_history_v1_workspace_notifications_history_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeliveryHistory"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Delivery History"
       }
     },
     "/v1/workspace/owner-fixtures": {
