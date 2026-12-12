@@ -9,7 +9,7 @@ REV='<Commit گزارش‌شده>'
 REL="/opt/sanetrade-preview/releases/$REV"
 PRIVATE=/opt/sanetrade-preview/owner-private
 install -d -m 0700 "$PRIVATE"
-docker run --rm -it --network none --user 0:0 +  --mount "type=bind,src=$REL/infra,dst=/app/infra,readonly" +  --mount "type=bind,src=$PRIVATE,dst=/private" +  "sanetrade-preview:$REV" /app/.venv/bin/python -m infra.provision_preview_auth +  --login owner --config /private/owner.json +  --enrollment /private/totp.uri --recovery /private/recovery.txt
+docker run --rm -it --network none --user 0:0 --mount "type=bind,src=$REL/infra,dst=/app/infra,readonly" --mount "type=bind,src=$PRIVATE,dst=/private" "sanetrade-preview:$REV" /app/.venv/bin/python -m infra.provision_preview_auth --login owner --config /private/owner.json --enrollment /private/totp.uri --recovery /private/recovery.txt
 ```
 
 فایل totp.uri را فقط به دستگاه خصوصی ثبت‌کننده منتقل کنید. اگر qrencode در همان محیط خصوصی موجود است، دستور زیر QR را بدون چاپ URI می‌سازد. در Google Authenticator یا Microsoft Authenticator گزینهٔ افزودن حساب TOTP یا «Other account» را انتخاب کنید. روش ورود دستی از seed موجود در URI خصوصی نیز قابل انجام است. پیش از فعال‌سازی، کدها را با ساعت درست دستگاه بررسی کنید. recovery.txt شامل هشت کد یک‌بارمصرف است و باید در محل خصوصی آفلاین نگهداری شود.
@@ -43,7 +43,7 @@ bash infra/preview.sh verify
 
 ```bash
 for provider in bale telegram; do
-  docker run --rm -it --network host --user 0:0 +    --mount "type=bind,src=$REL/infra,dst=/app/infra,readonly" +    --mount "type=bind,src=$PRIVATE,dst=/private" +    "sanetrade-preview:$REV" /app/.venv/bin/python -m infra.provision_bots +    "$provider" --config "/private/$provider.json" || break
+  docker run --rm -it --network host --user 0:0 --mount "type=bind,src=$REL/infra,dst=/app/infra,readonly" --mount "type=bind,src=$PRIVATE,dst=/private" "sanetrade-preview:$REV" /app/.venv/bin/python -m infra.provision_bots "$provider" --config "/private/$provider.json" || break
 done
 ```
 
@@ -54,7 +54,7 @@ done
 ```bash
 provider='bale'
 EVENT=$(cat /proc/sys/kernel/random/uuid)
-docker run --rm -it --network host --user 0:0 +  --mount "type=bind,src=$REL/infra,dst=/app/infra,readonly" +  --mount "type=bind,src=$PRIVATE,dst=/private" +  "sanetrade-preview:$REV" /app/.venv/bin/python -m infra.send_bot_test +  --config "/private/$provider.json" --queue /private/bot-test.sqlite3 --event "$EVENT"
+docker run --rm -it --network host --user 0:0 --mount "type=bind,src=$REL/infra,dst=/app/infra,readonly" --mount "type=bind,src=$PRIVATE,dst=/private" "sanetrade-preview:$REV" /app/.venv/bin/python -m infra.send_bot_test --config "/private/$provider.json" --queue /private/bot-test.sqlite3 --event "$EVENT"
 ```
 
 ## Production و TLS

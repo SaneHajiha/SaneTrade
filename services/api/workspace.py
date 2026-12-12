@@ -2,7 +2,7 @@
 
 import hashlib
 import json
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from random import Random
 from typing import Literal
@@ -19,7 +19,9 @@ from packages.strategy_core.signals import Signal
 from services.api import research_jobs
 from services.api.audit import append_event
 from services.api.auth import Auth
+from services.api.owner_chart import ChartSnapshot, Frame, chart
 from services.api.owner_fixtures import OwnerFixture, ReviewedFixture, list_fixtures, save_fixture
+from services.api.settings import Settings
 from services.api.workspace_advisory import (
     CouncilRequest,
     CouncilResult,
@@ -349,3 +351,20 @@ def approve_fixture(request: Request, body: OwnerFixture) -> ReviewedFixture:
         if auth is None or auth.fixture_key is None:
             raise HTTPException(503, "fixture_signing_unconfigured")
         return save_fixture(conn, body, auth.fixture_key)
+
+
+@router.get("/chart/{symbol}/{period}/{day}", response_model=ChartSnapshot)
+def owner_chart(
+    request: Request, symbol: Literal["XAUUSD.p"], period: Frame, day: date
+) -> ChartSnapshot:
+    if getattr(request.state, "verified_role", None) != "owner":
+        raise HTTPException(403, "workspace_forbidden")
+    settings: Settings = request.app.state.settings
+    if settings.owner_chart_root is None:
+        raise HTTPException(503, "reviewed_chart_unconfigured")
+    try:
+        return chart(settings.owner_chart_root, period, day)
+    except FileNotFoundError:
+        raise HTTPException(404, "reviewed_chart_missing") from None
+    except (OSError, ValueError):
+        raise HTTPException(422, "reviewed_chart_invalid") from None

@@ -49,8 +49,8 @@ def main() -> None:
     if args.qr and not qrencode:
         raise RuntimeError("The optional native qrencode tool is unavailable")
     value = getpass.getpass("Preview password: ")
-    if not 14 <= len(value) <= 128 or value != getpass.getpass("Repeat Preview password: "):
-        raise ValueError("Passwords must match and have at least 14 characters")
+    if not value or len(value) > 128:
+        raise SystemExit("Enter a nonempty Preview password (up to 128 characters).")
     salt = secrets.token_bytes(16)
     seed = base64.b32encode(secrets.token_bytes(20)).decode()
     recovery = tuple(secrets.token_hex(16) for _ in range(8))

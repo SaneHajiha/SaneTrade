@@ -21,6 +21,8 @@ export function PriceChart({ theme, session }: {
   const [replay, setReplay] = useState<number | null>(null)
   const [marks, setMarks] = useState<Mark[]>([])
   const [sourceIdentity, setSourceIdentity] = useState("synthetic-v1")
+  const [coreDate, setCoreDate] = useState("")
+  const [fromCore, setFromCore] = useState(false)
   const container = useRef<HTMLDivElement>(null)
   const api = useRef<IChartApi | null>(null)
   const series = useRef<ISeriesApi<"Candlestick"> | null>(null)
@@ -96,6 +98,7 @@ export function PriceChart({ theme, session }: {
       setPicked(null)
       setReplay(null)
       setSource(imported)
+      setFromCore(false)
       setPeriod(current => periods[current] >= periods[imported.period] ? current : imported.period)
     } catch (error) {
       const detail = error instanceof Error && /[آ-ی]/.test(error.message) ? error.message : ""
@@ -105,17 +108,52 @@ export function PriceChart({ theme, session }: {
     }
   }
 
+  async function loadCore() {
+    if (session?.role !== "owner" || !coreDate) return
+    setLoading(true)
+    setMessage("")
+    try {
+      const response = await fetch("/v1/workspace/chart/XAUUSD.p/" + period + "/" + coreDate, {
+        headers: { Authorization: "Bearer " + session.access_token },
+        signal: AbortSignal.timeout(10000), cache: "no-store",
+      })
+      if (!response.ok) {
+        setMessage(response.status === 503 ? "مخزن نمودار تأییدشدهٔ Core هنوز تنظیم نشده است."
+          : response.status === 404 ? "برای این تاریخ و دوره نمودار تأییدشده موجود نیست."
+            : "دریافت نمودار تأییدشده ممکن نشد.")
+        return
+      }
+      const item = await response.json() as components["schemas"]["ChartSnapshot"]
+      setSource({
+        candles: item.candles.map(bar => ({ ...bar, time: bar.time as UTCTimestamp })),
+        period: item.timeframe, offsetSeconds: 0, synthetic: false,
+      })
+      setPeriod(item.timeframe)
+      setSourceIdentity(item.source_sha256)
+      setFromCore(true)
+      setPicked(null)
+      setReplay(null)
+    } catch { setMessage("ارتباط با Core برقرار نشد.") }
+    finally { setLoading(false) }
+  }
+
   return (
     <section className="chart" aria-labelledby="price-chart-title">
       <div className="chart-heading">
         <div>
           <h2 id="price-chart-title">نمودار کندلی</h2>
-          <p>{source.synthetic ? "نمونهٔ مصنوعی" : "پیش‌نمایش فایل محلی، بدون تأیید DST"}</p>
+          <p>{source.synthetic ? "نمونهٔ مصنوعی" : fromCore ? "نمودار تأییدشدهٔ Core، UTC" : "پیش‌نمایش فایل محلی، بدون تأیید DST"}</p>
         </div>
         <button type="button" className="theme" onClick={() => api.current?.timeScale().fitContent()}>
           بازنشانی زوم
         </button>
       </div>
+      {session?.role === "owner" && <div className="chart-fields">
+        <label>نماد Core<select dir="ltr"><option>XAUUSD.p</option></select></label>
+        <label>تاریخ UTC نمودار Core<input type="date" value={coreDate}
+          onChange={event => setCoreDate(event.target.value)} /></label>
+        <button type="button" disabled={!coreDate || loading} onClick={() => void loadCore()}>خواندن نمودار از Core</button>
+      </div>}
       <div className="chart-fields">
         <label>دورهٔ نمایش
           <select dir="ltr" value={period} onChange={event => {
@@ -176,7 +214,7 @@ export function PriceChart({ theme, session }: {
       {message && <p role="alert">{message}</p>}
       <AnnotationPanel key={sourceIdentity + period} picked={picked} synthetic={source.synthetic}
         sourceIdentity={sourceIdentity} session={session} offset={source.offsetSeconds} timeframe={period}
-        displayMarks={setMarks} />
+        displayMarks={setMarks} verifiedUtc={fromCore} />
     </section>
   )
 }

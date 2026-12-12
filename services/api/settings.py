@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     rate_window_seconds: int = Field(default=60, ge=1)
     static_dir: Path | None = None
     lake_root: Path | None = None
+    owner_chart_root: Path | None = None
     capture_status_file: Path | None = None
     auth_file: Path | None = Field(default=None, exclude=True, repr=False)
     auth_counter_file: Path | None = Field(default=None, exclude=True, repr=False)

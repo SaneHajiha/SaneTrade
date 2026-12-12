@@ -117,39 +117,6 @@
         "title": "AuditRow",
         "type": "object"
       },
-      "Candle": {
-        "properties": {
-          "close": {
-            "title": "Close",
-            "type": "integer"
-          },
-          "high": {
-            "title": "High",
-            "type": "integer"
-          },
-          "low": {
-            "title": "Low",
-            "type": "integer"
-          },
-          "open": {
-            "title": "Open",
-            "type": "integer"
-          },
-          "time": {
-            "title": "Time",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "time",
-          "open",
-          "high",
-          "low",
-          "close"
-        ],
-        "title": "Candle",
-        "type": "object"
-      },
       "CaptureStatus": {
         "properties": {
           "observation": {
@@ -244,6 +211,31 @@
           "price"
         ],
         "title": "ChartMark",
+        "type": "object"
+      },
+      "ChartSnapshot": {
+        "properties": {
+          "candles": {
+            "items": {
+              "$ref": "#/components/schemas/services__api__owner_chart__Candle"
+            },
+            "title": "Candles",
+            "type": "array"
+          },
+          "source_sha256": {
+            "title": "Source Sha256",
+            "type": "string"
+          },
+          "timeframe": {
+            "$ref": "#/components/schemas/services__api__owner_chart__Frame"
+          }
+        },
+        "required": [
+          "source_sha256",
+          "timeframe",
+          "candles"
+        ],
+        "title": "ChartSnapshot",
         "type": "object"
       },
       "ChunkPage": {
@@ -524,74 +516,6 @@
           "atr_ticks"
         ],
         "title": "Draft",
-        "type": "object"
-      },
-      "Frame": {
-        "properties": {
-          "box_created_time": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Box Created Time"
-          },
-          "box_lower": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Box Lower"
-          },
-          "box_upper": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Box Upper"
-          },
-          "box_version": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Box Version"
-          },
-          "candle": {
-            "$ref": "#/components/schemas/Candle"
-          },
-          "events": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Events",
-            "type": "array"
-          }
-        },
-        "required": [
-          "candle",
-          "events",
-          "box_version",
-          "box_lower",
-          "box_upper",
-          "box_created_time"
-        ],
-        "title": "Frame",
         "type": "object"
       },
       "HTTPValidationError": {
@@ -1019,7 +943,7 @@
           },
           "frames": {
             "items": {
-              "$ref": "#/components/schemas/Frame"
+              "$ref": "#/components/schemas/services__api__research_preview__Frame"
             },
             "title": "Frames",
             "type": "array"
@@ -1677,6 +1601,154 @@
         ],
         "title": "Version",
         "type": "object"
+      },
+      "services__api__owner_chart__Candle": {
+        "additionalProperties": false,
+        "properties": {
+          "close": {
+            "exclusiveMinimum": 0.0,
+            "title": "Close",
+            "type": "number"
+          },
+          "high": {
+            "exclusiveMinimum": 0.0,
+            "title": "High",
+            "type": "number"
+          },
+          "low": {
+            "exclusiveMinimum": 0.0,
+            "title": "Low",
+            "type": "number"
+          },
+          "open": {
+            "exclusiveMinimum": 0.0,
+            "title": "Open",
+            "type": "number"
+          },
+          "time": {
+            "title": "Time",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "time",
+          "open",
+          "high",
+          "low",
+          "close"
+        ],
+        "title": "Candle",
+        "type": "object"
+      },
+      "services__api__owner_chart__Frame": {
+        "enum": [
+          "M1",
+          "M15",
+          "H1",
+          "H4"
+        ],
+        "type": "string"
+      },
+      "services__api__research_preview__Candle": {
+        "properties": {
+          "close": {
+            "title": "Close",
+            "type": "integer"
+          },
+          "high": {
+            "title": "High",
+            "type": "integer"
+          },
+          "low": {
+            "title": "Low",
+            "type": "integer"
+          },
+          "open": {
+            "title": "Open",
+            "type": "integer"
+          },
+          "time": {
+            "title": "Time",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "time",
+          "open",
+          "high",
+          "low",
+          "close"
+        ],
+        "title": "Candle",
+        "type": "object"
+      },
+      "services__api__research_preview__Frame": {
+        "properties": {
+          "box_created_time": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Box Created Time"
+          },
+          "box_lower": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Box Lower"
+          },
+          "box_upper": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Box Upper"
+          },
+          "box_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Box Version"
+          },
+          "candle": {
+            "$ref": "#/components/schemas/services__api__research_preview__Candle"
+          },
+          "events": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Events",
+            "type": "array"
+          }
+        },
+        "required": [
+          "candle",
+          "events",
+          "box_version",
+          "box_lower",
+          "box_upper",
+          "box_created_time"
+        ],
+        "title": "Frame",
+        "type": "object"
       }
     }
   },
@@ -2110,6 +2182,71 @@
           }
         },
         "summary": "Audit"
+      }
+    },
+    "/v1/workspace/chart/{symbol}/{period}/{day}": {
+      "get": {
+        "operationId": "owner_chart_v1_workspace_chart__symbol___period___day__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "symbol",
+            "required": true,
+            "schema": {
+              "const": "XAUUSD.p",
+              "title": "Symbol",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "period",
+            "required": true,
+            "schema": {
+              "enum": [
+                "M1",
+                "M15",
+                "H1",
+                "H4"
+              ],
+              "title": "Period",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "day",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "title": "Day",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChartSnapshot"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Owner Chart"
       }
     },
     "/v1/workspace/owner-fixtures": {

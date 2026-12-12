@@ -27,12 +27,13 @@ def main() -> None:
     token = SecretStr(getpass.getpass("توکن ربات: "))
     code = secrets.token_hex(12)
     print("در گفت‌وگوی خصوصی با همین ربات این پیام را وارد کنید: /start " + code)
-    input("پس از فرستادن پیام توسط خودتان Enter را بزنید: ")
+    if getpass.getpass("پس از ارسال پیام در خود ربات، اینجا فقط Enter بزنید: "):
+        raise SystemExit("اینجا متنی وارد نشود. برای اتصال دوباره تلاش کنید.")
     try:
         chat = Bot(args.provider, token, None).discover(code)
     except (OSError, ValueError):
         raise SystemExit("اعتبار ربات یا مقصد خصوصی احراز نشد. هیچ فایلی نوشته نشد.") from None
-    if input("مقصد خصوصی کشف شد. برای ثبت واژهٔ YES را وارد کنید: ") != "YES":
+    if getpass.getpass("مقصد خصوصی کشف شد. برای ثبت واژهٔ YES را وارد کنید: ") != "YES":
         raise SystemExit("ثبت مقصد لغو شد.")
     write_private(
         args.config,

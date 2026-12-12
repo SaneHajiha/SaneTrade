@@ -24,6 +24,7 @@ from services.api.holdout import seal as seal_holdout
 from services.api.main import make_app
 from services.api.outbox import claim, deliver, enqueue, run_next
 from services.api.owner_fixtures import OwnerFixture, ReviewedFixture, fixture_signature
+from services.api.research_worker import step as work_step
 from services.api.settings import Settings
 from services.api.structure_journal import append_structure, box_as_of
 from services.api.telemetry import queue_metrics
@@ -160,6 +161,12 @@ def test_workspace_versions_resume_checkpoint_and_access(database, tmp_path, mon
         assert len(client.get("/v1/workspace/audit", headers=owner).json()) == 7
         with engine.connect() as conn:
             assert first_invalid_index(conn) is None
+
+        queued = {**body, "id": str(uuid4()), "candidates": 51}
+        assert client.post(route, json=queued, headers=owner).status_code == 201
+        assert [work_step(engine) for _ in range(4)] == [True, True, True, False]
+        completed = client.get(route, headers=owner).json()
+        assert next(row for row in completed if row["id"] == queued["id"])["position"] == 51
 
         assert (
             client.post("/v1/workspace/ai/runs", json={"panel": "live"}, headers=viewer).status_code

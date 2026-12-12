@@ -209,6 +209,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/workspace/chart/{symbol}/{period}/{day}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Owner Chart */
+        get: operations["owner_chart_v1_workspace_chart__symbol___period___day__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/workspace/owner-fixtures": {
         parameters: {
             query?: never;
@@ -337,19 +354,6 @@ export interface components {
              */
             occurred_at: string;
         };
-        /** Candle */
-        Candle: {
-            /** Close */
-            close: number;
-            /** High */
-            high: number;
-            /** Low */
-            low: number;
-            /** Open */
-            open: number;
-            /** Time */
-            time: number;
-        };
         /** CaptureStatus */
         CaptureStatus: {
             observation?: components["schemas"]["Observation"] | null;
@@ -379,6 +383,14 @@ export interface components {
             label: components["schemas"]["Marker"];
             /** Price */
             price: string;
+        };
+        /** ChartSnapshot */
+        ChartSnapshot: {
+            /** Candles */
+            candles: components["schemas"]["services__api__owner_chart__Candle"][];
+            /** Source Sha256 */
+            source_sha256: string;
+            timeframe: components["schemas"]["services__api__owner_chart__Frame"];
         };
         /** ChunkPage */
         ChunkPage: {
@@ -483,20 +495,6 @@ export interface components {
             spread_ticks: number;
             /** Title */
             title: string;
-        };
-        /** Frame */
-        Frame: {
-            /** Box Created Time */
-            box_created_time: number | null;
-            /** Box Lower */
-            box_lower: number | null;
-            /** Box Upper */
-            box_upper: number | null;
-            /** Box Version */
-            box_version: number | null;
-            candle: components["schemas"]["Candle"];
-            /** Events */
-            events: string[];
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -654,7 +652,7 @@ export interface components {
             /** Fixed Synthetic Net R */
             fixed_synthetic_net_r: string | null;
             /** Frames */
-            frames: components["schemas"]["Frame"][];
+            frames: components["schemas"]["services__api__research_preview__Frame"][];
             /** Monte Carlo Drawdown R95 */
             monte_carlo_drawdown_r95: number;
             /** Monte Carlo Paths */
@@ -943,6 +941,48 @@ export interface components {
             spread_ticks: number;
             /** Title */
             title: string;
+        };
+        /** Candle */
+        services__api__owner_chart__Candle: {
+            /** Close */
+            close: number;
+            /** High */
+            high: number;
+            /** Low */
+            low: number;
+            /** Open */
+            open: number;
+            /** Time */
+            time: number;
+        };
+        /** @enum {string} */
+        services__api__owner_chart__Frame: "M1" | "M15" | "H1" | "H4";
+        /** Candle */
+        services__api__research_preview__Candle: {
+            /** Close */
+            close: number;
+            /** High */
+            high: number;
+            /** Low */
+            low: number;
+            /** Open */
+            open: number;
+            /** Time */
+            time: number;
+        };
+        /** Frame */
+        services__api__research_preview__Frame: {
+            /** Box Created Time */
+            box_created_time: number | null;
+            /** Box Lower */
+            box_lower: number | null;
+            /** Box Upper */
+            box_upper: number | null;
+            /** Box Version */
+            box_version: number | null;
+            candle: components["schemas"]["services__api__research_preview__Candle"];
+            /** Events */
+            events: string[];
         };
     };
     responses: never;
@@ -1328,6 +1368,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AuditRow"][];
+                };
+            };
+        };
+    };
+    owner_chart_v1_workspace_chart__symbol___period___day__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                symbol: "XAUUSD.p";
+                period: "M1" | "M15" | "H1" | "H4";
+                day: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChartSnapshot"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

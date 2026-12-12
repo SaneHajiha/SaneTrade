@@ -74,6 +74,7 @@ def make_app(settings: Settings | None = None) -> FastAPI:
                 app.state.engine.dispose()
 
     app = FastAPI(title="SaneTrade API", version="0.1.0", lifespan=lifespan)
+    app.state.settings = config
     app.include_router(workspace_router)
     requests: dict[str, deque[float]] = defaultdict(deque)
 

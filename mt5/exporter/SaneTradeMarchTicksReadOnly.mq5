@@ -7,7 +7,7 @@ input int InpMinutes = 60;
 
 void OnStart()
 {
-   if(InpSymbol != "XAUUSD.p" || InpMinutes < 1 || InpMinutes > 60)
+   if(InpSymbol != "XAUUSD.p" || InpMinutes < 1 || InpMinutes > 10080)
       return;
    if(AccountInfoInteger(ACCOUNT_TRADE_MODE) != ACCOUNT_TRADE_MODE_DEMO
       || AccountInfoInteger(ACCOUNT_TRADE_ALLOWED) != 0
@@ -22,10 +22,6 @@ void OnStart()
       return;
    ulong first = (ulong)InpBrokerLabel * 1000;
    ulong last = first + (ulong)InpMinutes * 60000 - 1;
-   MqlTick sample[];
-   ResetLastError();
-   int count = CopyTicksRange(InpSymbol,sample,COPY_TICKS_ALL,first,last);
-   int failure = GetLastError();
    string name = "SaneTrade_MarchReadOnly_" + IntegerToString((long)TimeGMT()) + "_"
                  + IntegerToString((long)GetTickCount64()) + ".csv";
    if(FileIsExist(name,FILE_COMMON))
@@ -36,19 +32,34 @@ void OnStart()
       Print("SaneTrade cannot create private probe output");
       return;
    }
-   int valid = 0;
+   long valid = 0;
+   int empty_hours = 0;
+   int api_errors = 0;
    FileWrite(file,"native_msc","bid","ask","last","volume","volume_real","flags");
-   for(int index=0; index<count; index++)
+   MqlTick sample[];
+   for(ulong lower=first; lower<=last && !IsStopped(); lower+=3600000)
    {
-      if((ulong)sample[index].time_msc < first || (ulong)sample[index].time_msc > last)
-         continue;
-      FileWrite(file,sample[index].time_msc,DoubleToString(sample[index].bid,8),
-                DoubleToString(sample[index].ask,8),DoubleToString(sample[index].last,8),
-                sample[index].volume,DoubleToString(sample[index].volume_real,8),
-                sample[index].flags);
-      valid++;
+      ulong upper = lower + 3599999;
+      if(upper>last)
+         upper=last;
+      ResetLastError();
+      int count=CopyTicksRange(InpSymbol,sample,COPY_TICKS_ALL,lower,upper);
+      if(count<=0)
+         empty_hours++;
+      if(count<0 || GetLastError()!=0)
+         api_errors++;
+      for(int index=0; index<count; index++)
+      {
+         if((ulong)sample[index].time_msc < lower || (ulong)sample[index].time_msc > upper)
+            continue;
+         FileWrite(file,sample[index].time_msc,DoubleToString(sample[index].bid,8),
+                   DoubleToString(sample[index].ask,8),DoubleToString(sample[index].last,8),
+                   sample[index].volume,DoubleToString(sample[index].volume_real,8),
+                   sample[index].flags);
+         valid++;
+      }
    }
    FileClose(file);
-   Print("SaneTrade March private export completed. API result=",count,
-         " in-range rows=",valid," last-error=",failure);
+   Print("SaneTrade March export stopped=",IsStopped()," rows=",valid,
+         " empty hourly requests=",empty_hours," API errors=",api_errors);
 }

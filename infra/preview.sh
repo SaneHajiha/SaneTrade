@@ -10,6 +10,9 @@ compose=(docker compose --project-name sanetrade-preview -f compose.preview.yaml
 if [[ "${SANETRADE_PREVIEW_ENABLE_AUTH:-0}" == 1 ]]; then
   compose+=(-f compose.preview-auth.yaml)
 fi
+if [[ "${SANETRADE_PREVIEW_ENABLE_WORKER:-0}" == 1 ]]; then
+  compose+=(-f compose.preview-worker.yaml)
+fi
 
 case "${1:-}" in
   up)
@@ -18,6 +21,9 @@ case "${1:-}" in
     "${compose[@]}" run --rm --no-deps -T --interactive=false \
       panel /app/.venv/bin/alembic upgrade head </dev/null
     "${compose[@]}" up -d --no-build --wait panel
+    if [[ "${SANETRADE_PREVIEW_ENABLE_WORKER:-0}" == 1 ]]; then
+      "${compose[@]}" up -d --no-build researcher
+    fi
     ;;
   verify)
     for path in health ready v1/capture-status; do
@@ -26,7 +32,7 @@ case "${1:-}" in
     done
     ;;
   stop)
-    "${compose[@]}" stop panel db
+    "${compose[@]}" stop
     ;;
   *)
     printf 'Usage: %s up|verify|stop\n' "$0" >&2

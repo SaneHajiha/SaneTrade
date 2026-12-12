@@ -16,10 +16,11 @@ type Reviewed = components["schemas"]["ReviewedFixture"]
 type Session = components["schemas"]["LoginResult"]
 
 export function AnnotationPanel({
-  picked, synthetic, sourceIdentity, session, offset, timeframe, displayMarks,
+  picked, synthetic, sourceIdentity, session, offset, timeframe, displayMarks, verifiedUtc,
 }: {
   picked: Pick | null; synthetic: boolean; sourceIdentity: string;
   session: Session | null; offset: number; timeframe: Period; displayMarks: (marks: Mark[]) => void
+  verifiedUtc: boolean
 }) {
   const [marks, setMarks] = useState<Mark[]>([])
   const [start, setStart] = useState<number | null>(null)
@@ -51,7 +52,7 @@ export function AnnotationPanel({
 
   const data = {
     schema_version: 1, source: synthetic ? "SYNTHETIC" : "OWNER_REFERENCE",
-    time_basis: "UNVERIFIED_DST", source_sha256: sourceIdentity,
+    time_basis: verifiedUtc ? "EXPLICIT_UTC" : "UNVERIFIED_DST", source_sha256: sourceIdentity,
     input_offset_seconds: offset, timeframe, direction, rationale: reason.trim(),
     from_time: start, through_time: end, marks, parent_id: parent,
   }
@@ -69,7 +70,7 @@ export function AnnotationPanel({
 
   async function approve() {
     if (!owner || synthetic || !complete || busy ||
-      !window.confirm("این نمونهٔ مرجع با زمان تأییدنشده و یادداشت شما در پایگاه خصوصی ثبت شود؟")) return
+      !window.confirm("این نمونهٔ مرجع و یادداشت شما در پایگاه خصوصی ثبت شود؟")) return
     setBusy(true)
     setMessage("")
     try {
@@ -152,6 +153,7 @@ export function AnnotationPanel({
           <button type="button" disabled={busy} onClick={() => void recover()}>بازیابی نسخه‌های این فایل</button>
         </>}
       </div>
+      {saved.length > 0 && <p>تعداد نمونه‌های ثبت‌شده برای این منبع {saved.filter(item => !item.parent_id).length}</p>}
       {saved.map(record => <p key={record.id}>نسخهٔ {record.version} · <bdi>{record.id}</bdi>{" "}
         <button type="button" onClick={() => revise(record)}>آماده‌سازی نسخهٔ بعدی</button>{" "}
         <button type="button" onClick={() => download(record)}>دریافت JSON با امضای ثبت مالک</button></p>)}
