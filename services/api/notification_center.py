@@ -1,5 +1,6 @@
 """Owner selections for provisioned destinations, with no transport capability."""
 
+from datetime import datetime
 from pathlib import Path
 from typing import Literal
 
@@ -46,6 +47,7 @@ class DeliveryRecord(BaseModel):
     incident: str
     state: Literal["queued", "sending", "sent", "expired", "failed", "unknown"]
     attempts: int = Field(ge=0)
+    created_at: datetime | None = None
 
 
 class DeliveryHistory(BaseModel):

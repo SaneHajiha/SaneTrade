@@ -261,6 +261,144 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/workspace/notifications/recipients": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Recipients */
+        get: operations["recipients_v1_workspace_notifications_recipients_get"];
+        put?: never;
+        /** Create Recipient */
+        post: operations["create_recipient_v1_workspace_notifications_recipients_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspace/notifications/recipients/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Publish */
+        post: operations["publish_v1_workspace_notifications_recipients_publish_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspace/notifications/recipients/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Update Recipient */
+        put: operations["update_recipient_v1_workspace_notifications_recipients__key__put"];
+        post?: never;
+        /** Delete Recipient */
+        delete: operations["delete_recipient_v1_workspace_notifications_recipients__key__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspace/notifications/recipients/{key}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** History */
+        get: operations["history_v1_workspace_notifications_recipients__key__history_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspace/notifications/recipients/{key}/{channel}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Revoke */
+        delete: operations["revoke_v1_workspace_notifications_recipients__key___channel__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspace/notifications/recipients/{key}/{channel}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve */
+        post: operations["approve_v1_workspace_notifications_recipients__key___channel__approve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspace/notifications/recipients/{key}/{channel}/invite": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Invite */
+        post: operations["invite_v1_workspace_notifications_recipients__key___channel__invite_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspace/notifications/recipients/{key}/{channel}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Queue Test */
+        post: operations["queue_test_v1_workspace_notifications_recipients__key___channel__test_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/workspace/owner-fixtures": {
         parameters: {
             query?: never;
@@ -403,6 +541,8 @@ export interface components {
              */
             status: "unavailable" | "stale" | "degraded" | "active";
         };
+        /** @enum {string} */
+        Channel: "bale" | "telegram";
         /** ChannelPreferences */
         ChannelPreferences: {
             /**
@@ -582,6 +722,8 @@ export interface components {
              * @enum {string}
              */
             channel: "bale" | "telegram";
+            /** Created At */
+            created_at?: string | null;
             /** Incident */
             incident: string;
             /**
@@ -619,6 +761,16 @@ export interface components {
              */
             status: "ok";
         };
+        /** Invitation */
+        Invitation: {
+            /** Command */
+            command: string;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+        };
         /** LoginBody */
         LoginBody: {
             /**
@@ -644,6 +796,13 @@ export interface components {
         };
         /** @enum {string} */
         Marker: "A" | "B" | "BOX_HIGH" | "BOX_LOW" | "BOS" | "CHOCH" | "MITIGATION" | "DISCOUNT" | "VALID_CANDLE" | "INVALID_CANDLE" | "SWING" | "REJECT" | "ENTRY" | "SL" | "TP";
+        /** MonthlyHealth */
+        MonthlyHealth: {
+            /** Day */
+            day: number;
+            /** Tehran Time */
+            tehran_time: string;
+        };
         /** NotificationPreferences */
         NotificationPreferences: {
             /**
@@ -769,6 +928,28 @@ export interface components {
              */
             correlation_id: string;
         };
+        /** Publication */
+        Publication: {
+            /**
+             * Confirmed
+             * @constant
+             */
+            confirmed: true;
+            /** Content */
+            content: string;
+            /**
+             * Event Key
+             * Format: uuid
+             */
+            event_key: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "CHART_IMAGE" | "AI_ANALYSIS" | "TRADE_REPORT";
+            /** Png */
+            png?: string | null;
+        };
         /** Readiness */
         Readiness: {
             /**
@@ -781,6 +962,69 @@ export interface components {
              * @enum {string}
              */
             status: "ready" | "degraded";
+        };
+        /** Recipient */
+        Recipient: {
+            /**
+             * Access
+             * @default receiver
+             * @enum {string}
+             */
+            access: "receiver" | "technical_only";
+            /** Channels */
+            channels: {
+                [key: string]: "invited" | "pending" | "approved";
+            };
+            /** Daily Tehran */
+            daily_tehran?: string | null;
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /**
+             * Enabled
+             * @default false
+             */
+            enabled: boolean;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            monthly?: components["schemas"]["MonthlyHealth"] | null;
+            /** Name */
+            name: string;
+            /** Topics */
+            topics?: components["schemas"]["Topic"][];
+            weekly?: components["schemas"]["WeeklyHealth"] | null;
+        };
+        /** RecipientDraft */
+        RecipientDraft: {
+            /**
+             * Access
+             * @default receiver
+             * @enum {string}
+             */
+            access: "receiver" | "technical_only";
+            /** Daily Tehran */
+            daily_tehran?: string | null;
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /**
+             * Enabled
+             * @default false
+             */
+            enabled: boolean;
+            monthly?: components["schemas"]["MonthlyHealth"] | null;
+            /** Name */
+            name: string;
+            /** Topics */
+            topics?: components["schemas"]["Topic"][];
+            weekly?: components["schemas"]["WeeklyHealth"] | null;
         };
         /** ResearchPreview */
         ResearchPreview: {
@@ -1049,6 +1293,21 @@ export interface components {
             /** Target Ticks */
             target_ticks: number;
         };
+        /** TestRequest */
+        TestRequest: {
+            /**
+             * Confirmed
+             * @constant
+             */
+            confirmed: true;
+            /**
+             * Event Key
+             * Format: uuid
+             */
+            event_key: string;
+        };
+        /** @enum {string} */
+        Topic: "buy_signal" | "sell_signal" | "chart_image" | "ai_analysis" | "trade_report" | "daily_report" | "weekly_report" | "monthly_report" | "sl_alert" | "tp_alert" | "technical" | "health";
         /** ValidationError */
         ValidationError: {
             /** Context */
@@ -1634,6 +1893,319 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DeliveryHistory"];
+                };
+            };
+        };
+    };
+    recipients_v1_workspace_notifications_recipients_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Recipient"][];
+                };
+            };
+        };
+    };
+    create_recipient_v1_workspace_notifications_recipients_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecipientDraft"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Recipient"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    publish_v1_workspace_notifications_recipients_publish_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Publication"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_recipient_v1_workspace_notifications_recipients__key__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecipientDraft"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Recipient"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_recipient_v1_workspace_notifications_recipients__key__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    history_v1_workspace_notifications_recipients__key__history_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeliveryHistory"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    revoke_v1_workspace_notifications_recipients__key___channel__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+                channel: "bale" | "telegram";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Recipient"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    approve_v1_workspace_notifications_recipients__key___channel__approve_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+                channel: "bale" | "telegram";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Recipient"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    invite_v1_workspace_notifications_recipients__key___channel__invite_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+                channel: "bale" | "telegram";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Invitation"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    queue_test_v1_workspace_notifications_recipients__key___channel__test_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+                channel: "bale" | "telegram";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TestRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

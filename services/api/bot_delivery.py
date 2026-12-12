@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from time import time
 from typing import Any, Literal
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from pydantic import SecretStr
 
@@ -25,7 +25,8 @@ HEALTH_LABELS: dict[Health, str] = {
     "stale": "به‌روزرسانی با تأخیر",
     "unavailable": "در دسترس نیست",
 }
-METHODS = frozenset({"getMe", "getUpdates", "sendMessage"})
+METHODS = frozenset({"getMe", "getUpdates", "sendMessage", "sendPhoto"})
+type BotPayload = dict[str, int | str | bytes]
 
 
 class RetryLater(OSError):
@@ -40,10 +41,37 @@ class ProviderRejected(OSError):
         self.status = status
 
 
-def bot_http(host: str, path: str, payload: dict[str, int | str]) -> dict[str, Any]:
+def _wire(payload: BotPayload) -> tuple[str, bytes]:
+    if "photo" in payload:
+        image = payload["photo"]
+        if not isinstance(image, bytes):
+            raise ValueError("Expected bounded chart image bytes")
+        boundary = uuid4().hex
+        prefix = b""
+        for field in ("chat_id", "caption"):
+            value = payload[field]
+            if isinstance(value, bytes):
+                raise ValueError("Invalid photo field")
+            prefix += (
+                f'--{boundary}\r\nContent-Disposition: form-data; name="{field}"\r\n\r\n{value}\r\n'
+            ).encode()
+        prefix += (
+            f"--{boundary}\r\n"
+            'Content-Disposition: form-data; name="photo"; filename="chart.png"\r\n'
+            "Content-Type: image/png\r\n\r\n"
+        ).encode()
+        return (
+            "multipart/form-data; boundary=" + boundary,
+            prefix + image + f"\r\n--{boundary}--\r\n".encode(),
+        )
+    return "application/json", json.dumps(payload).encode()
+
+
+def bot_http(host: str, path: str, payload: BotPayload) -> dict[str, Any]:
     try:
+        content_type, request = _wire(payload)
         with closing(http.client.HTTPSConnection(host, timeout=15)) as conn:
-            conn.request("POST", path, json.dumps(payload), {"Content-Type": "application/json"})
+            conn.request("POST", path, request, {"Content-Type": content_type})
             with conn.getresponse() as response:
                 status = response.status
                 body = response.read(64 * 1024 + 1)
@@ -72,9 +100,9 @@ class Bot:
     channel: Channel
     token: SecretStr
     approved_chat: int | None
-    transport: Callable[[str, str, dict[str, int | str]], dict[str, Any]] = bot_http
+    transport: Callable[[str, str, BotPayload], dict[str, Any]] = bot_http
 
-    def _invoke(self, method: str, arguments: dict[str, int | str]) -> Any:
+    def _invoke(self, method: str, arguments: BotPayload) -> Any:
         secret = self.token.get_secret_value()
         if method not in METHODS or not re.fullmatch(r"[0-9]{1,32}:[A-Za-z0-9_-]{8,128}", secret):
             raise ValueError("Invalid bot configuration")
@@ -108,19 +136,60 @@ class Bot:
             raise OSError("The private ownership challenge has not resolved to one chat")
         return int(matches.pop())
 
-    def send(self, key: UUID, incident: Incident, health: Health | None = None) -> int:
+    def poll_invitations(self, offset: int) -> tuple[int, list[tuple[str, int]]]:
+        updates = self._invoke("getUpdates", {"offset": offset, "limit": 20, "timeout": 0})
+        if not isinstance(updates, list) or len(updates) > 20:
+            raise OSError("Invalid bot update envelope")
+        invitations = []
+        for update in updates:
+            if not isinstance(update, dict) or type(update.get("update_id")) is not int:
+                raise OSError("Invalid bot update cursor")
+            ident = update["update_id"]
+            if ident < offset:
+                continue
+            offset = ident + 1
+            message = update.get("message")
+            if not isinstance(message, dict):
+                continue
+            chat, sender = message.get("chat"), message.get("from")
+            content = message.get("text")
+            if (
+                isinstance(chat, dict)
+                and chat.get("type") == "private"
+                and type(chat.get("id")) is int
+                and 0 < chat["id"] < 2**63
+                and isinstance(sender, dict)
+                and sender.get("id") == chat["id"]
+                and sender.get("is_bot") is not True
+                and isinstance(content, str)
+                and (match := re.fullmatch(r"/start ([a-f0-9]{36})", content))
+            ):
+                invitations.append((match[1], chat["id"]))
+        return offset, invitations
+
+    def send(
+        self,
+        key: UUID,
+        incident: Incident,
+        health: Health | None = None,
+        *,
+        content: str | None = None,
+        image: bytes | None = None,
+    ) -> int:
         if self.approved_chat is None:
             raise ValueError("A private destination must be explicitly configured")
         body = TEMPLATES[incident]
         if health is not None:
             body += "\nوضعیت هنگام ثبت گزارش: " + HEALTH_LABELS[health]
-        receipt = self._invoke(
-            "sendMessage",
-            {
-                "chat_id": self.approved_chat,
-                "text": body + "\nشناسهٔ رخداد " + str(key),
-            },
-        )
+        if content:
+            body += "\n" + content
+        body += "\nشناسهٔ رخداد " + str(key)
+        if image is None:
+            receipt = self._invoke("sendMessage", {"chat_id": self.approved_chat, "text": body})
+        else:
+            receipt = self._invoke(
+                "sendPhoto", {"chat_id": self.approved_chat, "caption": body, "photo": image}
+            )
         if not isinstance(receipt, dict) or type(receipt.get("message_id")) is not int:
             raise OSError("Provider did not return a valid receipt")
         return int(receipt["message_id"])

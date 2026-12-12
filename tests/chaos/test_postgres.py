@@ -1,16 +1,20 @@
 import json
 import secrets
-from base64 import b32encode
+import struct
+import zlib
+from base64 import b32encode, b64encode
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from time import sleep, time
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
 from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
+from pydantic import SecretStr
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
@@ -18,12 +22,14 @@ from packages.strategy_core.structure import BoxVersion, StructureEvent
 from services.api import research_jobs
 from services.api.audit import append_event, first_invalid_index
 from services.api.auth import password_verifier, totp_value
+from services.api.bot_delivery import Bot, ProviderRejected
 from services.api.db import connect
 from services.api.holdout import claim as claim_holdout
 from services.api.holdout import seal as seal_holdout
 from services.api.main import make_app
 from services.api.outbox import claim, deliver, enqueue, run_next
 from services.api.owner_fixtures import OwnerFixture, ReviewedFixture, fixture_signature
+from services.api.recipient_dispatch import poll, send_one
 from services.api.research_worker import step as work_step
 from services.api.settings import Settings
 from services.api.structure_journal import append_structure, box_as_of
@@ -85,6 +91,119 @@ def test_migration_both_directions_and_readiness(database):
     migrate("head")
     with engine.connect() as conn:
         assert conn.execute(text("SELECT count(*) FROM roles")).scalar_one() == 4
+
+
+def test_recipient_owner_approval_publication_dedup_and_isolation(database, monkeypatch):
+    settings, engine, _ = database
+    settings = settings.model_copy(update={"notification_activation_enabled": True})
+    monkeypatch.setattr("services.api.main.connect", lambda settings: engine)
+    owner_session, viewer_session = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
+    owner = {"Authorization": "Bearer " + owner_session}
+    viewer = {"Authorization": "Bearer " + viewer_session}
+    base = "/v1/workspace/notifications/recipients"
+    deliveries, updates = [], []
+
+    def transport(host, path, body):
+        if path.endswith("/getUpdates"):
+            return {"ok": True, "result": updates}
+        deliveries.append(body)
+        if body["chat_id"] == 201:
+            raise ProviderRejected(403)
+        return {"ok": True, "result": {"message_id": 88}}
+
+    fake = Bot("telegram", SecretStr("123456:synthetic_fixture"), 900, transport)
+    app = make_app(settings)
+    with TestClient(app) as client:
+        app.state.auth = SimpleNamespace(
+            role={owner_session: "owner", viewer_session: "viewer"}.get
+        )
+        assert client.get(base).status_code == 403
+        assert client.post(base, json={"name": "Viewer"}, headers=viewer).status_code == 403
+        ids = []
+        body = {"name": "نمونه دعوت", "topics": ["ai_analysis", "chart_image"], "enabled": True}
+        for i, chat in enumerate((201, 202), 1):
+            entry = client.post(base, json=body, headers=owner).json()
+            key = entry["id"]
+            ids.append(key)
+            assert entry["enabled"] is False
+            invite = base + f"/{key}/telegram/invite"
+            command = client.post(invite, headers=owner).json()["command"]
+            updates[:] = [
+                {
+                    "update_id": i * 10 + offset,
+                    "message": {
+                        "text": command,
+                        "chat": {"type": mode, "id": target},
+                        "from": {"id": target, "is_bot": False},
+                    },
+                }
+                for offset, (mode, target) in enumerate(
+                    (("group", chat), ("private", 900), ("private", chat))
+                )
+            ]
+            poll(engine, fake)
+            poll(engine, fake)
+            entry = next(
+                item for item in client.get(base, headers=owner).json() if item["id"] == key
+            )
+            assert entry["channels"] == {"telegram": "pending"}
+            assert "chat" not in repr(entry) and command not in repr(entry)
+            test_addr = base + f"/{key}/telegram/test"
+            test_body = {"event_key": str(uuid4()), "confirmed": True}
+            assert client.post(test_addr, json=test_body, headers=owner).status_code == 409
+            assert client.post(base + f"/{key}/telegram/approve", headers=owner).status_code == 200
+            assert client.put(base + "/" + key, json=body, headers=owner).status_code == 200
+            assert client.post(test_addr, json=test_body, headers=owner).status_code == 202
+            assert client.post(test_addr, json=test_body, headers=owner).status_code == 202
+        assert send_one(engine, fake) and send_one(engine, fake)
+        assert not send_one(engine, fake)
+        assert [row["chat_id"] for row in deliveries] == [201, 202]
+        publication = dict(
+            event_key=str(uuid4()), confirmed=True, kind="AI_ANALYSIS", content="نمونه پژوهشی"
+        )
+        for _ in range(2):
+            assert (
+                client.post(base + "/publish", json=publication, headers=owner).status_code == 202
+            )
+        assert (
+            client.post(
+                base + "/publish", json={**publication, "content": "تغییر"}, headers=owner
+            ).status_code
+            == 409
+        )
+        assert client.delete(base + f"/{ids[0]}/telegram", headers=owner).status_code == 200
+        assert send_one(engine, fake) and not send_one(engine, fake)
+        assert [row["chat_id"] for row in deliveries] == [201, 202, 202]
+        history = client.get(base + f"/{ids[1]}/history", headers=owner).json()
+        assert [item["state"] for item in history["records"]] == ["sent", "sent"]
+        assert history["records"][0]["incident"] == "AI_ANALYSIS"
+
+        def chunk(name, data):
+            return (
+                struct.pack(">I", len(data))
+                + name
+                + data
+                + struct.pack(">I", zlib.crc32(name + data))
+            )
+
+        png = (
+            b"\x89PNG\r\n\x1a\n"
+            + chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(b"\0\xff\0\0"))
+            + chunk(b"IEND", b"")
+        )
+        photo = {
+            **publication,
+            "event_key": str(uuid4()),
+            "kind": "CHART_IMAGE",
+            "png": b64encode(png).decode(),
+        }
+        assert client.post(base + "/publish", json=photo, headers=owner).status_code == 202
+        assert send_one(engine, fake) and not send_one(engine, fake)
+        assert deliveries[-1]["photo"] == png
+        assert deliveries[-1]["chat_id"] == 202
+        assert client.delete(base + "/" + ids[1], headers=owner).status_code == 204
+        assert len(client.get(base, headers=owner).json()) == 1
 
 
 def test_workspace_versions_resume_checkpoint_and_access(database, tmp_path, monkeypatch):

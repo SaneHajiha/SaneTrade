@@ -1,4 +1,5 @@
 import { useState } from "react"
+import { RecipientManager } from "./RecipientManager"
 import type { components } from "./api-schema"
 
 const kinds = {
@@ -110,5 +111,6 @@ export function NotificationCenter({ token }: { token: string }) {
         {" · "}{states[item.state]} · {item.attempts} تلاش</li>)}
     </ul> : <p>رکورد تحویلی موجود نیست.</p>)}
     {message && <p role="status">{message}</p>}
+    <RecipientManager token={token} live={values?.activation_available ?? false} />
   </section>
 }

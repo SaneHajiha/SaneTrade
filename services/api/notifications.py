@@ -26,6 +26,10 @@ type Incident = Literal[
     "CORE_STATUS_UNAVAILABLE",
     "DAILY_HEALTH",
     "WEEKLY_HEALTH",
+    "MONTHLY_HEALTH",
+    "CHART_IMAGE",
+    "AI_ANALYSIS",
+    "TRADE_REPORT",
     "TEST",
 ]
 TEMPLATES: dict[Incident, str] = {
@@ -37,6 +41,10 @@ TEMPLATES: dict[Incident, str] = {
     "CORE_STATUS_UNAVAILABLE": "سامانهٔ اعلان به وضعیت پایش Core دسترسی ندارد.",
     "DAILY_HEALTH": "گزارش روزانهٔ سلامت ضبط و انتقال SaneTrade",
     "WEEKLY_HEALTH": "گزارش هفتگی سلامت ضبط و انتقال SaneTrade",
+    "MONTHLY_HEALTH": "گزارش ماهانه سلامت ضبط و انتقال SaneTrade",
+    "CHART_IMAGE": "تصویر پژوهشی نمودار",
+    "AI_ANALYSIS": "یادداشت پژوهشی هوش مصنوعی",
+    "TRADE_REPORT": "خلاصهٔ پژوهشی معاملات مجازی",
     "TEST": "پیام آزمایشی SaneTrade برای تأیید مقصد خصوصی.",
 }
 

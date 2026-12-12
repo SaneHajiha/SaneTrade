@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 import sqlite3
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -12,6 +13,7 @@ from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 from zoneinfo import ZoneInfo
 
 from pydantic import SecretStr
+from sqlalchemy import Engine
 
 from services.api.bot_delivery import Bot, Channel, dispatch_one, enqueue, open_queue
 from services.api.capture_status import CaptureStatus, read_capture_status
@@ -23,6 +25,7 @@ from services.api.notification_center import (
     load_preferences,
 )
 from services.api.notifications import Incident
+from services.api.recipient_dispatch import fan_out, poll, send_one
 from services.api.settings import Settings
 
 TEHRAN = ZoneInfo("Asia/Tehran")
@@ -158,6 +161,34 @@ def load_bot(path: Path, channel: Channel) -> Bot:
         raise ValueError("Invalid private bot configuration") from None
 
 
+def channel_tick(
+    database: Engine,
+    private: Path,
+    queue: Path,
+    channel: Channel,
+    selection: ChannelPreferences,
+    capture: CaptureStatus,
+    now: datetime,
+) -> None:
+    try:
+        bot = load_bot(private / f"{channel}.json", channel)
+    except ValueError:
+        print(f"{channel}: private configuration unavailable", flush=True)
+        return
+    try:
+        poll(database, bot)
+    except (OSError, ValueError):
+        print(f"{channel}: invitation provider unavailable", flush=True)
+    if selection.enabled:
+        with closing(open_queue(queue)) as delivery:
+            tick(delivery, bot, selection, capture, now)
+    fan_out(database, bot, capture, now)
+    for _ in range(10):
+        if not send_one(database, bot):
+            break
+        sleep(0.1)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--private-directory", type=Path, required=True)
@@ -186,17 +217,24 @@ def main() -> None:
                 prefs = load_preferences(conn)
             now = datetime.now(UTC)
             capture = read_capture_status(settings.capture_status_file, now)
+            channels: tuple[Channel, ...] = ("bale", "telegram")
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                work = [
+                    pool.submit(
+                        channel_tick,
+                        database,
+                        private,
+                        queue,
+                        channel,
+                        getattr(prefs, channel),
+                        capture,
+                        now,
+                    )
+                    for channel in channels
+                ]
+                for completed in work:
+                    completed.result()
             with closing(open_queue(queue)) as delivery:
-                channels: tuple[Channel, ...] = ("bale", "telegram")
-                for channel in channels:
-                    selection = getattr(prefs, channel)
-                    if selection.enabled:
-                        try:
-                            bot = load_bot(private / f"{channel}.json", channel)
-                        except ValueError:
-                            print(f"{channel}: private configuration unavailable", flush=True)
-                            continue
-                        tick(delivery, bot, selection, capture, now)
                 write_history(delivery, args.history)
             if not args.interval:
                 return

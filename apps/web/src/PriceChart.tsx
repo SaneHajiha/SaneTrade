@@ -122,6 +122,28 @@ export function PriceChart({ theme, session }: {
     } catch { setMessage("نمای تمام‌صفحه در این مرورگر در دسترس نیست.") }
   }
 
+  function downloadResearchChart() {
+    const screenshot = api.current?.takeScreenshot()
+    if (!screenshot) return
+    const canvas = document.createElement("canvas")
+    const scale = Math.min(1, 620 / screenshot.width)
+    canvas.width = Math.max(1, Math.round(screenshot.width * scale))
+    canvas.height = Math.max(1, Math.round(screenshot.height * scale))
+    canvas.getContext("2d")?.drawImage(screenshot, 0, 0, canvas.width, canvas.height)
+    canvas.toBlob(file => {
+      if (!file || file.size > 42000) {
+        setMessage("اندازهٔ تصویر از سقف ۴۲ کیلوبایت بیشتر است. بازه یا ابعاد نمودار را کوچک‌تر کنید.")
+        return
+      }
+      const url = URL.createObjectURL(file)
+      const download = document.createElement("a")
+      download.href = url
+      download.download = "sanetrade-research-chart.png"
+      download.click()
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
+    }, "image/png")
+  }
+
   async function load(file: File) {
     setLoading(true)
     setMessage("")
@@ -196,6 +218,9 @@ export function PriceChart({ theme, session }: {
           <button type="button" className="theme" onClick={() => void toggleFullScreen()}>
             {fullScreen ? "خروج از تمام‌صفحه" : "نمای تمام‌صفحه"}
           </button>
+          {session?.role === "owner" && <button type="button" className="theme" onClick={downloadResearchChart}>
+            خروجی تصویر پژوهشی
+          </button>}
         </div>
       </div>
       {session?.role === "owner" && <div className="chart-fields">
