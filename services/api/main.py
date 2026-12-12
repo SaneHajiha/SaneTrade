@@ -63,7 +63,7 @@ def make_app(settings: Settings | None = None) -> FastAPI:
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.engine = connect(config)
         app.state.auth = (
-            Auth(config.auth_file, config.auth_counter_file)
+            Auth(config.auth_file, config.auth_counter_file, production=config.production_sessions)
             if config.auth_file is not None and config.auth_counter_file is not None
             else None
         )

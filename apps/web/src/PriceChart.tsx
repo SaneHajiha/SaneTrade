@@ -22,7 +22,9 @@ export function PriceChart({ theme, session }: {
   const [marks, setMarks] = useState<Mark[]>([])
   const [sourceIdentity, setSourceIdentity] = useState("synthetic-v1")
   const [coreDate, setCoreDate] = useState("")
-  const [fromCore, setFromCore] = useState(false)
+  const [dataset, setDataset] = useState<components["schemas"]["Dataset"]>("xchief-h4-native")
+  const [coreSource, setCoreSource] = useState<components["schemas"]["ChartSnapshot"] | null>(null)
+  const nativeClock = coreSource?.time_basis === "UNVERIFIED_DST"
   const container = useRef<HTMLDivElement>(null)
   const api = useRef<IChartApi | null>(null)
   const series = useRef<ISeriesApi<"Candlestick"> | null>(null)
@@ -58,7 +60,7 @@ export function PriceChart({ theme, session }: {
   useEffect(() => {
     const isDark = theme === "dark"
     const timeLabel = new Intl.DateTimeFormat("en-GB", {
-      timeZone: zone, month: "short", day: "numeric", hour: "2-digit", minute: "2-digit",
+      timeZone: nativeClock ? "UTC" : zone, month: "short", day: "numeric", hour: "2-digit", minute: "2-digit",
     })
     const format = (time: Time) => typeof time === "number" ? timeLabel.format(time * 1000) : ""
     const border = isDark ? "#33494a" : "#c2cfca"
@@ -72,7 +74,7 @@ export function PriceChart({ theme, session }: {
       timeScale: { borderColor: border, tickMarkFormatter: format },
       localization: { timeFormatter: format },
     })
-  }, [theme, zone])
+  }, [theme, zone, nativeClock])
 
   useEffect(() => {
     series.current?.setData(replay === null ? bars : bars.slice(0, replay))
@@ -98,7 +100,7 @@ export function PriceChart({ theme, session }: {
       setPicked(null)
       setReplay(null)
       setSource(imported)
-      setFromCore(false)
+      setCoreSource(null)
       setPeriod(current => periods[current] >= periods[imported.period] ? current : imported.period)
     } catch (error) {
       const detail = error instanceof Error && /[آ-ی]/.test(error.message) ? error.message : ""
@@ -113,14 +115,15 @@ export function PriceChart({ theme, session }: {
     setLoading(true)
     setMessage("")
     try {
-      const response = await fetch("/v1/workspace/chart/XAUUSD.p/" + period + "/" + coreDate, {
+      const frame = dataset === "xchief-h4-native" ? "H4" : dataset === "xchief-m1-derived" ? "M1" : period
+      const response = await fetch("/v1/workspace/chart/XAUUSD.p/" + frame + "/" + coreDate + "?dataset=" + dataset, {
         headers: { Authorization: "Bearer " + session.access_token },
         signal: AbortSignal.timeout(10000), cache: "no-store",
       })
       if (!response.ok) {
-        setMessage(response.status === 503 ? "مخزن نمودار تأییدشدهٔ Core هنوز تنظیم نشده است."
-          : response.status === 404 ? "برای این تاریخ و دوره نمودار تأییدشده موجود نیست."
-            : "دریافت نمودار تأییدشده ممکن نشد.")
+        setMessage(response.status === 503 ? "مخزن انتخاب‌شدهٔ Core هنوز تنظیم نشده است."
+          : response.status === 404 ? "برای این تاریخ و دوره در مجموعهٔ انتخاب‌شده کندلی موجود نیست."
+            : "دریافت نمودار از Core ممکن نشد.")
         return
       }
       const item = await response.json() as components["schemas"]["ChartSnapshot"]
@@ -130,7 +133,7 @@ export function PriceChart({ theme, session }: {
       })
       setPeriod(item.timeframe)
       setSourceIdentity(item.source_sha256)
-      setFromCore(true)
+      setCoreSource(item)
       setPicked(null)
       setReplay(null)
     } catch { setMessage("ارتباط با Core برقرار نشد.") }
@@ -142,7 +145,15 @@ export function PriceChart({ theme, session }: {
       <div className="chart-heading">
         <div>
           <h2 id="price-chart-title">نمودار کندلی</h2>
-          <p>{source.synthetic ? "نمونهٔ مصنوعی" : fromCore ? "نمودار تأییدشدهٔ Core، UTC" : "پیش‌نمایش فایل محلی، بدون تأیید DST"}</p>
+          <p>{source.synthetic ? "نمونهٔ مصنوعی" : nativeClock
+            ? "ساعت بومی بروکر • UNVERIFIED_DST • استفادهٔ پژوهشی و بصری"
+            : coreSource ? "نمودار تأییدشدهٔ Core، UTC" : "پیش‌نمایش فایل محلی، بدون تأیید DST"}</p>
+          {coreSource?.quality === "H4_CLOSE_AND_VOLUME_MISMATCH" &&
+            <p>در مقایسه با H4 بومی، اختلاف قیمت پایانی و تعداد Tick مشاهده شده است.</p>}
+          {nativeClock && <details><summary>شناسهٔ نسخه و هش منابع</summary>
+            <p dir="ltr">{sourceIdentity}</p>
+            {coreSource.input_sha256?.map(hash => <p key={hash} dir="ltr">{hash}</p>)}
+          </details>}
         </div>
         <button type="button" className="theme" onClick={() => api.current?.timeScale().fitContent()}>
           بازنشانی زوم
@@ -150,13 +161,20 @@ export function PriceChart({ theme, session }: {
       </div>
       {session?.role === "owner" && <div className="chart-fields">
         <label>نماد Core<select dir="ltr"><option>XAUUSD.p</option></select></label>
-        <label>تاریخ UTC نمودار Core<input type="date" value={coreDate}
+        <label>مجموعهٔ داده<select value={dataset} onChange={event => {
+          setDataset(event.target.value as components["schemas"]["Dataset"])
+        }}>
+          <option value="xchief-h4-native">xChief H4 بومی</option>
+          <option value="xchief-m1-derived">xChief M1 بازسازی‌شده</option>
+          <option value="reviewed">کندل‌های تأییدشدهٔ UTC</option>
+        </select></label>
+        <label>{dataset === "reviewed" ? "تاریخ UTC" : "تاریخ طبق ساعت بروکر"}<input type="date" value={coreDate}
           onChange={event => setCoreDate(event.target.value)} /></label>
         <button type="button" disabled={!coreDate || loading} onClick={() => void loadCore()}>خواندن نمودار از Core</button>
       </div>}
       <div className="chart-fields">
         <label>دورهٔ نمایش
-          <select dir="ltr" value={period} onChange={event => {
+          <select dir="ltr" value={period} disabled={nativeClock} onChange={event => {
             setReplay(null)
             setPicked(null)
             setPeriod(event.target.value as Period)
@@ -165,11 +183,11 @@ export function PriceChart({ theme, session }: {
               <option key={name} disabled={periods[name] < periods[source.period]}>{name}</option>)}
           </select>
         </label>
-        <label>زمان نمایش
+        {!nativeClock && <label>زمان نمایش
           <select value={zone} onChange={event => setZone(event.target.value)}>
             <option value="Asia/Tehran">تهران</option><option value="UTC">UTC</option>
           </select>
-        </label>
+        </label>}
       </div>
       <div ref={container} className="chart-surface" dir="ltr" data-testid="candlestick-chart" />
       <p data-testid="candle-summary">تعداد کندل‌ها <bdi dir="ltr">{bars.length}</bdi></p>
@@ -214,7 +232,8 @@ export function PriceChart({ theme, session }: {
       {message && <p role="alert">{message}</p>}
       <AnnotationPanel key={sourceIdentity + period} picked={picked} synthetic={source.synthetic}
         sourceIdentity={sourceIdentity} session={session} offset={source.offsetSeconds} timeframe={period}
-        displayMarks={setMarks} verifiedUtc={fromCore} />
+        displayMarks={setMarks} verifiedUtc={coreSource?.time_basis === "EXPLICIT_UTC"}
+        dataset={nativeClock ? coreSource.dataset : undefined} />
     </section>
   )
 }

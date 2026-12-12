@@ -13,6 +13,10 @@ fi
 if [[ "${SANETRADE_PREVIEW_ENABLE_WORKER:-0}" == 1 ]]; then
   compose+=(-f compose.preview-worker.yaml)
 fi
+if [[ -n "${SANETRADE_PREVIEW_RESEARCH_CHARTS:-}" ]]; then
+  [[ "${SANETRADE_PREVIEW_ENABLE_AUTH:-0}" == 1 ]]
+  compose+=(-f compose.preview-charts.yaml)
+fi
 
 case "${1:-}" in
   up)

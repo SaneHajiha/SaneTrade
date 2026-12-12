@@ -86,7 +86,7 @@ function App() {
           <div><dt>آخرین قیمت</dt><dd><bdi dir="ltr" data-testid="quote">—</bdi></dd></div>
         </dl>
         <CaptureStatus />
-        <PriceChart theme={theme} session={session} />
+        <PriceChart key={session?.role ?? "anonymous"} theme={theme} session={session} />
         <ResearchPanel theme={theme} />
         <SecurityPanel session={session} setSession={setSession} />
         <Workspace session={session} />

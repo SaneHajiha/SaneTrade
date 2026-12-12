@@ -388,8 +388,20 @@ export interface components {
         ChartSnapshot: {
             /** Candles */
             candles: components["schemas"]["services__api__owner_chart__Candle"][];
+            /** @default reviewed */
+            dataset: components["schemas"]["Dataset"];
+            /** Input Sha256 */
+            input_sha256?: string[];
+            /** Quality */
+            quality?: string | null;
             /** Source Sha256 */
             source_sha256: string;
+            /**
+             * Time Basis
+             * @default EXPLICIT_UTC
+             * @enum {string}
+             */
+            time_basis: "EXPLICIT_UTC" | "UNVERIFIED_DST";
             timeframe: components["schemas"]["services__api__owner_chart__Frame"];
         };
         /** ChunkPage */
@@ -483,6 +495,8 @@ export interface components {
             /** Rows */
             rows: number;
         };
+        /** @enum {string} */
+        Dataset: "reviewed" | "xchief-h4-native" | "xchief-m1-derived";
         /** Draft */
         Draft: {
             /** Atr Ticks */
@@ -568,6 +582,8 @@ export interface components {
         };
         /** OwnerFixture */
         OwnerFixture: {
+            /** Dataset */
+            dataset?: ("xchief-h4-native" | "xchief-m1-derived") | null;
             /**
              * Direction
              * @enum {string}
@@ -692,6 +708,8 @@ export interface components {
              * @constant
              */
             comparison_status: "BLOCKED_BASELINE_OPEN";
+            /** Dataset */
+            dataset?: ("xchief-h4-native" | "xchief-m1-derived") | null;
             /**
              * Direction
              * @enum {string}
@@ -1374,7 +1392,9 @@ export interface operations {
     };
     owner_chart_v1_workspace_chart__symbol___period___day__get: {
         parameters: {
-            query?: never;
+            query?: {
+                dataset?: "reviewed" | "xchief-h4-native" | "xchief-m1-derived";
+            };
             header?: never;
             path: {
                 symbol: "XAUUSD.p";

@@ -1,6 +1,7 @@
 """Playwright against real TOTP and PostgreSQL in a disposable, loopback-only fixture."""
 
 import base64
+import hashlib
 import json
 import os
 import secrets
@@ -73,12 +74,27 @@ def _browser(url: str, folder: Path, static: Path) -> int:
             },
             stream,
         )
+    chart_root = folder / "research"
+    chart_day = chart_root / "xchief-h4-native" / "XAUUSD.p" / "H4" / "2026-03-16"
+    chart_day.mkdir(parents=True)
+    sample_data = json.dumps(
+        {
+            "provenance": "XCHIEF_NATIVE_H4",
+            "symbol": "XAUUSD.p",
+            "time_basis": "UNVERIFIED_DST",
+            "input_sha256": ["b" * 64],
+            "quality": "BROKER_H4_UNVERIFIED_DST",
+            "candles": [{"time": 1773619200, "open": 9, "high": 12, "low": 8, "close": 10}],
+        }
+    ).encode()
+    (chart_day / (hashlib.sha256(sample_data).hexdigest() + ".json")).write_bytes(sample_data)
     app = make_app(
         Settings(
             database_url=url,
             auth_file=auth_file,
             auth_counter_file=folder / "counter",
             static_dir=static,
+            owner_research_chart_root=chart_root,
         )
     )
     server = uvicorn.Server(uvicorn.Config(app, access_log=False, log_level="warning"))

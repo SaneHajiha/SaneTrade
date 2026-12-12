@@ -222,8 +222,39 @@
             "title": "Candles",
             "type": "array"
           },
+          "dataset": {
+            "$ref": "#/components/schemas/Dataset",
+            "default": "reviewed"
+          },
+          "input_sha256": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Input Sha256",
+            "type": "array"
+          },
+          "quality": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quality"
+          },
           "source_sha256": {
             "title": "Source Sha256",
+            "type": "string"
+          },
+          "time_basis": {
+            "default": "EXPLICIT_UTC",
+            "enum": [
+              "EXPLICIT_UTC",
+              "UNVERIFIED_DST"
+            ],
+            "title": "Time Basis",
             "type": "string"
           },
           "timeframe": {
@@ -467,6 +498,14 @@
         ],
         "title": "Coverage",
         "type": "object"
+      },
+      "Dataset": {
+        "enum": [
+          "reviewed",
+          "xchief-h4-native",
+          "xchief-m1-derived"
+        ],
+        "type": "string"
       },
       "Draft": {
         "additionalProperties": false,
@@ -735,6 +774,21 @@
       "OwnerFixture": {
         "additionalProperties": false,
         "properties": {
+          "dataset": {
+            "anyOf": [
+              {
+                "enum": [
+                  "xchief-h4-native",
+                  "xchief-m1-derived"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dataset"
+          },
           "direction": {
             "enum": [
               "DOWN",
@@ -1040,6 +1094,21 @@
             "default": "BLOCKED_BASELINE_OPEN",
             "title": "Comparison Status",
             "type": "string"
+          },
+          "dataset": {
+            "anyOf": [
+              {
+                "enum": [
+                  "xchief-h4-native",
+                  "xchief-m1-derived"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dataset"
           },
           "direction": {
             "enum": [
@@ -2220,6 +2289,21 @@
             "schema": {
               "format": "date",
               "title": "Day",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "dataset",
+            "required": false,
+            "schema": {
+              "default": "reviewed",
+              "enum": [
+                "reviewed",
+                "xchief-h4-native",
+                "xchief-m1-derived"
+              ],
+              "title": "Dataset",
               "type": "string"
             }
           }

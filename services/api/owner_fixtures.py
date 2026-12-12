@@ -53,9 +53,16 @@ class OwnerFixture(BaseModel):
     through_time: int = Field(ge=946684800, le=4102444800)
     marks: tuple[ChartMark, ...] = Field(min_length=4, max_length=80)
     parent_id: UUID | None = None
+    dataset: Literal["xchief-h4-native", "xchief-m1-derived"] | None = None
 
     @model_validator(mode="after")
     def valid_marks(self) -> Self:
+        if self.dataset is not None and (
+            self.time_basis != "UNVERIFIED_DST"
+            or self.input_offset_seconds != 0
+            or self.timeframe != ("H4" if self.dataset == "xchief-h4-native" else "M1")
+        ):
+            raise ValueError("Invalid native chart reference")
         mandatory: set[Marker] = {"A", "B", "BOX_HIGH", "BOX_LOW"}
         labels = [mark.label for mark in self.marks]
         if any(labels.count(label) != 1 for label in mandatory):
@@ -109,7 +116,9 @@ def fixture_signature(
         "id": str(identity),
         "version": version,
         "approved_at": approved.astimezone(UTC).isoformat(),
-        "document": value.model_dump(mode="json"),
+        "document": value.model_dump(
+            mode="json", exclude={"dataset"} if value.dataset is None else None
+        ),
     }
     return hmac.digest(
         key,
@@ -127,8 +136,8 @@ def save_fixture(conn: Connection, value: OwnerFixture, signing_key: bytes) -> R
             {"id": value.parent_id},
         ).one_or_none()
         if not parent or any(
-            parent.document[field] != getattr(value, field)
-            for field in ("source_sha256", "timeframe", "input_offset_seconds")
+            parent.document.get(field) != getattr(value, field)
+            for field in ("source_sha256", "timeframe", "input_offset_seconds", "dataset")
         ):
             raise HTTPException(409, "fixture_parent_mismatch")
         version = parent.version + 1

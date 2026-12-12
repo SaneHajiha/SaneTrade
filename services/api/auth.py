@@ -33,6 +33,7 @@ class Credentials(BaseModel):
     model_config = ConfigDict(extra="forbid")
     identities: tuple[Identity, ...] = Field(min_length=1, max_length=32)
     fixture_key: SecretStr | None = None
+    profile: Literal["production_generated"] | None = None
 
 
 def password_verifier(value: str, salt: bytes) -> str:
@@ -66,7 +67,7 @@ class LoginResult(BaseModel):
 
 
 class Auth:
-    def __init__(self, path: Path, counters: Path):
+    def __init__(self, path: Path, counters: Path, *, production: bool = False):
         if os.name == "posix" and path.stat().st_mode & 0o007:
             raise ValueError("Authentication configuration must be private")
         with path.open("rb") as stream:
@@ -74,6 +75,13 @@ class Auth:
         if len(raw) > 48 * 1024:
             raise ValueError("Authentication configuration exceeds its limit")
         configured = Credentials.model_validate_json(raw)
+        if production and (
+            configured.profile != "production_generated"
+            or any(len(identity.recovery_hashes) != 8 for identity in configured.identities)
+        ):
+            raise ValueError(
+                "Production requires independent generated credentials and recovery codes"
+            )
         key = configured.fixture_key.get_secret_value() if configured.fixture_key else ""
         if key and not re.fullmatch(r"[a-f0-9]{64}", key):
             raise ValueError("Invalid fixture signing key")

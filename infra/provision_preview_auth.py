@@ -1,4 +1,4 @@
-"""Provision one Preview owner interactively. Secrets are written only to private files."""
+"""Provision one owner. Secrets are written only to private files."""
 
 import argparse
 import base64
@@ -32,12 +32,15 @@ def main() -> None:
     parser.add_argument("--enrollment", type=Path, required=True)
     parser.add_argument("--recovery", type=Path, required=True)
     parser.add_argument("--qr", type=Path)
+    parser.add_argument("--production-password-file", type=Path)
     args = parser.parse_args()
     if not re.fullmatch(r"[a-z0-9._-]{1,48}", args.login):
         raise ValueError("Invalid Preview owner login")
     paths = [args.config, args.enrollment, args.recovery]
     if args.qr:
         paths.append(args.qr)
+    if args.production_password_file:
+        paths.append(args.production_password_file)
     if len({path.resolve() for path in paths}) != len(paths) or any(
         path.exists() or path.is_symlink() for path in paths
     ):
@@ -48,15 +51,20 @@ def main() -> None:
     qrencode = shutil.which("qrencode") if args.qr is not None else None
     if args.qr and not qrencode:
         raise RuntimeError("The optional native qrencode tool is unavailable")
-    value = getpass.getpass("Preview password: ")
-    if not value or len(value) > 128:
-        raise SystemExit("Enter a nonempty Preview password (up to 128 characters).")
+    if args.production_password_file:
+        value = secrets.token_urlsafe(24)
+        issuer = "SaneTrade Production"
+    else:
+        value = getpass.getpass("Preview password: ")
+        if not value or len(value) > 128:
+            raise SystemExit("Enter a nonempty Preview password (up to 128 characters).")
+        issuer = "SaneTrade Preview"
     salt = secrets.token_bytes(16)
     seed = base64.b32encode(secrets.token_bytes(20)).decode()
     recovery = tuple(secrets.token_hex(16) for _ in range(8))
     enrollment = (
-        f"otpauth://totp/{quote('SaneTrade Preview:' + args.login)}"
-        f"?secret={seed}&issuer={quote('SaneTrade Preview')}&digits=6&period=30"
+        f"otpauth://totp/{quote(issuer + ':' + args.login)}"
+        f"?secret={seed}&issuer={quote(issuer)}&digits=6&period=30"
     )
     if qrencode and args.qr:
         qr = subprocess.run(  # noqa: S603 - fixed executable, private input on stdin
@@ -84,6 +92,9 @@ def main() -> None:
     }
     write_private(args.enrollment, enrollment)
     write_private(args.recovery, "\n".join(recovery) + "\n")
+    if args.production_password_file:
+        config["profile"] = "production_generated"
+        write_private(args.production_password_file, value + "\n")
     write_private(args.config, json.dumps(config))
     print("Private configuration and enrollment files were created.")
 

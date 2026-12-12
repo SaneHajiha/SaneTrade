@@ -16,11 +16,12 @@ type Reviewed = components["schemas"]["ReviewedFixture"]
 type Session = components["schemas"]["LoginResult"]
 
 export function AnnotationPanel({
-  picked, synthetic, sourceIdentity, session, offset, timeframe, displayMarks, verifiedUtc,
+  picked, synthetic, sourceIdentity, session, offset, timeframe, displayMarks, verifiedUtc, dataset,
 }: {
   picked: Pick | null; synthetic: boolean; sourceIdentity: string;
   session: Session | null; offset: number; timeframe: Period; displayMarks: (marks: Mark[]) => void
   verifiedUtc: boolean
+  dataset?: components["schemas"]["Dataset"]
 }) {
   const [marks, setMarks] = useState<Mark[]>([])
   const [start, setStart] = useState<number | null>(null)
@@ -32,7 +33,9 @@ export function AnnotationPanel({
   const [saved, setSaved] = useState<Reviewed[]>([])
   const [message, setMessage] = useState("")
   const [busy, setBusy] = useState(false)
-  const label = (seconds: number | null) => seconds === null ? "—" : new Date(seconds * 1000).toISOString()
+  const label = (seconds: number | null) => seconds === null ? "—" : dataset
+    ? new Date(seconds * 1000).toISOString().slice(0, 16).replace("T", " ")
+    : new Date(seconds * 1000).toISOString()
   const owner = session?.role === "owner"
   const complete = start !== null && end !== null && start <= end &&
     ["A", "B", "BOX_HIGH", "BOX_LOW"].every(key => marks.filter(mark => mark.label === key).length === 1) &&
@@ -54,7 +57,7 @@ export function AnnotationPanel({
     schema_version: 1, source: synthetic ? "SYNTHETIC" : "OWNER_REFERENCE",
     time_basis: verifiedUtc ? "EXPLICIT_UTC" : "UNVERIFIED_DST", source_sha256: sourceIdentity,
     input_offset_seconds: offset, timeframe, direction, rationale: reason.trim(),
-    from_time: start, through_time: end, marks, parent_id: parent,
+    from_time: start, through_time: end, marks, parent_id: parent, dataset,
   }
 
   function download(reviewed?: Reviewed) {

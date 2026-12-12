@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 from time import time
 
+import pytest
 from fastapi.testclient import TestClient
 
 from services.api.auth import password_verifier, recovery_hash, totp_value
@@ -74,28 +75,31 @@ def test_production_session_origin_cookie_recovery_and_revocation(tmp_path: Path
     sample_code = secrets.token_hex(16)
     salt = secrets.token_bytes(16)
     path = tmp_path / "synthetic-production.json"
-    path.write_text(
-        json.dumps(
+    profile = {
+        "identities": [
             {
-                "identities": [
-                    {
-                        "login": "fixture",
-                        "role": "owner",
-                        "salt": salt.hex(),
-                        "verifier": password_verifier(password, salt),
-                        "totp": base64.b32encode(secrets.token_bytes(20)).decode(),
-                        "recovery_hashes": [recovery_hash(sample_code, salt)],
-                    }
-                ]
+                "login": "fixture",
+                "role": "owner",
+                "salt": salt.hex(),
+                "verifier": password_verifier(password, salt),
+                "totp": base64.b32encode(secrets.token_bytes(20)).decode(),
+                "recovery_hashes": [
+                    recovery_hash(code, salt)
+                    for code in [sample_code, *(secrets.token_hex(16) for _ in range(7))]
+                ],
             }
-        ),
-        encoding="utf-8",
-    )
+        ]
+    }
+    path.write_text(json.dumps(profile), encoding="utf-8")
     path.chmod(0o600)
     origin = "https://trade.sanehajiha.ir"
     config = Settings(
         auth_file=path, auth_counter_file=tmp_path / "counters", production_sessions=True
     )
+    with pytest.raises(ValueError, match="independent generated credentials"):
+        with TestClient(make_app(config), base_url=origin):
+            pass
+    path.write_text(json.dumps(dict(profile, profile="production_generated")), encoding="utf-8")
     body = {"login": "fixture", "password": password, "code": sample_code}
     with TestClient(make_app(config), base_url=origin) as client:
         assert client.post("/v1/auth/login", json=body).status_code == 403

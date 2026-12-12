@@ -49,6 +49,18 @@ done
 
 برای اتصال اولیه هر ربات یک مصرف‌کنندهٔ polling داشته باشد. فایل‌های پیکربندی مستقیماً در پوشهٔ خصوصی می‌مانند. دسترسی HTTPS روی هر دو دامنه بررسی شد. ثبت مقصد، آزمون API با توکن و اجازهٔ ارسال آزمایشی مراحل جدا هستند. [مستندات بله](https://docs.bale.ai/) · [Telegram Bot API](https://core.telegram.org/bots/api)
 
+برای تعویض توکن بله، توکن قبلی را در ابزار مدیریت ربات بله لغو کنید. در همان SSH خصوصی این فرمان را اجرا کنید. پس از ارسال چالش در گفت‌وگوی خصوصی، Enter بزنید و مقصد را با `YES` تأیید کنید. فقط پس از موفقیت، فایل فعال اتمی جایگزین می‌شود. در صورت شکست، پس از رفع خطا با فایل تازه همین مرحله را تکرار کنید.
+
+```bash
+set -e
+umask 077
+ROTATE=$(mktemp -d "$PRIVATE/rotate-bale.XXXXXXXX")
+docker run --rm -it --network host --user 0:0 --mount "type=bind,src=$REL/infra,dst=/app/infra,readonly" --mount "type=bind,src=$ROTATE,dst=/private" "sanetrade-preview:$REV" /app/.venv/bin/python -m infra.provision_bots bale --config /private/bale.json
+test -s "$ROTATE/bale.json"
+mv -T -- "$ROTATE/bale.json" "$PRIVATE/bale.json"
+rmdir -- "$ROTATE"
+```
+
 پس از تأیید ارسال آزمایشی، provider را روی bale یا telegram بگذارید و فرمان زیر را اجرا کنید. در تکرار همان درخواست، EVENT را حفظ کنید تا رکورد صف دوباره ارسال نشود. وضعیت unknown به بررسی رسید در گفت‌وگوی خصوصی نیاز دارد.
 
 ```bash
@@ -59,6 +71,8 @@ docker run --rm -it --network host --user 0:0 --mount "type=bind,src=$REL/infra,
 
 ## Production و TLS
 
+- Production در آغاز، تنظیم مستقل دارای هشت کد بازیابی می‌خواهد. فرمان ثبت هویت ابتدای راهنما را با تصویر Production، پوشهٔ خصوصی مجزا و پارامتر `--production-password-file /private/owner-password.txt` اجرا کنید. رمز تصادفی ۱۹۲ بیتی فقط در فایل ثبت می‌شود. آن را به مدیر رمز مالک منتقل کنید و فایل تولید رمز، URI و QR را از مسیر عملیاتی خارج کنید. سرویس فقط فایل verifier و state را دریافت می‌کند. ابتدا ورود با TOTP، بازیابی یک‌بارمصرف و خروج را در محیط بسته آزمایش کنید. [راهنمای NIST برای گذرواژه و بازیابی](https://pages.nist.gov/800-63-4/sp800-63b.html)
+
 - DNS از میزبان مدیریتی برای A به 91.92.189.126 پاسخ داد. AAAA در همان آزمون پاسخ رکورد نداد. اتصال TCP هر دو پورت ۸۰ و ۴۴۳ برقرار نشد. مالک در پنل شبکه باید تطابق IP عمومی WAN با A، وجود CGNAT، فایروال ورودی و مسیر واقعی NAT را بررسی کند. یک آزمون WAN دوم خارج از شبکهٔ محلی بعد از تغییر لازم است.
 - اگر MikroTik مرز WAN است، ابتدا با فرمان‌های فقط‌خواندنی `/ip address print`، `/ip firewall nat print`، `/ip firewall filter print` و `/interface list member print` مسیر موجود را تعیین کنید. تنظیم نهایی فقط ۸۰ و ۴۴۳ به Reverse Proxy و فقط پس از تأیید انجام شود. SSH، PostgreSQL، MT5 Bridge، Ollama و Preview از WAN در دسترس نباشند. نوع WAN و نام زنجیرهٔ موجود برای تولید دستور تغییردهنده هنوز لازم‌اند.
 - فایل infra/nginx/trade.sanehajiha.ir.conf پیش‌نویس مستند است. پیکربندی اولیهٔ ACME فقط location مربوط به webroot را روی پورت ۸۰ لازم دارد. وقتی آدرس و پورت از بیرون بررسی شد، از `certbot certonly --webroot -w /var/www/sanetrade-acme -d trade.sanehajiha.ir` استفاده کنید. اگر HTTP-01 ممکن نیست و مالک به DNS API مجاز دسترسی دارد، DNS-01 را بررسی کنید.
@@ -67,4 +81,4 @@ docker run --rm -it --network host --user 0:0 --mount "type=bind,src=$REL/infra,
 
 ## ثبت نمونهٔ واقعی
 
-در Preview وارد حساب مالک شوید. فایل CSV یا Parquet خود xChief را با دوره و آفست درست در نمودار بار کنید. Replay فایل را شروع کنید. روی کندل و سطح قیمت کلیک کرده و از بخش حاشیه‌نویسی حدود بازه، A، B، سقف و کف و دلیل تصمیم را ثبت کنید. BOS/CHoCH، Mitigation، Discount، کندل معتبر/نامعتبر و Entry/SL/TP نیز برچسب جدا دارند. «تأیید و ذخیرهٔ نمونه» فقط نشانه‌ها و SHA-256 فایل را در DB خصوصی ذخیره می‌کند. فایل خام در مرورگر باقی می‌ماند. نسخهٔ بعدی از نمونهٔ قبلی ساخته می‌شود. برای تطبیق موتور، تصویب baseline و شاهد زمان معتبر لازم است.
+در Preview وارد حساب مالک شوید. در نمودار کندلی مجموعهٔ H4 بومی یا M1 بازسازی‌شده و تاریخ به ساعت بروکر را انتخاب کنید. برای شروع، ۲ یا ۱۶ مارس ۲۰۲۶ را امتحان کنید. وضعیت کیفیت و هش نسخه زیر نمودار نمایش داده می‌شود. Replay را شروع کنید. روی کندل و سطح قیمت کلیک کرده و از بخش حاشیه‌نویسی حدود بازه، A، B، سقف و کف و دلیل تصمیم را ثبت کنید. BOS/CHoCH، Mitigation، Discount، کندل معتبر/نامعتبر و Entry/SL/TP نیز برچسب جدا دارند. نسخهٔ نمونه در DB خصوصی به هش مجموعه پیوند می‌خورد. نسخهٔ بعدی از نمونهٔ قبلی ساخته می‌شود. زمان هر دو مجموعه در وضعیت UNVERIFIED_DST است. برای تطبیق موتور، تصویب baseline و شاهد زمان معتبر لازم است.

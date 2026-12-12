@@ -19,7 +19,7 @@ from packages.strategy_core.signals import Signal
 from services.api import research_jobs
 from services.api.audit import append_event
 from services.api.auth import Auth
-from services.api.owner_chart import ChartSnapshot, Frame, chart
+from services.api.owner_chart import ChartSnapshot, Dataset, Frame, chart
 from services.api.owner_fixtures import OwnerFixture, ReviewedFixture, list_fixtures, save_fixture
 from services.api.settings import Settings
 from services.api.workspace_advisory import (
@@ -350,20 +350,49 @@ def approve_fixture(request: Request, body: OwnerFixture) -> ReviewedFixture:
         auth: Auth | None = request.app.state.auth
         if auth is None or auth.fixture_key is None:
             raise HTTPException(503, "fixture_signing_unconfigured")
+        if body.dataset is not None:
+            settings: Settings = request.app.state.settings
+            root = settings.owner_research_chart_root
+            if root is None:
+                raise HTTPException(503, "research_chart_unconfigured")
+            day = datetime.fromtimestamp(body.from_time, UTC).date()
+            try:
+                source = chart(root / body.dataset, body.timeframe, day, body.dataset)
+            except (OSError, ValueError):
+                raise HTTPException(422, "research_chart_invalid") from None
+            stamps = {candle.time for candle in source.candles}
+            if (
+                source.source_sha256 != body.source_sha256
+                or not {
+                    body.from_time,
+                    body.through_time,
+                    *(mark.display_time for mark in body.marks),
+                }
+                <= stamps
+            ):
+                raise HTTPException(422, "research_chart_mismatch")
         return save_fixture(conn, body, auth.fixture_key)
 
 
 @router.get("/chart/{symbol}/{period}/{day}", response_model=ChartSnapshot)
 def owner_chart(
-    request: Request, symbol: Literal["XAUUSD.p"], period: Frame, day: date
+    request: Request,
+    symbol: Literal["XAUUSD.p"],
+    period: Frame,
+    day: date,
+    dataset: Dataset = "reviewed",
 ) -> ChartSnapshot:
     if getattr(request.state, "verified_role", None) != "owner":
         raise HTTPException(403, "workspace_forbidden")
     settings: Settings = request.app.state.settings
-    if settings.owner_chart_root is None:
+    root = settings.owner_chart_root
+    if dataset != "reviewed":
+        research_root = settings.owner_research_chart_root
+        root = research_root / dataset if research_root is not None else None
+    if root is None:
         raise HTTPException(503, "reviewed_chart_unconfigured")
     try:
-        return chart(settings.owner_chart_root, period, day)
+        return chart(root, period, day, dataset)
     except FileNotFoundError:
         raise HTTPException(404, "reviewed_chart_missing") from None
     except (OSError, ValueError):
