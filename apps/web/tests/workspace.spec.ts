@@ -136,7 +136,11 @@ test("workspace round trip with real API and PostgreSQL", async ({ page, browser
     await member.getByLabel("رمز اولیه", { exact: true }).fill(initial)
     await member.getByLabel("رمز تازهٔ شخصی").fill(personal)
     await member.getByLabel("کد فعال‌سازی خصوصی").fill(activation)
-    await member.getByRole("button", { name: "دریافت QR" }).click()
+    const [enrollment] = await Promise.all([
+      member.waitForResponse(item => item.url().endsWith("/v1/auth/enrollment/start")),
+      member.getByRole("button", { name: "دریافت QR" }).click(),
+    ])
+    expect(enrollment.status()).toBe(200)
     await expect(member.getByRole("img", { name: "QR اتصال Authenticator" })).toBeVisible()
     await member.getByText("تنظیم دستی Authenticator").click()
     const uri = await member.locator("p[dir=ltr]").innerText()

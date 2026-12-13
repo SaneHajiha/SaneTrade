@@ -96,6 +96,8 @@ def _browser(url: str, folder: Path, static: Path) -> int:
             static_dir=static,
             owner_research_chart_root=chart_root,
             managed_accounts=True,
+            # One loopback peer runs installation, owner, and analyst actions in one minute.
+            rate_limit=300,
         )
     )
     server = uvicorn.Server(uvicorn.Config(app, access_log=False, log_level="warning"))
