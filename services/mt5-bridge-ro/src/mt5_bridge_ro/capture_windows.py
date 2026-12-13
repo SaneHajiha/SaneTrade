@@ -21,6 +21,8 @@ class CaptureDenied(RuntimeError):
 
 
 def require_session(expected: int) -> None:
+    if sys.platform != "win32":
+        raise RuntimeError("Capture requires a Windows terminal session")
     session = ctypes.c_ulong()
     kernel = ctypes.windll.kernel32
     if not kernel.ProcessIdToSessionId(kernel.GetCurrentProcessId(), ctypes.byref(session)):
