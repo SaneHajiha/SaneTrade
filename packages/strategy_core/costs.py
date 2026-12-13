@@ -32,6 +32,7 @@ class Scenario:
     entry_commission_per_lot: Decimal
     exit_commission_per_lot: Decimal
     entry_delay: timedelta
+    entry_window: timedelta | None = None
 
     def __post_init__(self) -> None:
         if self.name not in ("low", "base", "high"):
@@ -48,8 +49,9 @@ class Scenario:
         if (
             min(self.entry_slippage_ticks, self.exit_slippage_ticks) < 0
             or self.entry_delay < timedelta()
+            or (self.entry_window is not None and self.entry_window <= timedelta())
         ):
-            raise ValueError("Slippage and entry delay must be nonnegative")
+            raise ValueError("Invalid slippage, entry delay or entry window")
 
 
 @dataclass(frozen=True)

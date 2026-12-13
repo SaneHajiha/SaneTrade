@@ -120,7 +120,10 @@ class Ollama:
         message = reply.get("message")
         if not isinstance(message, dict):
             raise OSError("Invalid local advisory message")
-        return Completion(_text(message), request.model_digest, Decimal(0))
+        counts = (reply.get("prompt_eval_count"), reply.get("eval_count"))
+        if any(value is not None and (type(value) is not int or value < 0) for value in counts):
+            raise OSError("Invalid local token accounting")
+        return Completion(_text(message), request.model_digest, Decimal(0), *counts)
 
 
 class PinnedHTTPS(http.client.HTTPSConnection):
@@ -184,6 +187,8 @@ class MeteredAPI:
             if not all(type(count) is int and count >= 0 for count in tokens):
                 raise ValueError
             cost = tokens[0] * self.input_rate + tokens[1] * self.output_rate
-            return Completion(_text(reply["choices"][0]["message"]), request.model_digest, cost)
+            return Completion(
+                _text(reply["choices"][0]["message"]), request.model_digest, cost, *tokens
+            )
         except (KeyError, IndexError, TypeError, ValueError):
             raise OSError("Invalid remote model or token accounting") from None

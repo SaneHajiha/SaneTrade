@@ -1,5 +1,7 @@
 # تحویل وضعیت
 
+چرخهٔ READY_NOW با فایل‌های outputs/SaneTrade-Ready-Now-Manifest.json و outputs/SaneTrade-Ready-Now-Queue-FA.csv ادامه می‌یابد. کاندید و نسخهٔ جاری Preview ممکن است Commit متفاوت داشته باشند؛ هر دو در Manifest مشخص شده‌اند. آزمون‌های PostgreSQL/Playwright این چرخه ایزوله بودند و کانفیگ Production جابه‌جا نشد.
+
 Checkpoint چرخهٔ اجرای پیوسته در `outputs/SaneTrade-Continuous-Execution-Manifest.json` است. شناسهٔ نسخهٔ آزموده‌شده، وضعیت Preview، گزارش همهٔ معیارها و صف ۵۷ تسک در همان بسته‌اند. اجرای تفکیک کاربران و قواعد پژوهشی در کاندید و شواهد جدید در `evidence/continuous/` قرار دارند. `NEXT_ACTIONS.md` نخستین موارد مستقل را مشخص می‌کند.
 
 مالک ورود Production از اینترنت را تأیید کرد. مدیریت کاربران روی پرچم `SANETRADE_MANAGED_ACCOUNTS`، با راهنمای `docs/runbooks/managed-users-fa.md` آمادهٔ آزمون و بازبینی است. برای جابه‌جایی اعلان از Preview ابتدا پیش‌آزمون هش داده و صف را اجرا کن. وابستگی‌های A22 و G1 بدون تغییر در دامنهٔ پذیرفته‌شده باقی‌اند.

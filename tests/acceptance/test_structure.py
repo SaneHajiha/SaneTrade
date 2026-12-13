@@ -1,13 +1,20 @@
+import hashlib
 from dataclasses import asdict, replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
+from hypothesis import given, settings
+from hypothesis import strategies as st
+
 from packages.data.timebase import EventTimes
+from packages.strategy_core.candles import classify
 from packages.strategy_core.events import BarClosed
+from packages.strategy_core.geometry import Box
 from packages.strategy_core.mitigation_stats import describe
 from packages.strategy_core.runs import RunPolicy, RunState
 from packages.strategy_core.structure import (
     BoxVersion,
+    Candidate,
     StructurePolicy,
     StructureState,
     owner_mitigation_zone,
@@ -103,3 +110,75 @@ def test_synthetic_mitigation_report_censors_unresolved_versions() -> None:
     assert result.observed_mitigations == 0
     assert result.censored_versions == 1
     assert result.durations[0].version == 2 and result.durations[0].seconds == 3600
+
+
+def test_synthetic_golden_candle_precedence_and_equal_boundaries() -> None:
+    prior = candle(0, 60, 67, 55, 60)
+    equal_range = candle(1, 58, 67, 55, 63)
+    inner_doji = candle(1, 60, 65, 56, 61)
+
+    def kind(bar: BarClosed, *, strict: bool) -> str:
+        return classify(
+            bar,
+            immediate_previous=prior,
+            last_counted=None,
+            doji_body_ratio=Decimal("0.12"),
+            inside_ref="immediate_prev",
+            inside_strict=strict,
+        )
+
+    assert kind(equal_range, strict=False) == "INSIDE"
+    assert kind(equal_range, strict=True) == "GREEN"
+    assert kind(inner_doji, strict=False) == "DOJI"
+    state, events = step_structure(seed(), candle(1, 54, 60, 50, 50), POLICY, atr_ticks=None)
+    assert events == () and state.active == BOX
+
+
+def test_synthetic_golden_confirmed_swing_box_activates_on_prior_boundary_break() -> None:
+    prior = replace(seed(), pending=Candidate("DOWN", Box(48, 77, Decimal("62.5"), "G1", NOW)))
+    stamp = NOW + timedelta(hours=4)
+    ready = stamp + timedelta(seconds=2)
+    bar = BarClosed(EventTimes(stamp, ready, ready), NOW, 48, 54, 45, 47)
+    state, events = step_structure(prior, bar, POLICY, atr_ticks=None)
+    assert [event.kind for event in events] == [
+        "BOS",
+        "BOX_SUPERSEDED",
+        "BOX_CREATED",
+        "RESEARCH_SIGNAL_CANDIDATE",
+    ]
+    assert [event.phase for event in events] == [1, 3, 3, 6]
+    assert [event.sequence for event in events] == [1, 2, 3, 4]
+    assert {event.available_at for event in events} == {ready}
+    assert {event.prior_state_hash for event in events} == {
+        hashlib.sha256(wire(asdict(prior))).hexdigest()
+    }
+    assert state.active is not None
+    assert (state.active.lower, state.active.upper, state.active.status) == (48, 77, "TEMP")
+    assert state.active.created_at == ready and state.pending is None
+
+
+@settings(max_examples=500, deadline=None)
+@given(st.tuples(*(st.integers(40, 90) for _ in range(4))))
+def test_synthetic_active_box_events_match_an_independent_transition_oracle(
+    quotes: tuple[int, int, int, int],
+) -> None:
+    opening, _, _, close = quotes
+    hi, lo = max(quotes), min(quotes)
+    if close > 80:
+        expected = ["BOS_OPPOSITE", "BOX_INVALIDATED", "RESEARCH_SIGNAL_CANDIDATE"]
+    else:
+        expected = []
+        below = close in range(40, 50)
+        if below:
+            expected.append("BOS")
+        if hi in range(81, 91):
+            expected.append("CHOCH_WARN")
+        lift = not below and lo in range(40, 50)
+        if lift:
+            expected.extend(("BOX_SUPERSEDED", "LIFT"))
+        if hi in range(65, 91):
+            expected.extend(("MITIGATION_AMBIGUOUS",) if lift else ("MITIGATION", "BOX_CONFIRMED"))
+        if below:
+            expected.append("RESEARCH_SIGNAL_CANDIDATE")
+    _, events = step_structure(seed(), candle(1, opening, hi, lo, close), POLICY, atr_ticks=None)
+    assert [event.kind for event in events] == expected

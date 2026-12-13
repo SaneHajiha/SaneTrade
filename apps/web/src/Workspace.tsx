@@ -2,6 +2,8 @@ import { useEffect, useState } from "react"
 import type { FormEvent } from "react"
 import type { components } from "./api-schema"
 import type { Session } from "./accountClient"
+import { SignalReview } from "./SignalReview"
+import { ResearchLandscape } from "./ResearchLandscape"
 
 type Schemas = components["schemas"]
 type Version = Schemas["Version"]
@@ -343,6 +345,7 @@ function SignedWorkspace({ session }: { session: Session }) {
             <button type="button" onClick={() => void exportRun(run.id, "csv")}>گزارش اجرا CSV</button>
             <button type="button" onClick={() => void exportRun(run.id, "json")}>گزارش اجرا JSON</button>
           </>}
+          {run.mode === "grid" && run.position > 0 && <ResearchLandscape run={run.id} token={token} />}
         </td>
       </tr>)}</tbody>
     </table></div> : !loading && <p>اجرایی در صف ثبت نشده است.</p>}</>}
@@ -362,8 +365,7 @@ function SignedWorkspace({ session }: { session: Session }) {
         <button type="submit" disabled={busy}>ثبت سیگنال مصنوعی</button>
       </form>}
       {signals.length ? <ul>{signals.map(item => <li key={item.id}>
-        <bdi>{item.side} · {item.entry_ticks} · {item.stop_ticks} / {item.target_ticks}</bdi>
-        {" · "}{({ ACTIVE: "فعال", EXPIRED: "منقضی", SUPERSEDED: "جایگزین‌شده" })[item.status]}
+        <SignalReview signal={item} owner={session.role === "owner" && !delegated} token={token} />
       </li>)}</ul> : !loading && <p>سیگنال پژوهشی ثبت نشده است.</p>}
     </section>}
     {aiRead && <section aria-label="شورای هوش مصنوعی">

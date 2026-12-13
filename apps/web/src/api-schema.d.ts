@@ -174,6 +174,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/auth/research-proofs/consume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Acknowledge Research */
+        post: operations["acknowledge_research_v1_auth_research_proofs_consume_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/research-proofs/issue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Issue Research Proof */
+        post: operations["issue_research_proof_v1_auth_research_proofs_issue_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/auth/roles": {
         parameters: {
             query?: never;
@@ -389,6 +423,23 @@ export interface paths {
         };
         /** Research Catalog */
         get: operations["research_catalog_v1_data_research_catalog_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/operations/health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Operations Health */
+        get: operations["operations_health_v1_operations_health_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -743,6 +794,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/workspace/runs/{key}/landscape": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Landscape */
+        get: operations["landscape_v1_workspace_runs__key__landscape_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/workspace/runs/{key}/report/{kind}": {
         parameters: {
             query?: never;
@@ -890,8 +958,16 @@ export interface components {
         /** AdvisoryRecord */
         AdvisoryRecord: {
             advisory: components["schemas"]["Advisory"] | null;
+            /** Cost */
+            cost?: string | null;
+            /** Input Tokens */
+            input_tokens?: number | null;
+            /** Output Tokens */
+            output_tokens?: number | null;
             /** Prompt Digest */
             prompt_digest: string;
+            /** Prompt Version */
+            prompt_version?: string | null;
             role: components["schemas"]["AdvisoryRole"];
             /** Status */
             status: string;
@@ -935,6 +1011,15 @@ export interface components {
              * @enum {string}
              */
             state: "queued" | "sending" | "sent" | "expired" | "failed" | "unknown";
+        };
+        /** CandidatePoint */
+        CandidatePoint: {
+            /** Atr Net R */
+            atr_net_r: string | null;
+            /** Fixed Net R */
+            fixed_net_r: string | null;
+            /** Index */
+            index: number;
         };
         /** CaptureStatus */
         CaptureStatus: {
@@ -1268,6 +1353,31 @@ export interface components {
              */
             expires_at: string;
         };
+        /** IssuedResearchProof */
+        IssuedResearchProof: {
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /** Token */
+            token: string;
+        };
+        /** Landscape */
+        Landscape: {
+            /** Expected */
+            expected: number;
+            /** Pareto Indices */
+            pareto_indices: number[];
+            /** Points */
+            points: components["schemas"]["CandidatePoint"][];
+            /**
+             * Provenance
+             * @default SYNTHETIC
+             * @constant
+             */
+            provenance: "SYNTHETIC";
+        };
         /** LoginBody */
         LoginBody: {
             /**
@@ -1428,6 +1538,13 @@ export interface components {
         };
         /** Format: password */
         OneTimeCode: string;
+        /** OperationsHealth */
+        OperationsHealth: {
+            capture: components["schemas"]["CaptureStatus"];
+            queue: components["schemas"]["QueueHealth"] | null;
+            /** Queue Status */
+            queue_status: string;
+        };
         /** OwnerFixture */
         OwnerFixture: {
             /** Dataset */
@@ -1532,6 +1649,13 @@ export interface components {
             /** Recipients */
             recipients?: string[] | null;
         };
+        /** QueueHealth */
+        QueueHealth: {
+            /** Due */
+            due: number;
+            /** Oldest Due Age Seconds */
+            oldest_due_age_seconds: number;
+        };
         /** Readiness */
         Readiness: {
             /**
@@ -1623,6 +1747,21 @@ export interface components {
             /** Codes */
             codes: string[];
         };
+        /** ResearchAcknowledgment */
+        ResearchAcknowledgment: {
+            /** Observed Ticks */
+            observed_ticks: number;
+            /**
+             * Signal Id
+             * Format: uuid
+             */
+            signal_id: string;
+            /**
+             * Token
+             * Format: password
+             */
+            token: string;
+        };
         /** ResearchCoverage */
         ResearchCoverage: {
             /** Candles */
@@ -1687,6 +1826,24 @@ export interface components {
             splits: number;
             /** Walk Forward Test Sizes */
             walk_forward_test_sizes: number[];
+        };
+        /** ResearchProof */
+        ResearchProof: {
+            /** Max Deviation Ticks */
+            max_deviation_ticks: number;
+            owner_code: components["schemas"]["OneTimeCode"];
+            /**
+             * Owner Password
+             * Format: password
+             */
+            owner_password: string;
+            /**
+             * Signal Id
+             * Format: uuid
+             */
+            signal_id: string;
+            /** Ttl Seconds */
+            ttl_seconds: number;
         };
         /** ResearchRules */
         ResearchRules: {
@@ -2463,6 +2620,70 @@ export interface operations {
             };
         };
     };
+    acknowledge_research_v1_auth_research_proofs_consume_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResearchAcknowledgment"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    issue_research_proof_v1_auth_research_proofs_issue_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResearchProof"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IssuedResearchProof"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     roles_v1_auth_roles_get: {
         parameters: {
             query?: never;
@@ -2902,6 +3123,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    operations_health_v1_operations_health_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationsHealth"];
                 };
             };
         };
@@ -3613,6 +3854,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Run"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    landscape_v1_workspace_runs__key__landscape_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Landscape"];
                 };
             };
             /** @description Validation Error */

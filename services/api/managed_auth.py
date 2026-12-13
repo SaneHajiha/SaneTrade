@@ -22,6 +22,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from pydantic import BaseModel
 
 from services.api.auth import password_verifier, recovery_hash, totp_value
+from services.api.research_approval import ResearchApprovals
 
 type Permission = Literal[
     "dashboard",
@@ -113,7 +114,9 @@ class Accounts:
             with self.db() as db:
                 if db.execute("SELECT 1 FROM sqlite_master WHERE name='member'").fetchone():
                     raise ValueError("Managed authentication key unavailable")
-        self.cipher = AESGCM(_key(key_path))
+        key = _key(key_path)
+        self.cipher = AESGCM(key)
+        self.research_approvals = ResearchApprovals(path, key)
         with self.db() as db:
             db.executescript("""
                 CREATE TABLE IF NOT EXISTS member_role(

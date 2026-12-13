@@ -1,10 +1,13 @@
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from functools import partial
 
 from packages.strategy_core.backtest import (
     MinuteQuote,
     ResearchAccount,
     RolloverEvent,
+    SimulatedVenue,
     first_eligible_minute,
     m1_first_touch,
     resolve_minutes,
@@ -92,6 +95,59 @@ def test_synthetic_fixed_stop_is_exposed_to_the_opening_spread() -> None:
     assert fixed.entry_at == fixed.exit_at == opened
     assert fixed.net_cash == Decimal(-23)
     assert fixed.mae_ticks == 21 and fixed.mfe_ticks == 0
+
+
+def test_synthetic_fill_uses_tradable_volume_margin_and_adverse_tick_rounding() -> None:
+    opened = BASE + timedelta(seconds=2)
+    closed = opened + timedelta(seconds=1)
+    quotes = (ObservedQuote(opened, 99, 101), ObservedQuote(closed, 145, 147))
+    venue = SimulatedVenue(
+        Decimal("0.15"), Decimal("2.15"), Decimal("0.10"), Decimal(100), Decimal(95), 1
+    )
+    account = replace(ACCOUNT, lots=Decimal("0.99"), venue=venue)
+    scenario = replace(SCENARIO, spread_multiplier=Decimal("0.5"))
+    replay = partial(
+        tick_backtest,
+        (SIGNAL,),
+        quotes,
+        scenario=scenario,
+        pip_size=Decimal("0.01"),
+        entry_atr_ticks={},
+        atr_reward_multiple=None,
+        rollovers=(),
+    )
+    (result,) = replay(account=account)
+    assert result.reason == "TARGET" and result.filled_lots == Decimal("0.95")
+    assert (result.fill_ticks, result.exit_ticks) == (Decimal(101), Decimal(144))
+    assert result.net_cash == Decimal("0.95") * (144 - 101 - 2)
+    (low_margin,) = replay(account=replace(account, venue=replace(venue, free_margin=Decimal(94))))
+    assert low_margin.rejection == "MARGIN" and low_margin.filled_lots is None
+    (excess_volume,) = replay(account=replace(account, lots=Decimal(3)))
+    assert excess_volume.rejection == "VOLUME"
+    (protection,) = replay(account=replace(account, venue=replace(venue, stop_distance_ticks=20)))
+    assert protection.rejection == "STOP_DISTANCE"
+
+
+def test_synthetic_confirmation_expires_without_using_future_quotes() -> None:
+    scenario = replace(SCENARIO, entry_window=timedelta(seconds=3))
+    replay = partial(
+        tick_backtest,
+        (SIGNAL,),
+        scenario=scenario,
+        account=ACCOUNT,
+        pip_size=Decimal("0.01"),
+        entry_atr_ticks={},
+        atr_reward_multiple=None,
+        rollovers=(),
+    )
+    deadline = BASE + timedelta(seconds=3)
+    assert replay((), observed_through=BASE + timedelta(seconds=2)) == ()
+    (expired,) = replay((), observed_through=deadline)
+    assert expired.rejection == "ENTRY_EXPIRED" and expired.entry_at is None
+    (late,) = replay((ObservedQuote(deadline + timedelta(seconds=1), 190, 191),))
+    assert late == expired
+    (at_boundary,) = replay((ObservedQuote(deadline, 100, 101),))
+    assert at_boundary.reason == "OPEN" and at_boundary.entry_at == deadline
 
 
 def test_synthetic_m1_delay_and_ambiguous_path_are_causal() -> None:

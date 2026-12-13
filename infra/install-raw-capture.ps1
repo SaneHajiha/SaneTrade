@@ -39,7 +39,11 @@ foreach ($rule in $spoolAcl.Access) {
     }
 }
 $principal = New-ScheduledTaskPrincipal -UserId $identity.Value -LogonType Interactive -RunLevel Limited
-$trigger = New-ScheduledTaskTrigger -AtLogOn -User $identity.Value
+$onLogin = New-ScheduledTaskTrigger -AtLogOn -User $identity.Value
+# The terminal may open after the logon task has exited. The same interactive task
+# retries without launching MT5, and IgnoreNew preserves an already-running collector.
+$retry = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) `
+    -RepetitionInterval (New-TimeSpan -Minutes 2) -RepetitionDuration (New-TimeSpan -Days 3650)
 $arguments = '-NoProfile -NonInteractive -File "{0}" -Release "{1}" -PrivateRoot "{2}" -Terminal "{3}"' -f $launcher, $release, $root, $Terminal
 $action = New-ScheduledTaskAction -Execute "$PSHOME\powershell.exe" -Argument $arguments
 $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) `
@@ -50,6 +54,6 @@ $current = Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue
 if ($current -and $current.State -eq 'Running') {
     throw 'Stop the previous SaneTrade task before switching releases'
 }
-Register-ScheduledTask -TaskName $name -Action $action -Trigger $trigger -Settings $settings -Principal $principal -Force | Out-Null
+Register-ScheduledTask -TaskName $name -Action $action -Trigger @($onLogin, $retry) -Settings $settings -Principal $principal -Force | Out-Null
 Start-ScheduledTask -TaskName $name
 Write-Output 'Private ACL checked and interactive capture task started.'

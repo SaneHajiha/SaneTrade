@@ -28,6 +28,10 @@ class AdvisoryRecord(BaseModel):
     status: str
     prompt_digest: str
     advisory: Advisory | None
+    prompt_version: str | None = None
+    cost: Decimal | None = None
+    input_tokens: int | None = None
+    output_tokens: int | None = None
 
 
 class CouncilResult(BaseModel):
@@ -81,6 +85,10 @@ def run_council(conn: Connection, panel: Panel, *, owner: str | None = None) -> 
                 status=record.status,
                 prompt_digest=record.prompt_digest,
                 advisory=record.advisory,
+                prompt_version=record.prompt_version,
+                cost=record.cost,
+                input_tokens=record.input_tokens,
+                output_tokens=record.output_tokens,
             ).model_dump(mode="json")
             for record in routed.runs
         ],

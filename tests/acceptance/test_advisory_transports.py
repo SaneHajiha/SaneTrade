@@ -70,7 +70,13 @@ def test_pinned_provider_adapters_use_mock_transport_only(monkeypatch):
         if path == "/api/tags":
             return {"models": [{"model": req.model, "digest": digest}]}
         if path == "/api/chat":
-            return {"model": req.model, "done": True, "message": {"content": REPLY}}
+            return {
+                "model": req.model,
+                "done": True,
+                "message": {"content": REPLY},
+                "prompt_eval_count": 8,
+                "eval_count": 6,
+            }
         return {
             "model": req.model,
             "usage": {"prompt_tokens": 20, "completion_tokens": 10},
@@ -78,12 +84,17 @@ def test_pinned_provider_adapters_use_mock_transport_only(monkeypatch):
         }
 
     monkeypatch.setattr(providers, "_exchange", transport)
-    assert providers.Ollama()(req).cost == 0
+    local = providers.Ollama()(req)
+    assert local.cost == 0 and (local.input_tokens, local.output_tokens) == (8, 6)
     api = providers.MeteredAPI(lambda: SecretStr("mock"), Decimal(".0001"), Decimal(".0001"))
     with pytest.raises(OSError, match="disabled"):
         api(req)
     enabled = providers.MeteredAPI(api.key, api.input_rate, api.output_rate, enabled=True)
-    assert enabled(req).cost == Decimal(".003")
+    remote = enabled(req)
+    assert remote.cost == Decimal(".003") and (remote.input_tokens, remote.output_tokens) == (
+        20,
+        10,
+    )
     assert seen == [
         ("127.0.0.1", "/api/tags"),
         ("127.0.0.1", "/api/chat"),

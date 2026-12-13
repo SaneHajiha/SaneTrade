@@ -107,6 +107,51 @@ def _structural_prefix(count: int) -> str:
     return output.hexdigest()
 
 
+def _stateful_replay(rows: np.ndarray) -> dict[str, int | str | float]:
+    """Compare every event and state on an uninterrupted tape across candidate policies."""
+    digest = hashlib.sha256()
+    event_count = 0
+    transitions: set[str] = set()
+    started = perf_counter()
+    origin = datetime(2026, 3, 16, tzinfo=UTC)
+    modes = ("count_as_bos", "require_body_cross", "ignore")
+    for mode in modes:
+        policy = StructurePolicy(
+            RunPolicy("B", 3, Decimal("0.1"), "last_counted", False, 15, None, False),
+            "G1",
+            mode,
+            "touch",
+            12,
+            None,
+            None,
+        )
+        pure = fast = StructureState()
+        for index, row in enumerate(rows):
+            closed = origin + timedelta(minutes=index + 1)
+            opened = closed - timedelta(minutes=1)
+            opening, high, low, close = map(int, row[:4])
+            bar = BarClosed(EventTimes(closed, closed, closed), opened, opening, high, low, close)
+            pure, pure_events = step_structure(pure, bar, policy, atr_ticks=None)
+            fast, compiled_events = step_structure(
+                fast, bar, policy, atr_ticks=None, kernel=compiled_flags
+            )
+            expected = wire([asdict(pure), [asdict(event) for event in pure_events]])
+            actual = wire([asdict(fast), [asdict(event) for event in compiled_events]])
+            if actual != expected:
+                raise ValueError(f"Sequential replay diverged at {mode} event {index}")
+            transitions.update(event.kind for event in pure_events)
+            event_count += len(pure_events)
+            digest.update(expected)
+    return {
+        "candles_per_policy": len(rows),
+        "compared_states": len(rows) * len(modes),
+        "compared_events": event_count,
+        "transitions": ",".join(sorted(transitions)),
+        "sha256": digest.hexdigest(),
+        "comparison_seconds": perf_counter() - started,
+    }
+
+
 def _stage(rows: np.ndarray) -> dict[str, int | float]:
     timings: list[float] = []
     start_cpu = process_time()
@@ -167,6 +212,7 @@ def main() -> None:
         "stages": stages,
         "body_replay_cases": 1000,
         "body_replay_sha256": _structural_prefix(1000),
+        "stateful_replay": _stateful_replay(draws[: min(len(draws), 10_000)]),
     }
     settings.output.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
 

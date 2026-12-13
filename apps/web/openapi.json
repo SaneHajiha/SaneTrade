@@ -117,9 +117,53 @@
               }
             ]
           },
+          "cost": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost"
+          },
+          "input_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Tokens"
+          },
+          "output_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Tokens"
+          },
           "prompt_digest": {
             "title": "Prompt Digest",
             "type": "string"
+          },
+          "prompt_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Version"
           },
           "role": {
             "$ref": "#/components/schemas/AdvisoryRole"
@@ -247,6 +291,45 @@
           "recipient_name"
         ],
         "title": "BatchDelivery",
+        "type": "object"
+      },
+      "CandidatePoint": {
+        "properties": {
+          "atr_net_r": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Atr Net R"
+          },
+          "fixed_net_r": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fixed Net R"
+          },
+          "index": {
+            "maximum": 999.0,
+            "minimum": 0.0,
+            "title": "Index",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "index",
+          "fixed_net_r",
+          "atr_net_r"
+        ],
+        "title": "CandidatePoint",
         "type": "object"
       },
       "CaptureStatus": {
@@ -1139,6 +1222,60 @@
         "title": "Invitation",
         "type": "object"
       },
+      "IssuedResearchProof": {
+        "properties": {
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "token": {
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token",
+          "expires_at"
+        ],
+        "title": "IssuedResearchProof",
+        "type": "object"
+      },
+      "Landscape": {
+        "properties": {
+          "expected": {
+            "title": "Expected",
+            "type": "integer"
+          },
+          "pareto_indices": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Pareto Indices",
+            "type": "array"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/CandidatePoint"
+            },
+            "title": "Points",
+            "type": "array"
+          },
+          "provenance": {
+            "const": "SYNTHETIC",
+            "default": "SYNTHETIC",
+            "title": "Provenance",
+            "type": "string"
+          }
+        },
+        "required": [
+          "expected",
+          "points",
+          "pareto_indices"
+        ],
+        "title": "Landscape",
+        "type": "object"
+      },
       "LoginBody": {
         "additionalProperties": false,
         "properties": {
@@ -1554,6 +1691,34 @@
         "type": "string",
         "writeOnly": true
       },
+      "OperationsHealth": {
+        "properties": {
+          "capture": {
+            "$ref": "#/components/schemas/CaptureStatus"
+          },
+          "queue": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QueueHealth"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "queue_status": {
+            "title": "Queue Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "queue",
+          "queue_status",
+          "capture"
+        ],
+        "title": "OperationsHealth",
+        "type": "object"
+      },
       "OwnerFixture": {
         "additionalProperties": false,
         "properties": {
@@ -1889,6 +2054,24 @@
         "title": "Publication",
         "type": "object"
       },
+      "QueueHealth": {
+        "properties": {
+          "due": {
+            "title": "Due",
+            "type": "integer"
+          },
+          "oldest_due_age_seconds": {
+            "title": "Oldest Due Age Seconds",
+            "type": "number"
+          }
+        },
+        "required": [
+          "due",
+          "oldest_due_age_seconds"
+        ],
+        "title": "QueueHealth",
+        "type": "object"
+      },
       "Readiness": {
         "properties": {
           "database": {
@@ -2127,6 +2310,37 @@
         "title": "Recovery",
         "type": "object"
       },
+      "ResearchAcknowledgment": {
+        "additionalProperties": false,
+        "properties": {
+          "observed_ticks": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 1000000000.0,
+            "title": "Observed Ticks",
+            "type": "integer"
+          },
+          "signal_id": {
+            "format": "uuid",
+            "title": "Signal Id",
+            "type": "string"
+          },
+          "token": {
+            "format": "password",
+            "maxLength": 113,
+            "minLength": 113,
+            "title": "Token",
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "token",
+          "signal_id",
+          "observed_ticks"
+        ],
+        "title": "ResearchAcknowledgment",
+        "type": "object"
+      },
       "ResearchCoverage": {
         "properties": {
           "candles": {
@@ -2316,6 +2530,48 @@
           "frames"
         ],
         "title": "ResearchPreview",
+        "type": "object"
+      },
+      "ResearchProof": {
+        "additionalProperties": false,
+        "properties": {
+          "max_deviation_ticks": {
+            "maximum": 1000000.0,
+            "minimum": 0.0,
+            "title": "Max Deviation Ticks",
+            "type": "integer"
+          },
+          "owner_code": {
+            "$ref": "#/components/schemas/OneTimeCode"
+          },
+          "owner_password": {
+            "format": "password",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Owner Password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "signal_id": {
+            "format": "uuid",
+            "title": "Signal Id",
+            "type": "string"
+          },
+          "ttl_seconds": {
+            "maximum": 300.0,
+            "minimum": 1.0,
+            "title": "Ttl Seconds",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "owner_password",
+          "owner_code",
+          "signal_id",
+          "max_deviation_ticks",
+          "ttl_seconds"
+        ],
+        "title": "ResearchProof",
         "type": "object"
       },
       "ResearchRules": {
@@ -3831,6 +4087,75 @@
         "summary": "Recipients"
       }
     },
+    "/v1/auth/research-proofs/consume": {
+      "post": {
+        "operationId": "acknowledge_research_v1_auth_research_proofs_consume_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResearchAcknowledgment"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Acknowledge Research"
+      }
+    },
+    "/v1/auth/research-proofs/issue": {
+      "post": {
+        "operationId": "issue_research_proof_v1_auth_research_proofs_issue_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResearchProof"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IssuedResearchProof"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Issue Research Proof"
+      }
+    },
     "/v1/auth/roles": {
       "get": {
         "operationId": "roles_v1_auth_roles_get",
@@ -4422,6 +4747,24 @@
           }
         },
         "summary": "Research Catalog"
+      }
+    },
+    "/v1/operations/health": {
+      "get": {
+        "operationId": "operations_health_v1_operations_health_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationsHealth"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Operations Health"
       }
     },
     "/v1/panel-readiness": {
@@ -5339,6 +5682,46 @@
           }
         },
         "summary": "Submit Run"
+      }
+    },
+    "/v1/workspace/runs/{key}/landscape": {
+      "get": {
+        "operationId": "landscape_v1_workspace_runs__key__landscape_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Landscape"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Landscape"
       }
     },
     "/v1/workspace/runs/{key}/report/{kind}": {

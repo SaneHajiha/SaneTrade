@@ -11,6 +11,24 @@
   --button-text: #142a23;
   --alert: #ffbc87;
 }
+
+.research-landscape {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr));
+  gap: .35rem;
+  list-style: none;
+  padding: 0;
+  max-height: 18rem;
+  overflow: auto;
+}
+.research-landscape li {
+  display: grid;
+  padding: .35rem .5rem;
+  border-inline-start: .2rem solid currentColor;
+  background: color-mix(in srgb, currentColor 8%, transparent);
+}
+.research-landscape li[data-score="negative"] { border-color: #b94b60; }
+.research-landscape li[data-score="positive"] { border-color: #488c71; }
 :root[data-theme="light"] {
   color: #1b302e;
   background: #f0f6f3;
