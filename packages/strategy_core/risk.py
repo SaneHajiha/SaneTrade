@@ -1,10 +1,11 @@
 """Fail-closed pre-trade research risk. This module has no execution capability."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
 
 from packages.data.timebase import utc
+from packages.strategy_core.loss_windows import LossWindows
 from packages.strategy_core.signals import Side
 
 
@@ -42,6 +43,9 @@ class RiskState:
     daily_loss_fraction: Decimal | None
     weekly_loss_fraction: Decimal | None
     cooldown: bool | None
+
+    def with_loss_windows(self, losses: LossWindows) -> "RiskState":
+        return replace(self, daily_loss_fraction=losses.daily, weekly_loss_fraction=losses.weekly)
 
 
 @dataclass(frozen=True)

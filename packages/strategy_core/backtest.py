@@ -2,9 +2,9 @@
 
 from bisect import bisect_left
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
-from decimal import Decimal
+from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
 from itertools import chain
 from typing import Literal
 
@@ -14,6 +14,9 @@ from packages.strategy_core.signals import ExitPlan, Signal, plan_exits
 
 type Portfolio = Literal["FIXED", "ATR"]
 type ExitReason = Literal["STOP", "TARGET", "OTHER_EXIT", "AMBIGUOUS", "OPEN", "BUSY", "UNFILLED"]
+type FillRejection = Literal[
+    "ENTRY_EXPIRED", "ENTRY_DEVIATION", "VOLUME", "MARGIN", "STOP_DISTANCE"
+]
 
 
 @dataclass(frozen=True)
@@ -30,6 +33,8 @@ class ReplayTrade:
     total_cost_cash: Decimal | None = None
     mfe_ticks: Decimal | None = None
     mae_ticks: Decimal | None = None
+    filled_lots: Decimal | None = None
+    rejection: FillRejection | None = None
 
 
 @dataclass(frozen=True)
@@ -62,12 +67,47 @@ class MinuteResolution:
 
 
 @dataclass(frozen=True)
+class SimulatedVenue:
+    """Explicit parameters for one replay. A venue snapshot is never inferred."""
+
+    min_lots: Decimal
+    max_lots: Decimal
+    lot_step: Decimal
+    margin_per_lot: Decimal
+    free_margin: Decimal
+    stop_distance_ticks: int
+
+    def __post_init__(self) -> None:
+        positive = (self.min_lots, self.max_lots, self.lot_step, self.margin_per_lot)
+        if (
+            not all(item.is_finite() and item > 0 for item in positive)
+            or self.min_lots > self.max_lots
+            or not self.free_margin.is_finite()
+            or self.free_margin < 0
+            or type(self.stop_distance_ticks) is not int
+            or self.stop_distance_ticks < 0
+        ):
+            raise ValueError("Invalid research venue snapshot")
+
+    def volume(self, requested: Decimal) -> Decimal | FillRejection:
+        if not self.min_lots <= requested <= self.max_lots:
+            return "VOLUME"
+        # Round down from the first tradable size to avoid increasing exposure.
+        steps = ((requested - self.min_lots) / self.lot_step).to_integral_value(
+            rounding=ROUND_FLOOR
+        )
+        lots = self.min_lots + steps * self.lot_step
+        return "MARGIN" if lots * self.margin_per_lot > self.free_margin else lots
+
+
+@dataclass(frozen=True)
 class ResearchAccount:
     tick_size: Decimal
     tick_value_per_lot: Decimal
     lots: Decimal
     risk_cash: Decimal
     max_entry_ticks: Decimal
+    venue: SimulatedVenue | None = None
 
     def __post_init__(self) -> None:
         if (
@@ -111,6 +151,7 @@ def _exit(
     future: Iterable[ObservedQuote],
     scenario: Scenario,
     account: ResearchAccount,
+    lots: Decimal,
     rollovers: tuple[RolloverEvent, ...],
 ) -> ReplayTrade:
     orientation = 1 if plan.signal.side == "LONG" else -1
@@ -118,7 +159,13 @@ def _exit(
     # A position is exposed to the opposite side of the opening quote immediately.
     for quote in chain((entry,), future):
         trigger = _fill(plan.signal.side, False, quote, scenario, slippage=False)
-        movement = orientation * (trigger - plan.fill_ticks) - scenario.exit_slippage_ticks
+        executable = _fill(plan.signal.side, False, quote, scenario)
+        price = executable
+        if account.venue is not None:
+            price = price.to_integral_value(
+                rounding=ROUND_FLOOR if orientation == 1 else ROUND_CEILING
+            )
+        movement = orientation * (price - plan.fill_ticks)
         favorable, adverse = max(favorable, movement), min(adverse, movement)
         reason: ExitReason
         if orientation * (trigger - plan.stop_ticks) <= 0:
@@ -127,7 +174,6 @@ def _exit(
             reason = "TARGET"
         else:
             continue
-        price = _fill(plan.signal.side, False, quote, scenario)
         cost = estimate_cost(
             scenario=scenario,
             side=plan.signal.side,
@@ -135,13 +181,20 @@ def _exit(
             entry=entry,
             exit_quote=quote,
             tick_value_per_lot=account.tick_value_per_lot,
-            lots=account.lots,
+            lots=lots,
             risk_cash=account.risk_cash,
             rollovers=tuple(
                 item.long if orientation == 1 else item.short
                 for item in rollovers
                 if entry.available_at < item.available_at <= quote.available_at
             ),
+        )
+        entry_without_grid = _fill(plan.signal.side, True, entry, scenario)
+        grid_cost = (
+            orientation
+            * (executable - price + plan.fill_ticks - entry_without_grid)
+            * account.tick_value_per_lot
+            * lots
         )
         return ReplayTrade(
             plan.signal.breakout_id,
@@ -151,11 +204,12 @@ def _exit(
             quote.available_at,
             plan.fill_ticks,
             price,
-            net_r=cost.net_r,
-            net_cash=cost.net_cash,
-            total_cost_cash=cost.total_cost_cash,
+            net_r=(cost.net_cash - grid_cost) / account.risk_cash,
+            net_cash=cost.net_cash - grid_cost,
+            total_cost_cash=cost.total_cost_cash + grid_cost,
             mfe_ticks=favorable,
             mae_ticks=-adverse,
+            filled_lots=lots,
         )
     return ReplayTrade(
         plan.signal.breakout_id,
@@ -165,7 +219,25 @@ def _exit(
         fill_ticks=plan.fill_ticks,
         mfe_ticks=favorable,
         mae_ticks=-adverse,
+        filled_lots=lots,
     )
+
+
+def _venue_plan(plan: ExitPlan, exit_side: Decimal, venue: SimulatedVenue) -> ExitPlan | None:
+    long = plan.signal.side == "LONG"
+    toward_tick = ROUND_CEILING if long else ROUND_FLOOR
+    toward_fill = ROUND_FLOOR if long else ROUND_CEILING
+    stop = plan.stop_ticks.to_integral_value(rounding=toward_tick)
+    target = plan.target_ticks.to_integral_value(rounding=toward_fill)
+    side = 1 if long else -1
+    if (
+        side * (exit_side - stop) < venue.stop_distance_ticks
+        or side * (target - exit_side) < venue.stop_distance_ticks
+        or side * (target - plan.fill_ticks) <= 0
+        or side * (plan.fill_ticks - stop) <= 0
+    ):
+        return None
+    return replace(plan, stop_ticks=stop, target_ticks=target)
 
 
 def tick_backtest(
@@ -178,6 +250,7 @@ def tick_backtest(
     entry_atr_ticks: dict[str, Decimal],
     atr_reward_multiple: Decimal | None,
     rollovers: tuple[RolloverEvent, ...],
+    observed_through: datetime | None = None,
 ) -> tuple[ReplayTrade, ...]:
     """Run separate portfolios with gross executable excursions through each observed exit."""
     for tape in (
@@ -189,14 +262,40 @@ def tick_backtest(
     if len({signal.breakout_id for signal in signals}) != len(signals):
         raise ValueError("Signal tape contains duplicate breakout identities")
     times = tuple(quote.available_at for quote in quotes)
+    horizon = (
+        utc(observed_through) if observed_through is not None else (times[-1] if times else None)
+    )
+    if times and horizon is not None and times[-1] > horizon:
+        raise ValueError("Quote tape extends beyond the replay horizon")
+    venue = account.venue
+    lots = account.lots if venue is None else venue.volume(account.lots)
     closed: dict[Portfolio, datetime | None] = {}
     results: list[ReplayTrade] = []
     for signal in signals:
         index = bisect_left(times, signal.available_at + scenario.entry_delay)
-        if index >= len(quotes):
+        deadline = (
+            signal.available_at + scenario.entry_window
+            if scenario.entry_window is not None
+            else None
+        )
+        entry = quotes[index] if index < len(quotes) else None
+        expired = (
+            deadline is not None
+            and horizon is not None
+            and horizon >= deadline
+            and (entry is None or entry.available_at > deadline)
+        )
+        if entry is None and not expired:
             continue
-        entry = quotes[index]
-        fill = _fill(signal.side, True, entry, scenario)
+        fill = (
+            signal.reference_price
+            if expired or entry is None
+            else _fill(signal.side, True, entry, scenario)
+        )
+        if venue is not None:
+            fill = fill.to_integral_value(
+                rounding=ROUND_CEILING if signal.side == "LONG" else ROUND_FLOOR
+            )
         variants = plan_exits(
             signal,
             fill,
@@ -206,18 +305,42 @@ def tick_backtest(
             atr_reward_multiple=atr_reward_multiple,
         )
         for plan in variants:
+            if expired or entry is None:
+                results.append(
+                    ReplayTrade(
+                        signal.breakout_id, plan.portfolio, "UNFILLED", rejection="ENTRY_EXPIRED"
+                    )
+                )
+                continue
+            # Compare protection to the immediately executable Bid (long) or Ask (short).
+            checked = (
+                plan
+                if venue is None
+                else _venue_plan(
+                    plan, _fill(signal.side, False, entry, scenario, slippage=False), venue
+                )
+            )
             until = closed.get(plan.portfolio)
             if plan.portfolio in closed and (until is None or entry.available_at <= until):
                 result = ReplayTrade(signal.breakout_id, plan.portfolio, "BUSY")
             elif abs(fill - signal.reference_price) > account.max_entry_ticks:
-                result = ReplayTrade(signal.breakout_id, plan.portfolio, "UNFILLED")
+                result = ReplayTrade(
+                    signal.breakout_id, plan.portfolio, "UNFILLED", rejection="ENTRY_DEVIATION"
+                )
+            elif isinstance(lots, str):
+                result = ReplayTrade(signal.breakout_id, plan.portfolio, "UNFILLED", rejection=lots)
+            elif checked is None:
+                result = ReplayTrade(
+                    signal.breakout_id, plan.portfolio, "UNFILLED", rejection="STOP_DISTANCE"
+                )
             else:
                 result = _exit(
-                    plan,
+                    checked,
                     entry,
                     (quotes[position] for position in range(index + 1, len(quotes))),
                     scenario,
                     account,
+                    lots,
                     rollovers,
                 )
                 closed[plan.portfolio] = result.exit_at
