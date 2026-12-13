@@ -2,6 +2,12 @@ import { expect, test } from "@playwright/test"
 
 test("Persian research preview displays only the selected replay prefix", async ({ page }) => {
   await page.route("**/v1/auth/session", route => route.fulfill({ json: { production: false, role: null } }))
+  await page.route("**/v1/research/probability-readiness", route => route.fulfill({
+    json: { level: "L0", reason: "INSUFFICIENT_VALIDATED_DATA", probability: null },
+  }))
+  await page.route("**/v1/research/synthetic-report/json", route => route.fulfill({
+    json: { provenance: "SYNTHETIC" },
+  }))
   await page.route("**/v1/research/synthetic-preview", route => route.fulfill({ json: {
     provenance: "SYNTHETIC", seed: 247, candidates: 16, observations: 96, splits: 70,
     pbo: 0.4, dsr: 0.3, brier: 0.16, baseline_brier: 0.25,
@@ -23,5 +29,11 @@ test("Persian research preview displays only the selected replay prefix", async 
   await expect(research.getByText("بازگشت به ناحیهٔ باکس")).toBeVisible()
   await research.getByRole("button", { name: "کندل قبل" }).click()
   await expect(research.getByText("هشدار تغییر ساختار")).toHaveCount(0)
-  await expect(research.getByRole("link", { name: "دریافت گزارش JSON" })).toBeVisible()
+  await research.getByRole("button", { name: "بررسی آمادگی برآورد احتمال" }).click()
+  await expect(research.getByText("دادهٔ معتبر کافی نیست", { exact: false })).toBeVisible()
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    research.getByRole("button", { name: /دریافت.*JSON/ }).click(),
+  ])
+  expect(download.suggestedFilename()).toBe("sanetrade-research-synthetic.json")
 })
