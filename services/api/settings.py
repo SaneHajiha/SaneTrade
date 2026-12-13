@@ -16,9 +16,21 @@ class Settings(BaseSettings):
     db_password_file: Path | None = Field(default=None, exclude=True, repr=False)
     db_host: str = "127.0.0.1"
     db_port: int = Field(default=55432, ge=1, le=65535)
+    db_name: str = Field(default="sanetrade", pattern=r"^[a-z][a-z0-9_]{0,62}$")
     rate_limit: int = Field(default=120, ge=1)
     rate_window_seconds: int = Field(default=60, ge=1)
     static_dir: Path | None = None
+    lake_root: Path | None = None
+    owner_chart_root: Path | None = None
+    owner_research_chart_root: Path | None = None
+    capture_status_file: Path | None = None
+    notification_history_file: Path | None = None
+    notification_activation_enabled: bool = False
+    notification_automatic_enabled: bool = True
+    auth_file: Path | None = Field(default=None, exclude=True, repr=False)
+    auth_counter_file: Path | None = Field(default=None, exclude=True, repr=False)
+    production_sessions: bool = False
+    managed_accounts: bool = False
 
     def connection_url(self) -> str | URL | None:
         if self.database_url is not None:
@@ -37,5 +49,5 @@ class Settings(BaseSettings):
             password=password,
             host=self.db_host,
             port=self.db_port,
-            database="sanetrade",
+            database=self.db_name,
         )

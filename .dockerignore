@@ -5,6 +5,8 @@
 !services/
 !services/api/
 !services/api/**
+!packages/
+!packages/**
 !apps/
 !apps/web/
 !apps/web/**

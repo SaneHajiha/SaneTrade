@@ -1,17 +1,40 @@
+import json
+import secrets
+import struct
+import zlib
+from base64 import b32encode, b64encode
 from concurrent.futures import ThreadPoolExecutor
-from time import sleep
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+from time import sleep, time
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
 from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
+from pydantic import SecretStr
 from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 
+from packages.strategy_core.structure import BoxVersion, StructureEvent
+from services.api import research_jobs
+from services.api.audit import append_event, first_invalid_index
+from services.api.auth import password_verifier, totp_value
+from services.api.bot_delivery import Bot, ProviderRejected
 from services.api.db import connect
+from services.api.holdout import claim as claim_holdout
+from services.api.holdout import seal as seal_holdout
 from services.api.main import make_app
 from services.api.outbox import claim, deliver, enqueue, run_next
+from services.api.owner_fixtures import OwnerFixture, ReviewedFixture, fixture_signature
+from services.api.recipient_dispatch import poll, send_one
+from services.api.research_worker import step as work_step
 from services.api.settings import Settings
+from services.api.structure_journal import append_structure, box_as_of
+from services.api.telemetry import queue_metrics
+from services.api.trial_ledger import Hypothesis, Trial, preregister, record_trial
 
 pytestmark = pytest.mark.postgres
 
@@ -70,6 +93,305 @@ def test_migration_both_directions_and_readiness(database):
         assert conn.execute(text("SELECT count(*) FROM roles")).scalar_one() == 4
 
 
+def test_recipient_owner_approval_publication_dedup_and_isolation(database, monkeypatch):
+    settings, engine, _ = database
+    settings = settings.model_copy(update={"notification_activation_enabled": True})
+    monkeypatch.setattr("services.api.main.connect", lambda settings: engine)
+    owner_session, viewer_session = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
+    owner = {"Authorization": "Bearer " + owner_session}
+    viewer = {"Authorization": "Bearer " + viewer_session}
+    base = "/v1/workspace/notifications/recipients"
+    deliveries, updates = [], []
+
+    def transport(host, path, body):
+        if path.endswith("/getUpdates"):
+            return {"ok": True, "result": updates}
+        deliveries.append(body)
+        if body["chat_id"] == 201:
+            raise ProviderRejected(403)
+        return {"ok": True, "result": {"message_id": 88}}
+
+    fake = Bot("telegram", SecretStr("123456:synthetic_fixture"), 900, transport)
+    app = make_app(settings)
+    with TestClient(app) as client:
+        app.state.auth = SimpleNamespace(
+            role={owner_session: "owner", viewer_session: "viewer"}.get
+        )
+        assert client.get(base).status_code == 403
+        assert client.post(base, json={"name": "Viewer"}, headers=viewer).status_code == 403
+        ids = []
+        body = {"name": "نمونه دعوت", "topics": ["ai_analysis", "chart_image"], "enabled": True}
+        for i, chat in enumerate((201, 202), 1):
+            entry = client.post(base, json=body, headers=owner).json()
+            key = entry["id"]
+            ids.append(key)
+            assert entry["enabled"] is False
+            invite = base + f"/{key}/telegram/invite"
+            command = client.post(invite, headers=owner).json()["command"]
+            updates[:] = [
+                {
+                    "update_id": i * 10 + offset,
+                    "message": {
+                        "text": command,
+                        "chat": {"type": mode, "id": target},
+                        "from": {"id": target, "is_bot": False},
+                    },
+                }
+                for offset, (mode, target) in enumerate(
+                    (("group", chat), ("private", 900), ("private", chat))
+                )
+            ]
+            poll(engine, fake)
+            poll(engine, fake)
+            entry = next(
+                item for item in client.get(base, headers=owner).json() if item["id"] == key
+            )
+            assert entry["channels"] == {"telegram": "pending"}
+            assert "chat" not in repr(entry) and command not in repr(entry)
+            test_addr = base + f"/{key}/telegram/test"
+            test_body = {"event_key": str(uuid4()), "confirmed": True}
+            assert client.post(test_addr, json=test_body, headers=owner).status_code == 409
+            assert client.post(base + f"/{key}/telegram/approve", headers=owner).status_code == 200
+            assert client.put(base + "/" + key, json=body, headers=owner).status_code == 200
+            assert client.post(test_addr, json=test_body, headers=owner).status_code == 202
+            assert client.post(test_addr, json=test_body, headers=owner).status_code == 202
+        assert send_one(engine, fake) and send_one(engine, fake)
+        assert not send_one(engine, fake)
+        assert [row["chat_id"] for row in deliveries] == [201, 202]
+        publication = dict(
+            event_key=str(uuid4()), confirmed=True, kind="AI_ANALYSIS", content="نمونه پژوهشی"
+        )
+        for _ in range(2):
+            assert (
+                client.post(base + "/publish", json=publication, headers=owner).status_code == 202
+            )
+        assert (
+            client.post(
+                base + "/publish", json={**publication, "content": "تغییر"}, headers=owner
+            ).status_code
+            == 409
+        )
+        assert client.delete(base + f"/{ids[0]}/telegram", headers=owner).status_code == 200
+        assert send_one(engine, fake) and not send_one(engine, fake)
+        assert [row["chat_id"] for row in deliveries] == [201, 202, 202]
+        history = client.get(base + f"/{ids[1]}/history", headers=owner).json()
+        assert [item["state"] for item in history["records"]] == ["sent", "sent"]
+        assert history["records"][0]["incident"] == "AI_ANALYSIS"
+
+        def chunk(name, data):
+            return (
+                struct.pack(">I", len(data))
+                + name
+                + data
+                + struct.pack(">I", zlib.crc32(name + data))
+            )
+
+        png = (
+            b"\x89PNG\r\n\x1a\n"
+            + chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(b"\0\xff\0\0"))
+            + chunk(b"IEND", b"")
+        )
+        photo = {
+            **publication,
+            "event_key": str(uuid4()),
+            "kind": "CHART_IMAGE",
+            "png": b64encode(png).decode(),
+        }
+        assert client.post(base + "/publish", json=photo, headers=owner).status_code == 202
+        assert send_one(engine, fake) and not send_one(engine, fake)
+        assert deliveries[-1]["photo"] == png
+        assert deliveries[-1]["chat_id"] == 202
+        automatic_key = uuid4()
+        with engine.begin() as conn:
+            conn.execute(
+                text("""
+                INSERT INTO notification_recipient_event
+                    (id,recipient_id,link_id,channel,kind,event_key,expires_at)
+                SELECT :id,recipient_id,id,channel,'DAILY_HEALTH',:id,
+                       clock_timestamp()+interval '10 minutes'
+                FROM notification_recipient_link WHERE recipient_id=:recipient
+            """),
+                {"id": automatic_key, "recipient": ids[1]},
+            )
+        selected = {
+            "event_key": str(uuid4()),
+            "confirmed": True,
+            "kind": "MANUAL_TEXT",
+            "content": "متن آزمایش انتخاب مقصد",
+            "recipients": [ids[1]],
+            "channels": ["telegram"],
+        }
+        for _ in range(2):
+            staged = client.post(base + "/publish", json=selected, headers=owner)
+            assert staged.status_code == 202
+            assert staged.json()["records"][0]["recipient_id"] == ids[1]
+        assert send_one(engine, fake, automatic=False) and not send_one(
+            engine, fake, automatic=False
+        )
+        with engine.connect() as conn:
+            assert (
+                conn.scalar(
+                    text("SELECT state FROM notification_recipient_event WHERE id=:id"),
+                    {"id": automatic_key},
+                )
+                == "queued"
+            )
+        assert deliveries[-1]["chat_id"] == 202 and selected["content"] in deliveries[-1]["text"]
+        report = client.get(base + "/batches/" + selected["event_key"], headers=owner)
+        assert len(report.json()["records"]) == 1
+        assert report.json()["records"][0]["state"] == "sent"
+        assert client.delete(base + "/" + ids[1], headers=owner).status_code == 204
+        assert len(client.get(base, headers=owner).json()) == 1
+
+
+def test_workspace_versions_resume_checkpoint_and_access(database, tmp_path, monkeypatch):
+    settings, engine, _ = database
+    unknown = secrets.token_urlsafe(24)
+    identities = []
+    credentials = {}
+    salt = secrets.token_bytes(16)
+    verifier = password_verifier(unknown, salt)
+    for role in ("owner", "viewer"):
+        seed = secrets.token_bytes(20)
+        credentials[role] = seed
+        identities.append(
+            dict(
+                login=role,
+                role=role,
+                salt=salt.hex(),
+                verifier=verifier,
+                totp=b32encode(seed).decode(),
+            )
+        )
+    path = tmp_path / "workspace-auth.json"
+    signing_key = secrets.token_bytes(32)
+    path.write_text(
+        json.dumps({"identities": identities, "fixture_key": signing_key.hex()}), encoding="utf-8"
+    )
+    path.chmod(0o600)
+    settings = settings.model_copy(
+        update={"auth_file": path, "auth_counter_file": tmp_path / "otp"}
+    )
+    monkeypatch.setattr("services.api.main.connect", lambda settings: engine)
+    with TestClient(make_app(settings)) as client:
+
+        def auth(role):
+            payload = dict(
+                login=role, password=unknown, code=totp_value(credentials[role], int(time()) // 30)
+            )
+            return {
+                "Authorization": "Bearer "
+                + client.post("/v1/auth/login", json=payload).json()["access_token"]
+            }
+
+        assert client.get("/v1/workspace/runs").status_code == 403
+        owner, viewer = auth("owner"), auth("viewer")
+        base = dict(title="نسخه آزمایشی", spread_ticks=2, fee_minor=1, atr_ticks=4)
+        address = "/v1/workspace/strategies"
+        assert client.post(address, json=base, headers=viewer).status_code == 403
+        rejected = client.post(address, json={**base, "surprise": unknown}, headers=owner)
+        assert rejected.status_code == 422 and unknown not in rejected.text
+        first = client.post(address, json=base, headers=owner).json()
+        second = client.post(
+            address, json={**base, "fee_minor": 3, "parent_id": first["id"]}, headers=owner
+        ).json()
+        assert second["id"] != first["id"] and second["parent_id"] == first["id"]
+        assert len(client.get(address, headers=viewer).json()) == 2
+        route = "/v1/workspace/runs"
+        body = dict(id=str(uuid4()), strategy_id=second["id"], mode="grid", seed=247, candidates=26)
+        assert client.post(route, json=body, headers=owner).status_code == 201
+        assert client.post(route, json={**body, "seed": 3}, headers=owner).status_code == 409
+        run = route + "/" + body["id"]
+        assert client.post(run + "/process", headers=owner).json()["position"] == 25
+        repeated = client.post(route, json=body, headers=owner)
+        assert repeated.json()["position"] == 25
+        assert client.post(run + "/cancel", headers=owner).json()["status"] == "cancelled"
+        assert client.post(run + "/process", headers=owner).status_code == 409
+        assert client.post(run + "/resume", headers=owner).json()["position"] == 25
+        finished = client.post(run + "/process", headers=owner).json()
+        assert (finished["status"], finished["position"], finished["provenance"]) == (
+            "done",
+            26,
+            "SYNTHETIC",
+        )
+        assert client.get("/v1/workspace/audit", headers=viewer).status_code == 403
+        assert len(client.get("/v1/workspace/audit", headers=owner).json()) == 7
+        with engine.connect() as conn:
+            assert first_invalid_index(conn) is None
+
+        queued = {**body, "id": str(uuid4()), "candidates": 51}
+        assert client.post(route, json=queued, headers=owner).status_code == 201
+        assert [work_step(engine) for _ in range(4)] == [True, True, True, False]
+        completed = client.get(route, headers=owner).json()
+        assert next(row for row in completed if row["id"] == queued["id"])["position"] == 51
+
+        assert (
+            client.post("/v1/workspace/ai/runs", json={"panel": "live"}, headers=viewer).status_code
+            == 403
+        )
+        live = client.post("/v1/workspace/ai/runs", json={"panel": "live"}, headers=owner).json()
+        lab = client.post("/v1/workspace/ai/runs", json={"panel": "research"}, headers=owner).json()
+        assert live["rounds"] == 2 and live["agreement"] == "disagreement"
+        assert len({record["role"] for item in (live, lab) for record in item["records"]}) == 16
+        assert len(client.get("/v1/workspace/ai/runs", headers=viewer).json()) == 2
+
+        now = datetime.now(UTC)
+        contract = dict(
+            side="LONG",
+            entry_ticks=100,
+            stop_ticks=80,
+            target_ticks=140,
+            available_at=(now - timedelta(seconds=2)).isoformat(),
+            expires_at=(now + timedelta(minutes=10)).isoformat(),
+        )
+        endpoint = "/v1/workspace/signals"
+        assert (
+            client.post(endpoint, json={**contract, "stop_ticks": 110}, headers=owner).status_code
+            == 422
+        )
+        original = client.post(endpoint, json=contract, headers=owner).json()
+        superseded = {**contract, "entry_ticks": 105, "supersedes": original["id"]}
+        assert client.post(endpoint, json=superseded, headers=owner).status_code == 201
+        assert client.post(endpoint, json=superseded, headers=owner).status_code == 409
+        listing = client.get(endpoint, headers=viewer).json()
+        assert [row["status"] for row in listing] == ["ACTIVE", "SUPERSEDED"]
+
+        fixture_path = "/v1/workspace/owner-fixtures"
+        fixture = {
+            "source": "OWNER_REFERENCE",
+            "time_basis": "UNVERIFIED_DST",
+            "source_sha256": "f" * 64,
+            "input_offset_seconds": 7200,
+            "timeframe": "H4",
+            "direction": "DOWN",
+            "rationale": "یادداشت ساختگی برای آزمون.",
+            "from_time": 1773648000,
+            "through_time": 1773662400,
+            "marks": [
+                {"label": role, "display_time": 1773648000, "price": str(price)}
+                for role, price in (("A", 3405), ("B", 3392), ("BOX_LOW", 3390), ("BOX_HIGH", 3410))
+            ],
+        }
+        assert client.post(fixture_path, json=fixture, headers=viewer).status_code == 403
+        assert client.get(fixture_path, headers=viewer).status_code == 403
+        assert (
+            client.post(
+                fixture_path, json={**fixture, "source": "SYNTHETIC"}, headers=owner
+            ).status_code
+            == 422
+        )
+        first = client.post(fixture_path, json=fixture, headers=owner).json()
+        assert first["version"] == 1 and first["comparison_status"] == "BLOCKED_BASELINE_OPEN"
+        signed = ReviewedFixture.model_validate(first)
+        assert signed.signature == fixture_signature(
+            signing_key, signed.id, 1, signed.approved_at, OwnerFixture.model_validate(fixture)
+        )
+        next_revision = {**fixture, "parent_id": first["id"]}
+        assert client.post(fixture_path, json=next_revision, headers=owner).json()["version"] == 2
+        assert client.post(fixture_path, json=next_revision, headers=owner).status_code == 409
+
+
 def test_a11_queue_1000_messages_eight_workers(database):
     _, engine, _ = database
     key = uuid4()
@@ -124,3 +446,309 @@ def test_a11_queue_1000_messages_eight_workers(database):
             is not None
         )
         assert conn.execute(text("SELECT count(*) FROM side_effect")).scalar_one() == 1000
+
+
+def test_synthetic_audit_chain_and_mutation_protection(database):
+    _, engine, _ = database
+
+    def append(index):
+        with engine.begin() as conn:
+            append_event(conn, "SYNTHETIC action", {"index": index, "fraction": -0.0})
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        list(pool.map(append, range(16)))
+
+    for sql in (
+        "UPDATE audit_events SET payload = '{}'",
+        "DELETE FROM audit_events",
+        "TRUNCATE audit_events",
+    ):
+        with pytest.raises(DBAPIError, match="append-only"), engine.begin() as conn:
+            conn.execute(text(sql))
+
+    with engine.begin() as conn:
+        assert first_invalid_index(conn) is None
+        assert conn.scalar(text("SELECT count(*) FROM audit_events")) == 16
+        conn.execute(text("ALTER TABLE audit_events DISABLE TRIGGER protect_audit_events"))
+        conn.execute(text("UPDATE audit_events SET payload = '{}' WHERE chain_index = 7"))
+        assert first_invalid_index(conn) == 7
+
+
+def test_synthetic_research_cancel_checkpoint_and_resume(database):
+    _, engine, _ = database
+    job = uuid4()
+    identity = "a" * 64
+    with engine.begin() as conn:
+        research_jobs.submit(conn, job, identity, 247)
+        research_jobs.submit(conn, job, identity, 247)
+        start = research_jobs.claim(conn, 60)
+        assert start is not None
+        assert research_jobs.checkpoint(conn, start, 2, {"candidate": 7}, lease_seconds=60)
+        assert research_jobs.checkpoint(conn, start, 2, {"candidate": 7}, lease_seconds=60)
+        assert not research_jobs.checkpoint(conn, start, 2, {"candidate": 8}, lease_seconds=60)
+        assert research_jobs.cancel(conn, job)
+        assert not research_jobs.finish(conn, start, {"status": "stale"}, "done")
+        assert research_jobs.resume(conn, job)
+    with engine.begin() as conn:
+        resumed = research_jobs.claim(conn, 60)
+        assert resumed is not None
+        assert resumed.lease_id != start.lease_id
+        assert resumed.input_sha256 == identity and resumed.seed == 247
+        assert resumed.position == 2 and resumed.checkpoint == {"candidate": 7}
+        conn.execute(
+            text("""
+            UPDATE research_jobs SET lease_until=clock_timestamp() WHERE id=:job
+        """),
+            {"job": job},
+        )
+        replacement = research_jobs.claim(conn, 60)
+        assert replacement is not None and replacement.checkpoint == resumed.checkpoint
+        assert not research_jobs.finish(conn, resumed, {"status": "stale"}, "done")
+        assert research_jobs.finish(conn, replacement, {"candidate": 7}, "done")
+        assert not research_jobs.resume(conn, job)
+        assert research_jobs.claim(conn, 60) is None
+        assert conn.scalar(text("SELECT result FROM research_jobs WHERE id=:id"), {"id": job}) == {
+            "candidate": 7,
+        }
+
+
+def test_synthetic_due_queue_lag_gauges(database):
+    _, engine, _ = database
+    with engine.begin() as conn:
+        assert "\nsanetrade_queue_due 0\n" in queue_metrics(conn)
+        key = uuid4()
+        enqueue(conn, key, "SYNTHETIC", {})
+        conn.execute(
+            text("UPDATE outbox SET created_at=now() - interval '30 seconds' WHERE id=:id"),
+            {"id": key},
+        )
+        assert "\nsanetrade_queue_due 1\n" in queue_metrics(conn)
+        value = queue_metrics(conn).splitlines()[-1].split()[-1]
+        assert float(value) >= 30
+
+
+def test_synthetic_box_history_is_append_only_and_as_of(database):
+    _, engine, _ = database
+    replay_id = uuid4()
+    now = datetime(2026, 3, 16, tzinfo=UTC)
+    later = now + timedelta(hours=4)
+    temp = BoxVersion(1, "DOWN", 50, 80, Decimal(65), None, now, 1)
+    invalid = BoxVersion(1, "DOWN", 50, 80, Decimal(65), None, now, 1, "INVALIDATED")
+    events = (
+        StructureEvent(1, "a" * 64, now, "BOX_CREATED", 3, "DOWN", temp),
+        StructureEvent(2, "b" * 64, later, "BOX_INVALIDATED", 5, "DOWN", invalid),
+    )
+    with engine.begin() as conn:
+        append_structure(conn, replay_id, events)
+        append_structure(conn, replay_id, events)
+        assert box_as_of(conn, replay_id, 1, now)["status"] == "TEMP"
+        assert box_as_of(conn, replay_id, 1, later)["status"] == "INVALIDATED"
+    with pytest.raises(DBAPIError, match="append-only"), engine.begin() as conn:
+        conn.execute(text("DELETE FROM structure_journal"))
+
+
+def test_synthetic_preregistration_and_trial_dedup_include_manual_runs(database):
+    _, engine, _ = database
+    key, actor = uuid4(), uuid4()
+    definition = Hypothesis(
+        provenance="SYNTHETIC",
+        statement="A synthetic research hypothesis",
+        objective="expectancy",
+        dataset_sha256="a" * 64,
+        evaluation_policy_sha256="b" * 64,
+    )
+    trial = Trial(
+        fold="wf-1", stage="validation", seed=247, code_sha256="c" * 64, parameter_sha256="d" * 64
+    )
+    with engine.begin() as conn:
+        conn.execute(text("INSERT INTO users(id, login) VALUES(:id, 'synthetic')"), {"id": actor})
+        with pytest.raises(ValueError, match="preregistered"):
+            record_trial(conn, uuid4(), actor, key, "manual", trial)
+        digest = preregister(conn, key, actor, definition)
+        assert preregister(conn, key, actor, definition) == digest
+        first = record_trial(conn, uuid4(), actor, key, "manual", trial)
+        assert record_trial(conn, uuid4(), actor, key, "optimizer", trial) == first
+        assert conn.scalar(text("SELECT count(*) FROM research_trials WHERE mode='manual'")) == 1
+        with pytest.raises(ValueError, match="immutable"):
+            preregister(conn, key, actor, definition.model_copy(update={"objective": "different"}))
+
+
+def test_synthetic_holdout_owner_only_one_use_and_audit(database):
+    _, engine, _ = database
+    owner, observer, hypothesis, vault, object_ref = (uuid4() for _ in range(5))
+    with engine.begin() as conn:
+        for actor, login in ((owner, "synthetic-owner"), (observer, "synthetic-observer")):
+            conn.execute(
+                text("INSERT INTO users(id, login) VALUES(:id, :login)"),
+                {"id": actor, "login": login},
+            )
+        conn.execute(text("INSERT INTO user_roles VALUES(:id, 'owner')"), {"id": owner})
+        preregister(
+            conn,
+            hypothesis,
+            owner,
+            Hypothesis(
+                provenance="SYNTHETIC",
+                statement="A synthetic holdout test",
+                objective="expectancy",
+                dataset_sha256="a" * 64,
+                evaluation_policy_sha256="b" * 64,
+            ),
+        )
+        seal_holdout(
+            conn,
+            actor=owner,
+            holdout=vault,
+            hypothesis=hypothesis,
+            object_ref=object_ref,
+            expected_sha256="c" * 64,
+        )
+        with pytest.raises(PermissionError, match="owner"):
+            claim_holdout(conn, actor=observer, holdout=vault)
+    with engine.begin() as conn:
+        assert claim_holdout(conn, actor=owner, holdout=vault).object_ref == object_ref
+    with engine.begin() as conn:
+        with pytest.raises(PermissionError, match="previously"):
+            claim_holdout(conn, actor=owner, holdout=vault)
+        events = conn.execute(
+            text("SELECT action FROM audit_events ORDER BY chain_index")
+        ).scalars()
+        assert list(events) == ["holdout.sealed", "holdout.claimed"]
+        assert first_invalid_index(conn) is None
+
+
+def test_member_research_tenants_and_write_permissions(database, monkeypatch, tmp_path):
+    settings, engine, _ = database
+    owner_file = tmp_path / "synthetic-owner.json"
+    seed, salt = secrets.token_bytes(20), secrets.token_bytes(16)
+    credential = secrets.token_urlsafe(24)
+    owner_file.write_text(
+        json.dumps(
+            {
+                "identities": [
+                    {
+                        "login": "fixture-owner",
+                        "role": "owner",
+                        "salt": salt.hex(),
+                        "verifier": password_verifier(credential, salt),
+                        "totp": b32encode(seed).decode(),
+                    }
+                ]
+            }
+        )
+    )
+    owner_file.chmod(0o600)
+    settings = settings.model_copy(
+        update={
+            "auth_file": owner_file,
+            "auth_counter_file": tmp_path / "counter",
+            "managed_accounts": True,
+            "rate_limit": 200,
+        }
+    )
+    monkeypatch.setattr("services.api.main.connect", lambda settings: engine)
+    app = make_app(settings)
+    base = "/v1/workspace"
+    draft = {"title": "Synthetic draft", "spread_ticks": 1, "fee_minor": 1, "atr_ticks": 3}
+    with TestClient(app) as client:
+        response = client.post(
+            "/v1/auth/login",
+            json={
+                "login": "fixture-owner",
+                "password": credential,
+                "code": totp_value(seed, int(time()) // 30),
+            },
+        )
+        assert response.status_code == 200
+        owner = {"Authorization": "Bearer " + response.json()["access_token"]}
+        store = app.state.accounts
+        assert (
+            client.put(
+                "/v1/auth/roles/delegated",
+                headers=owner,
+                json={
+                    "permissions": ["strategy_write", "backtest_execute", "ai_execute"],
+                },
+            ).status_code
+            == 204
+        )
+
+        def member(login, role):
+            initial, personal = secrets.token_urlsafe(24), secrets.token_urlsafe(24)
+            activation = store.create(login, login, "", role, initial, "fixture-owner")
+            challenge, uri = store.begin(login, initial, personal, activation)
+            from base64 import b32decode
+            from urllib.parse import parse_qs, urlparse
+
+            member_seed = b32decode(parse_qs(urlparse(uri).query)["secret"][0])
+            recovery = store.finish(login, challenge, totp_value(member_seed, int(time()) // 30))
+            result = client.post(
+                "/v1/auth/login",
+                json={
+                    "login": login,
+                    "password": personal,
+                    "code": recovery[0],
+                },
+            )
+            assert result.status_code == 200
+            return {"Authorization": "Bearer " + result.json()["access_token"]}
+
+        first, second = member("first", "delegated"), member("second", "delegated")
+        viewer = member("restricted", "analyst")
+        assert client.post(base + "/strategies", json=draft, headers=viewer).status_code == 403
+        created = client.post(base + "/strategies", json=draft, headers=first)
+        assert created.status_code == 201
+        key = created.json()["id"]
+        assert client.get(base + "/strategies", headers=second).json() == []
+        assert client.get(base + "/strategies", headers=owner).json() == []
+        assert (
+            client.post(
+                base + "/strategies",
+                json={**draft, "parent_id": key},
+                headers=second,
+            ).status_code
+            == 404
+        )
+        payload = {
+            "id": str(uuid4()),
+            "strategy_id": key,
+            "seed": 1,
+            "mode": "replay",
+            "candidates": 1,
+        }
+        assert client.post(base + "/runs", json=payload, headers=second).status_code == 404
+        assert (
+            client.post(base + "/runs", json={**payload, "mode": "grid"}, headers=first).status_code
+            == 403
+        )
+        run = client.post(base + "/runs", json=payload, headers=first)
+        assert run.status_code == 201
+        run_id = run.json()["id"]
+        assert client.post(base + "/runs", json=payload, headers=first).json()["id"] == run_id
+        for action in ("cancel", "resume", "process"):
+            assert client.post(f"{base}/runs/{run_id}/{action}", headers=second).status_code == 404
+        assert client.get(f"{base}/runs/{run_id}/report/json", headers=second).status_code == 404
+        assert client.get(base + "/runs", headers=owner).json() == []
+        assert work_step(engine)
+        report = client.get(f"{base}/runs/{run_id}/report/json", headers=first)
+        assert report.status_code == 200 and report.json()["provenance"] == "SYNTHETIC"
+        assert (
+            client.post(base + "/ai/runs", headers=first, json={"panel": "live"}).status_code == 403
+        )
+        assert (
+            client.post(base + "/ai/runs", headers=first, json={"panel": "research"}).status_code
+            == 201
+        )
+        assert client.get(base + "/ai/runs", headers=second).json() == []
+        assert len(client.get(base + "/ai/runs", headers=first).json()) == 1
+        assert (
+            client.put(
+                "/v1/auth/roles/delegated",
+                headers=owner,
+                json={
+                    "permissions": ["strategies"],
+                },
+            ).status_code
+            == 204
+        )
+        assert client.get(base + "/strategies", headers=first).status_code == 403

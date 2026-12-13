@@ -1,0 +1,40 @@
+{
+  "date": "2026-12-12",
+  "authority": "Owner instruction pasted in the project thread",
+  "scope": "Owner inputs for research; baseline activation requires CX-056",
+  "OQ-1": {
+    "pip_size_usd": "0.01",
+    "fixed_sl_pips": 20,
+    "fixed_tp_pips": 40,
+    "initial_lots": "0.01",
+    "entry_relative_examples_only": true,
+    "fixed_sl_anchor": null
+  },
+  "OQ-2": {
+    "atr_period": 14,
+    "timeframe": "H4",
+    "candle": "LAST_CLOSED",
+    "sl_multiple": "1",
+    "tp_multiple": "2"
+  },
+  "OQ-3": {
+    "name": "Owner Geometry Reference",
+    "attachments_expected": 2,
+    "attachments_received": 2,
+    "references": [
+      {"file": "-210121_temp.jpg", "direction": "DOWN", "sha256": "7c8f5ca7f397ffa2a9e6550cde7c16004f7f8bf62fd4e22858c70a27c7928cf1"},
+      {"file": "-210118_temp.jpg", "direction": "UP", "sha256": "4836016bdaa2e4d316bf12b044b90a32090599740a78d6b9e3313af40392909f"}
+    ],
+    "owner_geometry_approved": true,
+    "down_discount": "UPPER_HALF",
+    "up_discount": "LOWER_HALF",
+    "midpoint": "(high + low) / 2",
+    "point_b": null,
+    "geometry_alone_authorizes_entry": false
+  },
+  "OQ-4": {
+    "initial_native_fixtures": 10,
+    "target_native_fixtures": 30,
+    "owner_approved_fixtures_received": 0
+  }
+}

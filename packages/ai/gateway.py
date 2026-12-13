@@ -1,0 +1,206 @@
+"""Provider-independent advisory inference. It has no trading or secret capability."""
+
+import hashlib
+import re
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import datetime
+from decimal import Decimal
+from time import monotonic
+from typing import Literal, Protocol
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from packages.data.timebase import utc
+
+type AdvisoryRole = Literal[
+    "evidence",
+    "owner",
+    "smc",
+    "technical",
+    "volatility",
+    "macro",
+    "news",
+    "gold",
+    "order_flow",
+    "bull",
+    "bear",
+    "quant",
+    "researcher",
+    "optimizer",
+    "risk_explainer",
+    "critic",
+    "judge",
+    "summary",
+]
+type Topic = Literal[
+    "general",
+    "owner",
+    "structure",
+    "technical",
+    "volatility",
+    "macro",
+    "news",
+    "gold",
+    "order_flow_proxy",
+    "risk",
+    "research",
+    "autopsy",
+]
+
+
+@dataclass(frozen=True)
+class Evidence:
+    key: str
+    available_at: datetime
+    text: str
+    source: Literal["SYNTHETIC", "PUBLIC"]
+    topic: Topic = "general"
+
+    def __post_init__(self) -> None:
+        if not re.fullmatch(r"[a-zA-Z0-9._-]{1,48}", self.key) or len(self.text) > 4000:
+            raise ValueError("Invalid evidence envelope")
+        if self.source not in ("SYNTHETIC", "PUBLIC"):
+            raise ValueError("The advisory gateway accepts only public or synthetic evidence")
+        object.__setattr__(self, "available_at", utc(self.available_at))
+
+
+@dataclass(frozen=True)
+class Prompt:
+    version: str
+    sha256: str
+    text: str
+
+    def __post_init__(self) -> None:
+        if not self.version or len(self.text) > 6000:
+            raise ValueError("Invalid prompt registry entry")
+        if self.sha256 != hashlib.sha256(self.text.encode()).hexdigest():
+            raise ValueError("Prompt fingerprint does not match the registry")
+
+
+@dataclass(frozen=True)
+class Policy:
+    model: str
+    model_digest: str
+    limit_cost: Decimal
+    max_cost_per_call: Decimal
+    output_limit: int
+    timeout_seconds: float
+
+    def __post_init__(self) -> None:
+        if (
+            not self.model
+            or not re.fullmatch(r"[a-f0-9]{64}", self.model_digest)
+            or not self.limit_cost.is_finite()
+            or not self.max_cost_per_call.is_finite()
+            or not 0 <= self.max_cost_per_call <= self.limit_cost
+            or not 1 <= self.output_limit <= 4096
+            or not 0 < self.timeout_seconds <= 60
+        ):
+            raise ValueError("An exact model identity and bounded budget are required")
+
+
+@dataclass(frozen=True)
+class Request:
+    model: str
+    model_digest: str
+    prompt_version: str
+    instruction: str
+    evidence: tuple[Evidence, ...]
+    role: AdvisoryRole
+    max_output: int
+    deadline: float
+    max_cost: Decimal
+    reaction: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class Completion:
+    text: str
+    model_digest: str
+    cost: Decimal
+
+
+class Provider(Protocol):
+    def __call__(self, request: Request) -> Completion: ...
+
+
+class Advisory(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    stance: Literal["bull", "bear", "neutral", "abstain"]
+    statement_fa: str = Field(min_length=1, max_length=1500)
+    evidence_ids: tuple[str, ...] = Field(max_length=16)
+
+
+@dataclass(frozen=True)
+class Record:
+    status: Literal["VALID", "INVALID", "DEGRADED", "BUDGET", "ABSTAIN"]
+    role: AdvisoryRole
+    prompt_digest: str
+    model_digest: str
+    cost: Decimal
+    advisory: Advisory | None = None
+
+
+def advise(
+    *,
+    provider: Provider,
+    policy: Policy,
+    prompt: Prompt,
+    evidence: tuple[Evidence, ...],
+    through: datetime,
+    role: AdvisoryRole,
+    used_cost: Decimal,
+    reaction: tuple[str, ...] = (),
+    clock: Callable[[], float] = monotonic,
+) -> Record:
+    def record(
+        status: Literal["VALID", "INVALID", "DEGRADED", "BUDGET", "ABSTAIN"],
+        cost: Decimal = Decimal(0),
+        opinion: Advisory | None = None,
+    ) -> Record:
+        return Record(status, role, prompt.sha256, policy.model_digest, cost, opinion)
+
+    if not used_cost.is_finite() or used_cost < 0:
+        raise ValueError("Invalid advisory budget ledger")
+    if used_cost + policy.max_cost_per_call > policy.limit_cost:
+        return record("BUDGET")
+    cutoff = utc(through)
+    known = tuple(item for item in evidence if item.available_at <= cutoff)
+    if not known:
+        return record("ABSTAIN")
+    if len(known) > 16 or len({item.key for item in known}) != len(known):
+        raise ValueError("Unbounded or ambiguous evidence inputs")
+    if len(reaction) > 3 or any(len(item) > 32 for item in reaction):
+        raise ValueError("Only bounded categorical opinions can enter the second round")
+    deadline = clock() + policy.timeout_seconds
+    try:
+        reply = provider(
+            Request(
+                policy.model,
+                policy.model_digest,
+                prompt.version,
+                prompt.text,
+                known,
+                role,
+                policy.output_limit,
+                deadline,
+                policy.max_cost_per_call,
+                reaction,
+            )
+        )
+    except (TimeoutError, OSError):
+        return record("DEGRADED")
+    if not reply.cost.is_finite() or reply.cost < 0:
+        return record("INVALID")
+    if reply.cost > policy.max_cost_per_call or clock() > deadline:
+        return record("DEGRADED", reply.cost)
+    if reply.model_digest != policy.model_digest or len(reply.text.encode()) > 8192:
+        return record("INVALID", reply.cost)
+    try:
+        opinion = Advisory.model_validate_json(reply.text)
+    except ValidationError:
+        return record("INVALID", reply.cost)
+    if not set(opinion.evidence_ids).issubset({item.key for item in known}):
+        return record("INVALID", reply.cost)
+    return record("VALID", reply.cost, opinion)

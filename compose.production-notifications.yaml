@@ -1,0 +1,56 @@
+services:
+  panel:
+    environment:
+      SANETRADE_NOTIFICATION_ACTIVATION_ENABLED: "true"
+      SANETRADE_NOTIFICATION_AUTOMATIC_ENABLED: "false"
+      SANETRADE_NOTIFICATION_HISTORY_FILE: /notification-history/history.json
+    volumes:
+      - type: bind
+        source: ${SANETRADE_NOTIFICATION_HISTORY_DIR:?Use the existing private history directory}
+        target: /notification-history
+        read_only: true
+        bind:
+          create_host_path: false
+  notifier:
+    image: sanetrade-preview:${SANETRADE_REVISION:?Specify the accepted release revision}
+    command: ["/app/.venv/bin/python", "-m", "services.api.notification_worker", "--private-directory", "/notifier", "--history", "/notification-history/history.json", "--interval", "30"]
+    user: "10001:10001"
+    environment:
+      SANETRADE_NOTIFICATION_ACTIVATION_ENABLED: "true"
+      SANETRADE_NOTIFICATION_AUTOMATIC_ENABLED: "false"
+      SANETRADE_CAPTURE_STATUS_FILE: /capture/status.json
+      SANETRADE_DB_HOST: db
+      SANETRADE_DB_PORT: "5432"
+      SANETRADE_DB_NAME: ${SANETRADE_PRODUCTION_DB_NAME:?Specify the active Production database}
+      SANETRADE_DB_PASSWORD_FILE: /run/secrets/production_password
+    volumes:
+      - type: bind
+        source: ${SANETRADE_NOTIFICATION_PRIVATE_DIR:?Use the existing private token and queue directory}
+        target: /notifier
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${SANETRADE_NOTIFICATION_HISTORY_DIR:?Use the existing private history directory}
+        target: /notification-history
+        bind:
+          create_host_path: false
+      - type: bind
+        source: /run/sanetrade-raw-replica
+        target: /capture
+        read_only: true
+        bind:
+          create_host_path: false
+    networks: [production_database, production_notification_egress]
+    secrets: [production_password]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    cpus: 0.25
+    mem_limit: 128m
+    pids_limit: 24
+    restart: unless-stopped
+    logging:
+      driver: local
+      options: {max-size: "5m", max-file: "2"}
+networks:
+  production_notification_egress:

@@ -1,6 +1,7 @@
 {
   "python": {
     "certifi": {"license": "MPL-2.0", "adr": "ADR-005", "scope": "unmodified trust bundle"},
+    "cffi": {"license": "MIT-0", "adr": "ADR-023", "scope": "unmodified cryptography binding"},
     "hypothesis": {"license": "MPL-2.0", "adr": "ADR-005", "scope": "test only"},
     "pathspec": {"license": "MPL-2.0", "adr": "ADR-005", "scope": "development tooling only"},
     "psycopg": {"license": "LGPL-3.0-only", "adr": "ADR-005", "scope": "unmodified dynamically loaded client"},

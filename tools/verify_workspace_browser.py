@@ -1,0 +1,141 @@
+"""Playwright against real TOTP and PostgreSQL in a disposable, loopback-only fixture."""
+
+import base64
+import hashlib
+import json
+import os
+import secrets
+import shutil
+import socket
+import subprocess
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from threading import Thread
+from time import sleep, time
+from uuid import uuid4
+
+import uvicorn
+from alembic import command
+from alembic.config import Config
+from sqlalchemy import create_engine, text
+from sqlalchemy.engine import make_url
+
+from services.api.auth import password_verifier, totp_value
+from services.api.main import make_app
+from services.api.settings import Settings
+
+
+def verify() -> int:
+    url = make_url(os.environ["SANETRADE_TEST_DATABASE_URL"])
+    if url.host not in ("localhost", "127.0.0.1") or url.get_backend_name() != "postgresql":
+        raise ValueError("A disposable loopback PostgreSQL instance is required")
+    static = Path("apps/web/dist").resolve(strict=True)
+    if not (static / "index.html").is_file():
+        raise ValueError("Build the web panel before testing")
+    schema = f"browser_{uuid4().hex}"
+    engine = create_engine(url, hide_parameters=True)
+    with engine.begin() as conn:
+        conn.execute(text(f'CREATE SCHEMA "{schema}"'))
+    try:
+        scope = url.update_query_dict({"options": f"-csearch_path={schema}"})
+        fixture_db = create_engine(scope, hide_parameters=True)
+        try:
+            with fixture_db.begin() as conn:
+                config = Config("alembic.ini")
+                config.attributes["connection"] = conn
+                command.upgrade(config, "head")
+        finally:
+            fixture_db.dispose()
+        with TemporaryDirectory(prefix="sanetrade-browser-") as directory:
+            return _browser(scope.render_as_string(hide_password=False), Path(directory), static)
+    finally:
+        with engine.begin() as conn:
+            conn.execute(text(f'DROP SCHEMA "{schema}" CASCADE'))
+        engine.dispose()
+
+
+def _browser(url: str, folder: Path, static: Path) -> int:
+    seed, salt = secrets.token_bytes(20), secrets.token_bytes(16)
+    sample = secrets.token_urlsafe(24)
+    auth_file = folder / "fixture.json"
+    descriptor = os.open(auth_file, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+        json.dump(
+            {
+                "identities": [
+                    {
+                        "login": "browser-fixture",
+                        "role": "owner",
+                        "salt": salt.hex(),
+                        "verifier": password_verifier(sample, salt),
+                        "totp": base64.b32encode(seed).decode(),
+                    }
+                ]
+            },
+            stream,
+        )
+    chart_root = folder / "research"
+    chart_day = chart_root / "xchief-h4-native" / "XAUUSD.p" / "H4" / "2026-03-16"
+    chart_day.mkdir(parents=True)
+    sample_data = json.dumps(
+        {
+            "provenance": "XCHIEF_NATIVE_H4",
+            "symbol": "XAUUSD.p",
+            "time_basis": "UNVERIFIED_DST",
+            "input_sha256": ["b" * 64],
+            "quality": "BROKER_H4_UNVERIFIED_DST",
+            "candles": [{"time": 1773619200, "open": 9, "high": 12, "low": 8, "close": 10}],
+        }
+    ).encode()
+    (chart_day / (hashlib.sha256(sample_data).hexdigest() + ".json")).write_bytes(sample_data)
+    app = make_app(
+        Settings(
+            database_url=url,
+            auth_file=auth_file,
+            auth_counter_file=folder / "counter",
+            static_dir=static,
+            owner_research_chart_root=chart_root,
+            managed_accounts=True,
+            # One loopback peer runs installation, owner, and analyst actions in one minute.
+            rate_limit=300,
+        )
+    )
+    server = uvicorn.Server(uvicorn.Config(app, access_log=False, log_level="warning"))
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        sock.listen(128)
+        port = sock.getsockname()[1]
+        thread = Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
+        thread.start()
+        try:
+            for _ in range(100):
+                if server.started or not thread.is_alive():
+                    break
+                sleep(0.05)
+            if not server.started:
+                raise RuntimeError("Browser fixture failed to bind")
+            return subprocess.run(
+                [
+                    shutil.which("npm.cmd" if os.name == "nt" else "npm") or "npm",
+                    "--prefix",
+                    "apps/web",
+                    "test",
+                    "--",
+                    "workspace.spec.ts",
+                ],
+                env={
+                    **os.environ,
+                    "SANETRADE_WORKSPACE_TEST_URL": f"http://127.0.0.1:{port}",
+                    "SANETRADE_WORKSPACE_FIXTURE_PASSWORD": sample,
+                    "SANETRADE_WORKSPACE_FIXTURE_CODE": totp_value(seed, int(time()) // 30),
+                },
+                timeout=100,
+                check=False,
+            ).returncode
+        finally:
+            server.should_exit = True
+            thread.join(10)
+
+
+if __name__ == "__main__":
+    raise SystemExit(verify())

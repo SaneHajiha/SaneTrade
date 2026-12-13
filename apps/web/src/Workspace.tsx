@@ -1,0 +1,399 @@
+import { useEffect, useState } from "react"
+import type { FormEvent } from "react"
+import type { components } from "./api-schema"
+import type { Session } from "./accountClient"
+
+type Schemas = components["schemas"]
+type Version = Schemas["Version"]
+type Run = Schemas["Run"]
+type Audit = Schemas["AuditRow"]
+type Draft = Schemas["Draft"]
+type Council = Schemas["CouncilResult"]
+type Signal = Schemas["SignalRecord"]
+type DraftParameters = Pick<Draft, "title" | "spread_ticks" | "fee_minor" | "atr_ticks" | "change_reason" | "rules">
+const format = new Intl.NumberFormat("fa-IR")
+const labels = {
+  queued: "در صف", running: "در حال اجرا", cancelled: "متوقف", failed: "ناموفق", done: "پایان‌یافته",
+}
+const comparisonFields = {
+  spread_ticks: "اسپرد مصنوعی، Tick", fee_minor: "هزینهٔ مصنوعی، دهم واحد",
+  atr_ticks: "ATR مصنوعی، Tick", rules: "قواعد پژوهشی",
+} as const
+
+async function request<T>(token: string, url: string, payload?: object): Promise<T> {
+  const response = await fetch(url, {
+    method: payload === undefined ? "GET" : "POST",
+    headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+    body: payload === undefined ? undefined : JSON.stringify(payload),
+    signal: AbortSignal.timeout(12000),
+    cache: "no-store",
+  })
+  if (!response.ok) {
+    const messages: Record<number, string> = {
+      403: "این کار به نشست معتبر و نقش مجاز نیاز دارد.",
+      409: "وضعیت درخواست تغییر کرده است. فهرست را به‌روز کنید.",
+      422: "مقادیر فرم معتبر نیستند.",
+      503: "پایگاه داده در دسترس نیست.",
+    }
+    throw new Error(messages[response.status] || "درخواست انجام نشد.")
+  }
+  return response.json() as Promise<T>
+}
+
+function SignedWorkspace({ session }: { session: Session }) {
+  const [versions, setVersions] = useState<Version[]>([])
+  const [runs, setRuns] = useState<Run[]>([])
+  const [audit, setAudit] = useState<Audit[]>([])
+  const [council, setCouncil] = useState<Council[]>([])
+  const [signals, setSignals] = useState<Signal[]>([])
+  const [error, setError] = useState("")
+  const [busy, setBusy] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const [reload, setReload] = useState(0)
+  const [parent, setParent] = useState("")
+  const [comparison, setComparison] = useState({ from: "", to: "" })
+  const [imported, setImported] = useState<DraftParameters | null>(null)
+  const [previousSignal, setPreviousSignal] = useState("")
+  const [ruleCheck, setRuleCheck] = useState<Schemas["RuleEvaluation"] | null>(null)
+  const [type, setType] = useState<"replay" | "grid">("grid")
+  const write = session.role === "owner" || session.role === "researcher"
+  const inspectAudit = session.role === "owner" || session.role === "operator"
+  const permissions = session.permissions
+  const delegated = permissions != null
+  const strategies = !delegated || ["strategies", "strategy_write", "backtest_execute", "optimization_execute"]
+    .some(permission => permissions.some(item => item === permission))
+  const draftWrite = delegated ? permissions.includes("strategy_write") : write
+  const backtest = delegated ? permissions.includes("backtest_execute") : write
+  const optimize = delegated ? permissions.includes("optimization_execute") : write
+  const runRead = !delegated || backtest || optimize || permissions.includes("backtest") || permissions.includes("optimization")
+  const aiWrite = delegated ? permissions.includes("ai_execute") : write
+  const aiRead = !delegated || aiWrite || permissions.includes("ai")
+  const signalRead = !delegated || permissions.includes("scanner")
+  const selectedMode = type === "grid" && optimize ? "grid" : backtest ? "replay" : "grid"
+  const token = session.access_token
+  const previous = versions.find(item => item.id === parent)
+  const initial = imported ?? previous
+  const comparisonFrom = versions.find(item => item.id === comparison.from)
+  const comparisonTo = versions.find(item => item.id === comparison.to)
+
+  useEffect(() => {
+    let active = true
+    setLoading(true)
+    Promise.all([
+      strategies ? request<Version[]>(token, "/v1/workspace/strategies") : Promise.resolve([]),
+      runRead ? request<Run[]>(token, "/v1/workspace/runs") : Promise.resolve([]),
+      inspectAudit ? request<Audit[]>(token, "/v1/workspace/audit") : Promise.resolve([]),
+      aiRead ? request<Council[]>(token, "/v1/workspace/ai/runs") : Promise.resolve([]),
+      signalRead ? request<Signal[]>(token, "/v1/workspace/signals") : Promise.resolve([]),
+    ]).then(([found, jobs, journal, opinions, observed]) => {
+      if (!active) return
+      setVersions(found)
+      setRuns(jobs)
+      setAudit(journal)
+      setCouncil(opinions)
+      setSignals(observed)
+    }).catch(reason => {
+      if (active) setError(reason instanceof Error ? reason.message : "دریافت اطلاعات ناموفق بود.")
+    }).finally(() => { if (active) setLoading(false) })
+    return () => { active = false }
+  }, [token, strategies, runRead, aiRead, signalRead, inspectAudit, reload])
+
+  async function mutate(url: string, value: object) {
+    setBusy(true)
+    setError("")
+    try {
+      await request(token, url, value)
+      setReload(item => item + 1)
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "ارتباط برقرار نشد.")
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function draft(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const data = new FormData(event.currentTarget)
+    let rules: Draft["rules"] = null
+    try {
+      const input = String(data.get("rules") || "").trim()
+      if (input) rules = JSON.parse(input) as Draft["rules"]
+    } catch { setError("قواعد باید JSON معتبر باشند."); return }
+    void mutate("/v1/workspace/strategies", {
+      title: data.get("title"),
+      spread_ticks: Number(data.get("spread")),
+      fee_minor: Number(data.get("fee")),
+      atr_ticks: Number(data.get("atr")),
+      parent_id: parent || null,
+      change_reason: String(data.get("reason")).trim() || null,
+      rules,
+    } satisfies Omit<Draft, "title"> & { title: FormDataEntryValue | null })
+  }
+
+  function exportDraft(source: Version) {
+    const { title, spread_ticks, fee_minor, atr_ticks, change_reason, rules } = source
+    const body = { schema: rules ? "sanetrade-research-draft-v2" : "sanetrade-research-draft-v1",
+      provenance: "SYNTHETIC", title, spread_ticks, fee_minor, atr_ticks, change_reason, rules }
+    const url = URL.createObjectURL(new Blob([JSON.stringify(body, null, 2)], { type: "application/json" }))
+    const link = document.createElement("a")
+    link.href = url
+    link.download = "sanetrade-research-" + source.id + ".json"
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
+
+  async function importDraft(file: File) {
+    try {
+      if (file.size > 16384) throw new Error()
+      const body = JSON.parse(await file.text()) as Record<string, unknown> | null
+      if (!body || !["sanetrade-research-draft-v1", "sanetrade-research-draft-v2"].includes(String(body.schema)) || body.provenance !== "SYNTHETIC" ||
+          typeof body.title !== "string" || !body.title.length || body.title.length > 60) throw new Error()
+      const fromNumber = (key: string, low: number, high: number) => {
+        const n = body[key]
+        if (typeof n !== "number" || !Number.isInteger(n) || n < low || n > high) throw new Error()
+        return n
+      }
+      setImported({ title: body.title, spread_ticks: fromNumber("spread_ticks", 0, 6),
+        fee_minor: fromNumber("fee_minor", 0, 10), atr_ticks: fromNumber("atr_ticks", 2, 8),
+        change_reason: typeof body.change_reason === "string" ? body.change_reason.slice(0, 500) : null,
+        rules: body.schema === "sanetrade-research-draft-v2" ? body.rules as Draft["rules"] : null })
+      setParent("")
+      setError("")
+    } catch { setError("فایل پیش‌نویس پژوهشی معتبر نیست.") }
+  }
+
+  async function checkRules(event: FormEvent<HTMLFormElement>, id: string) {
+    event.preventDefault()
+    const data = new FormData(event.currentTarget)
+    setBusy(true)
+    setError("")
+    setRuleCheck(null)
+    try {
+      const values = JSON.parse(String(data.get("observation"))) as object
+      setRuleCheck(await request<Schemas["RuleEvaluation"]>(token, `/v1/workspace/strategies/${id}/evaluate`, values))
+    } catch (reason) { setError(reason instanceof SyntaxError ? "مشاهدهٔ پژوهشی JSON معتبر نیست."
+      : reason instanceof Error ? reason.message : "ارزیابی انجام نشد.") }
+    finally { setBusy(false) }
+  }
+
+  async function exportRun(id: string, type: "csv" | "json") {
+    setError("")
+    try {
+      const response = await fetch(`/v1/workspace/runs/${id}/report/${type}`, {
+        headers: { Authorization: "Bearer " + token }, cache: "no-store",
+        signal: AbortSignal.timeout(10000),
+      })
+      if (!response.ok) throw new Error("report")
+      const url = URL.createObjectURL(await response.blob())
+      const link = document.createElement("a")
+      link.href = url
+      link.download = `sanetrade-research-${id}.${type}`
+      link.click()
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
+    } catch { setError("گزارش اجرا در دسترس نیست یا زمان پاسخ به پایان رسید.") }
+  }
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const data = new FormData(event.currentTarget)
+    void mutate("/v1/workspace/runs", {
+      id: crypto.randomUUID(), mode: selectedMode, strategy_id: data.get("strategy"),
+      seed: Number(data.get("seed")), candidates: selectedMode === "replay" ? 1 : Number(data.get("count")),
+    })
+  }
+
+  function signal(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const data = new FormData(event.currentTarget)
+    const at = Date.now()
+    void mutate("/v1/workspace/signals", {
+      side: data.get("side"), entry_ticks: Number(data.get("entry")), stop_ticks: Number(data.get("stop")),
+      target_ticks: Number(data.get("target")), available_at: new Date(at - 1000).toISOString(),
+      expires_at: new Date(at + Number(data.get("ttl")) * 60_000).toISOString(),
+      supersedes: previousSignal || null,
+    })
+  }
+
+  return <>
+    <button className="theme" type="button" onClick={() => { setError(""); setReload(i => i + 1) }}>به‌روزرسانی فهرست</button>
+    {error && <p role="alert">{error}</p>}
+    {loading && <p role="status">در حال دریافت فضای پژوهش</p>}
+    {strategies && <><h3>نسخه‌های استراتژی</h3>
+    {draftWrite && <>
+      <label>نسخهٔ مادر
+        <select value={parent} onChange={event => { setImported(null); setParent(event.target.value) }}>
+          <option value="">نسخهٔ مستقل</option>
+          {versions.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
+        </select>
+      </label>
+      <label>ورود JSON پیش‌نویس پژوهشی<input type="file" accept=".json,application/json"
+        onChange={event => {
+          const file = event.target.files?.[0]
+          event.target.value = ""
+          if (file) void importDraft(file)
+        }} /></label>
+      <form className="chart-fields" onSubmit={draft} key={parent + JSON.stringify(imported)}>
+        <label>عنوان<input name="title" required maxLength={60} defaultValue={imported?.title} /></label>
+        <label>اسپرد مصنوعی، Tick<input name="spread" type="number" min={0} max={6} defaultValue={initial?.spread_ticks} required /></label>
+        <label>هزینهٔ مصنوعی، دهم واحد<input name="fee" type="number" min={0} max={10} defaultValue={initial?.fee_minor} required /></label>
+        <label>ATR مصنوعی، Tick<input name="atr" type="number" min={2} max={8} defaultValue={initial?.atr_ticks} required /></label>
+        <label>دلیل تغییر<input name="reason" maxLength={500} defaultValue={imported?.change_reason ?? ""} /></label>
+        <label>قواعد پژوهشی ورود و خروج (JSON، اختیاری)<textarea name="rules" maxLength={12000}
+          dir="ltr" rows={5} defaultValue={initial?.rules ? JSON.stringify(initial.rules, null, 2) : ""} /></label>
+        <button type="submit" disabled={busy}>ذخیرهٔ نسخه</button>
+      </form>
+    </>}
+    {versions.length ? <div className="scroll-table"><table>
+      <caption>مقایسهٔ نسخه‌های ذخیره‌شده</caption>
+      <thead><tr><th scope="col">عنوان</th><th scope="col">اسپرد</th><th scope="col">هزینه</th><th scope="col">ATR</th><th scope="col">مادر</th><th scope="col">دلیل تغییر</th><th scope="col">عملیات</th></tr></thead>
+      <tbody>{versions.map(item => <tr key={item.id}>
+        <th scope="row">{item.title}</th><td>{item.spread_ticks}</td><td>{item.fee_minor}</td><td>{item.atr_ticks}</td>
+        <td>{versions.find(found => found.id === item.parent_id)?.title ?? "—"}</td>
+        <td>{item.change_reason || "—"}</td>
+        <td><button type="button" onClick={() => exportDraft(item)}>خروجی JSON</button>
+          {item.rules && <details><summary>ارزیابی قواعد روی یک مشاهده</summary>
+            <form onSubmit={event => void checkRules(event, item.id)}>
+              <label>مشاهدهٔ کندل بسته (JSON)<textarea required dir="ltr" name="observation" maxLength={6000}
+                placeholder={'{"provenance":"SYNTHETIC","metrics":{},"structure":{}}'} /></label>
+              <button disabled={busy}>ارزیابی</button>
+            </form>
+          </details>}
+          {draftWrite && <button type="button" onClick={() => { setImported(null); setParent(item.id) }}>کپی به نسخهٔ تازه</button>}
+          {draftWrite && parent && parent !== item.id && <button type="button" disabled={busy}
+            onClick={() => {
+              if (!window.confirm("پارامترهای این نسخه در یک نسخهٔ پژوهشی تازه بازیابی شوند؟")) return
+              void mutate("/v1/workspace/strategies/" + item.id + "/restore", {
+                current: parent, reason: "بازیابی پارامترهای نسخهٔ انتخاب‌شده",
+              })
+            }}>بازیابی به نسخهٔ تازه</button>}
+        </td>
+      </tr>)}</tbody>
+    </table></div> : !loading && <p>نسخه‌ای ذخیره نشده است.</p>}</>}
+    {strategies && versions.length > 1 && <details>
+      <summary>اختلاف پارامترهای دو نسخه</summary>
+      <div className="chart-fields">
+        {(["from", "to"] as const).map(key => <label key={key}>
+          {key === "from" ? "نسخهٔ مبنا برای مقایسه" : "نسخهٔ مقصد برای مقایسه"}
+          <select value={comparison[key]} onChange={event => {
+            const value = event.target.value
+            setComparison(current => ({ ...current, [key]: value }))
+          }}>
+            <option value="">یک نسخه انتخاب کنید</option>
+            {versions.filter(item => item.id !== comparison[key === "from" ? "to" : "from"]).map(item =>
+              <option key={item.id} value={item.id}>{item.title} ({item.id.slice(0, 8)})</option>)}
+          </select>
+        </label>)}
+      </div>
+      {comparisonFrom && comparisonTo && <table>
+        <caption>مقایسهٔ پارامترها و قواعد ذخیره‌شده</caption>
+        <thead><tr><th scope="col">پارامتر</th><th scope="col">مبنا</th><th scope="col">مقصد</th><th scope="col">نتیجه</th></tr></thead>
+        <tbody>{(Object.keys(comparisonFields) as (keyof typeof comparisonFields)[]).map(key => {
+          const before = JSON.stringify(comparisonFrom[key], null, 2)
+          const after = JSON.stringify(comparisonTo[key], null, 2)
+          return <tr key={key}><th scope="row">{comparisonFields[key]}</th>
+            <td><code dir="ltr">{before}</code></td><td><code dir="ltr">{after}</code></td>
+            <td>{before === after ? "یکسان" : "تغییر کرده"}</td></tr>
+        })}</tbody>
+      </table>}
+    </details>}
+    {ruleCheck && <p role="status" dir="rtl">ورود <bdi>{ruleCheck.entry.outcome}</bdi> · خروج <bdi>{ruleCheck.exit.outcome}</bdi>
+      {" · "}منشأ <bdi>{ruleCheck.provenance}</bdi>
+      {[...ruleCheck.entry.missing, ...ruleCheck.exit.missing].length > 0 &&
+        <> · شاهد غایب <bdi>{[...new Set([...ruleCheck.entry.missing, ...ruleCheck.exit.missing])].join(", ")}</bdi></>}
+    </p>}
+    {runRead && <><h3>صف اجرای پژوهش</h3>
+    {(backtest || optimize) && versions.some(item => !item.rules) && <form className="chart-fields" onSubmit={submit}>
+      <label>نسخهٔ پژوهش<select name="strategy" required>
+        {versions.filter(item => !item.rules).map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
+      </select></label>
+      <label>نوع اجرا<select value={selectedMode} onChange={e => setType(e.target.value as "replay" | "grid")}>
+        {optimize && <option value="grid">جست‌وجوی شبکه‌ای</option>}{backtest && <option value="replay">بک‌تست تک‌نمونه</option>}
+      </select></label>
+      <label>بذر آزمایش<input name="seed" type="number" min={0} max={2147483647} required /></label>
+      {selectedMode === "grid" && <label>تعداد ترکیب<input name="count" type="number" min={1} max={1000} required /></label>}
+      <button type="submit" disabled={busy}>ثبت اجرا</button>
+    </form>}
+    {runs.length ? <div className="scroll-table"><table>
+      <caption>پیشرفت و نتایج مصنوعی</caption>
+      <thead><tr><th scope="col">نسخه</th><th scope="col">وضعیت</th><th scope="col">پیشرفت</th><th scope="col">Fixed / ATR</th><th scope="col">کنترل</th></tr></thead>
+      <tbody>{runs.map(run => <tr key={run.id}>
+        <th scope="row">{versions.find(v => v.id === run.strategy_id)?.title ?? "نسخهٔ پژوهشی"}</th>
+        <td>{labels[run.status]}</td><td><progress aria-label="پیشرفت ترکیب‌ها" max={run.candidates} value={run.position} />
+          {" "}{format.format(run.position)} / {format.format(run.candidates)}</td>
+        <td><bdi>{run.best?.fixed_net_r ?? "—"} / {run.best?.atr_net_r ?? "—"}</bdi>
+          {(run.best?.fixed || run.best?.atr) && <details>
+            <summary>جزئیات سود، هزینه و حرکت قیمت</summary>
+            {(["fixed", "atr"] as const).map(portfolio => {
+              const metrics = run.best?.[portfolio]
+              return metrics && <p key={portfolio}>
+                <bdi>{portfolio.toUpperCase()}</bdi>
+                {" · "}خالص <bdi>{metrics.net_cash ?? "—"}</bdi>
+                {" · "}هزینه <bdi>{metrics.total_cost_cash ?? "—"}</bdi>
+                {" · "}حرکت مساعد / نامساعد (Tick) <bdi>{metrics.mfe_ticks ?? "—"} / {metrics.mae_ticks ?? "—"}</bdi>
+              </p>
+            })}
+          </details>}
+        </td>
+        <td>{(run.mode === "grid" ? optimize : backtest) && (run.status === "queued" || run.status === "running") && <>
+          <button type="button" disabled={busy} onClick={() => void mutate("/v1/workspace/runs/" + run.id + "/process", {})}>پردازش دسته</button>{" "}
+          <button type="button" disabled={busy} onClick={() => void mutate("/v1/workspace/runs/" + run.id + "/cancel", {})}>توقف</button>
+        </>}{(run.mode === "grid" ? optimize : backtest) && (run.status === "cancelled" || run.status === "failed") &&
+          <button type="button" disabled={busy} onClick={() => void mutate("/v1/workspace/runs/" + run.id + "/resume", {})}>ادامه</button>}
+          {run.status === "done" && run.best && <>
+            <button type="button" onClick={() => void exportRun(run.id, "csv")}>گزارش اجرا CSV</button>
+            <button type="button" onClick={() => void exportRun(run.id, "json")}>گزارش اجرا JSON</button>
+          </>}
+        </td>
+      </tr>)}</tbody>
+    </table></div> : !loading && <p>اجرایی در صف ثبت نشده است.</p>}</>}
+    {signalRead && <section aria-label="سیگنال‌های پژوهشی">
+      <h3>سیگنال‌های پژوهشی</h3>
+      {!delegated && write && <form className="chart-fields" onSubmit={signal}>
+        <label>جایگزین سیگنال<select value={previousSignal} onChange={event => setPreviousSignal(event.target.value)}>
+          <option value="">سیگنال جدید</option>
+          {signals.filter(item => item.status !== "SUPERSEDED").map(item =>
+            <option key={item.id} value={item.id}>{item.side} · {item.entry_ticks}</option>)}
+        </select></label>
+        <label>جهت<select name="side"><option value="LONG">خرید</option><option value="SHORT">فروش</option></select></label>
+        <label>ورود، Tick<input name="entry" type="number" min={1} required /></label>
+        <label>حد ضرر، Tick<input name="stop" type="number" min={1} required /></label>
+        <label>حد سود، Tick<input name="target" type="number" min={1} required /></label>
+        <label>مهلت، دقیقه<input name="ttl" type="number" min={1} max={60} required /></label>
+        <button type="submit" disabled={busy}>ثبت سیگنال مصنوعی</button>
+      </form>}
+      {signals.length ? <ul>{signals.map(item => <li key={item.id}>
+        <bdi>{item.side} · {item.entry_ticks} · {item.stop_ticks} / {item.target_ticks}</bdi>
+        {" · "}{({ ACTIVE: "فعال", EXPIRED: "منقضی", SUPERSEDED: "جایگزین‌شده" })[item.status]}
+      </li>)}</ul> : !loading && <p>سیگنال پژوهشی ثبت نشده است.</p>}
+    </section>}
+    {aiRead && <section aria-label="شورای هوش مصنوعی">
+      <h3>شورای هوش مصنوعی</h3>
+      <p>دفتر ارزیابی با ارائه‌دهندهٔ مصنوعی</p>
+      {aiWrite && <div className="chart-fields">
+        {!delegated && <button type="button" disabled={busy} onClick={() => void mutate("/v1/workspace/ai/runs", { panel: "live" })}>اجرای شورای بازار روی نمونه</button>}
+        <button type="button" disabled={busy} onClick={() => void mutate("/v1/workspace/ai/runs", { panel: "research" })}>اجرای شورای پژوهش روی نمونه</button>
+      </div>}
+      {council.length ? council.map(item => <details key={item.id}>
+        <summary>{item.panel === "live" ? "شورای بازار" : "شورای پژوهش"} · {format.format(item.records.length)} پاسخ · {format.format(item.rounds)} دور</summary>
+        <ul>{item.records.map((record, index) => <li key={record.role + index}>
+          <bdi>{record.role}</bdi> · {record.advisory?.statement_fa ?? "شاهد کافی نیست"}
+        </li>)}</ul>
+      </details>) : !loading && <p>ارزیابی ثبت نشده است.</p>}
+    </section>}
+    {inspectAudit && <section aria-label="دفتر ممیزی">
+      <h3>دفتر ممیزی</h3>
+      {audit.length ? <ul>{audit.map(item => <li key={item.index}>
+        <bdi>{item.action}</bdi> · {new Date(item.occurred_at).toLocaleString("fa-IR", { timeZone: "Asia/Tehran" })}
+      </li>)}</ul> : !loading && <p>رویدادی برای فضای پژوهش ثبت نشده است.</p>}
+    </section>}
+  </>
+}
+
+export function Workspace({ session }: { session: Session | null }) {
+  return <section className="chart" aria-labelledby="workspace-title">
+    <h2 id="workspace-title">فضای اجرای پژوهش</h2>
+    <p>نسخه‌های آزمایشی، بک‌تست روی دادهٔ مصنوعی و صف پردازش دسته‌ای</p>
+    {session ? <SignedWorkspace key={session.access_token} session={session} /> :
+      <p>برای ذخیرهٔ نسخه و اجرای پژوهش، ورود دومرحله‌ای لازم است.</p>}
+  </section>
+}

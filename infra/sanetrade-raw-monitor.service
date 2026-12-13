@@ -1,0 +1,16 @@
+[Unit]
+Description=Check SaneTrade capture and replication freshness
+
+[Service]
+Type=oneshot
+DynamicUser=yes
+StateDirectory=sanetrade-raw-monitor
+StateDirectoryMode=0700
+UMask=0077
+ExecStart=/usr/bin/python3 -B /opt/sanetrade-raw-replication/backup_raw_replica.py monitor /run/sanetrade-raw-replica/status.json /var/lib/sanetrade-raw-monitor/state
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+NoNewPrivileges=yes
+TimeoutStartSec=15

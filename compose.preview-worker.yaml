@@ -1,0 +1,21 @@
+services:
+  researcher:
+    image: sanetrade-preview:${SANETRADE_REVISION:?Set the exact preview source commit}
+    command: ["/app/.venv/bin/python", "-m", "services.api.research_worker"]
+    user: "10001:10001"
+    environment:
+      SANETRADE_DB_HOST: db
+      SANETRADE_DB_PORT: "5432"
+      SANETRADE_DB_PASSWORD_FILE: /run/secrets/preview_password
+    networks: [preview_database]
+    secrets: [preview_password]
+    depends_on:
+      db:
+        condition: service_healthy
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    cpus: 0.5
+    mem_limit: 256m
+    pids_limit: 32
+    restart: unless-stopped
