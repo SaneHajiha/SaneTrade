@@ -55,7 +55,7 @@ def _mock(request: Request) -> Completion:
     return Completion(statement.model_dump_json(), DIGEST, Decimal(0))
 
 
-def run_council(conn: Connection, panel: Panel) -> CouncilResult:
+def run_council(conn: Connection, panel: Panel, *, owner: str | None = None) -> CouncilResult:
     at = datetime(2026, 3, 16, tzinfo=UTC)
     evidence = tuple(
         Evidence(f"demo-{topic}", at - timedelta(minutes=5), "شاهد مصنوعی", "SYNTHETIC", topic)
@@ -86,19 +86,28 @@ def run_council(conn: Connection, panel: Panel) -> CouncilResult:
         ],
     }
     created = conn.execute(
-        text("""
+        text(
+            """
             INSERT INTO workspace_ai_runs (id,panel,model_digest,report)
             VALUES (:id,:panel,:digest,CAST(:report AS jsonb)) RETURNING created_at
-        """),
-        {"id": key, "panel": panel, "digest": DIGEST, "report": json.dumps(report)},
+        """
+            if owner is None
+            else """
+            INSERT INTO workspace_member_ai_runs (id,panel,model_digest,report,owner_login)
+            VALUES (:id,:panel,:digest,CAST(:report AS jsonb),:owner) RETURNING created_at
+        """
+        ),
+        {"id": key, "panel": panel, "digest": DIGEST, "report": json.dumps(report), "owner": owner},
     ).scalar_one()
-    append_event(conn, "workspace.ai.synthetic_run", {"id": str(key), "panel": panel})
+    append_event(
+        conn, "workspace.ai.synthetic_run", {"id": str(key), "panel": panel, "actor": owner}
+    )
     return CouncilResult.model_validate(
         {"id": key, "panel": panel, "model_digest": DIGEST, "created_at": created, **report}
     )
 
 
-def council_history(conn: Connection) -> list[CouncilResult]:
+def council_history(conn: Connection, *, owner: str | None = None) -> list[CouncilResult]:
     return [
         CouncilResult(
             id=row.id,
@@ -109,8 +118,10 @@ def council_history(conn: Connection) -> list[CouncilResult]:
         )
         for row in conn.execute(
             text("""
-            SELECT id,panel,model_digest,created_at,report FROM workspace_ai_runs
+            SELECT id,panel,model_digest,created_at,report FROM workspace_scoped_ai_runs
+            WHERE owner_login IS NOT DISTINCT FROM :owner
             ORDER BY created_at DESC,id LIMIT 25
-        """)
+        """),
+            {"owner": owner},
         )
     ]

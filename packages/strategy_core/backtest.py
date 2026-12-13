@@ -5,6 +5,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from decimal import Decimal
+from itertools import chain
 from typing import Literal
 
 from packages.data.timebase import utc
@@ -113,9 +114,9 @@ def _exit(
     rollovers: tuple[RolloverEvent, ...],
 ) -> ReplayTrade:
     orientation = 1 if plan.signal.side == "LONG" else -1
-    initial = orientation * (_fill(plan.signal.side, False, entry, scenario) - plan.fill_ticks)
-    favorable, adverse = max(Decimal(0), initial), min(Decimal(0), initial)
-    for quote in future:
+    favorable = adverse = Decimal(0)
+    # A position is exposed to the opposite side of the opening quote immediately.
+    for quote in chain((entry,), future):
         trigger = _fill(plan.signal.side, False, quote, scenario, slippage=False)
         movement = orientation * (trigger - plan.fill_ticks) - scenario.exit_slippage_ticks
         favorable, adverse = max(favorable, movement), min(adverse, movement)

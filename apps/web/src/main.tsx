@@ -27,6 +27,7 @@ function App() {
   const [session, setSession] = useState<Session | null>(null)
   const [production, setProduction] = useState<boolean | null>(null)
   const [managed, setManaged] = useState(false)
+  const [expired, setExpired] = useState(false)
   const [theme, setTheme] = useState<"light" | "dark">(() => localStorage.getItem("sanetrade-theme") === "light"
     ? "light" : "dark")
   const [attempt, retry] = useState(0)
@@ -55,6 +56,40 @@ function App() {
   }, [])
 
   const showData = !session?.permissions && ((!managed && production === false) || session !== null)
+  useEffect(() => {
+    if (!session?.permissions) return
+    const controller = new AbortController()
+    let lastRenewal = Date.now()
+    const headers: Record<string, string> = {}
+    if (session.access_token) headers.Authorization = "Bearer " + session.access_token
+    function expire() {
+      if (controller.signal.aborted) return
+      setExpired(true)
+      setSession(current => current === session ? null : current)
+    }
+    function activity(event: Event) {
+      if (!event.isTrusted || document.hidden || Date.now() - lastRenewal < 60_000) return
+      lastRenewal = Date.now()
+      void fetch("/v1/auth/session/renew", { method: "POST", headers, cache: "no-store",
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(6000)]) })
+        .then(reply => { if (reply.status === 401) expire() }).catch(() => {})
+    }
+    const timer = setInterval(() => {
+      if (document.hidden) return
+      void fetch("/v1/auth/session", { headers, cache: "no-store",
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(6000)]) }).then(async reply => {
+        if (reply.ok && !(await reply.json()).role) expire()
+      }).catch(() => {})
+    }, 60_000)
+    document.addEventListener("pointerdown", activity)
+    document.addEventListener("keydown", activity)
+    return () => {
+      controller.abort()
+      clearInterval(timer)
+      document.removeEventListener("pointerdown", activity)
+      document.removeEventListener("keydown", activity)
+    }
+  }, [session])
   useEffect(() => {
     document.documentElement.dataset.theme = theme
     localStorage.setItem("sanetrade-theme", theme)
@@ -95,7 +130,8 @@ function App() {
         </button>
       </header>
       <main>
-        <SecurityPanel session={session} setSession={setSession} managed={managed} />
+        {expired && !session && <p role="status">نشست پایان یافته است. دوباره وارد شوید.</p>}
+        <SecurityPanel session={session} setSession={value => { setExpired(false); setSession(value) }} managed={managed} />
         {managed && session?.role === "owner" && <UserManagement token={session.access_token} />}
         {session?.permissions && <ManagedDashboard session={session} theme={theme} />}
         {showData && <><section className="intro">
@@ -118,10 +154,10 @@ function App() {
         </dl>
         <CaptureStatus live={production === true} />
         <PriceChart key={session?.role ?? "anonymous"} theme={theme} session={session} />
-        <ResearchPanel theme={theme} />
+        <ResearchPanel theme={theme} token={session?.access_token} />
         <Workspace session={session} />
         {session?.role === "owner" && <NotificationCenter token={session.access_token} />}
-        {session && <DataCenter key={session.access_token} token={session.access_token} />}
+        {session && <DataCenter key={session.access_token} token={session.access_token} owner={session.role === "owner"} />}
         <section className="chart" aria-labelledby="help-title">
           <h2 id="help-title">راهنمای اتصال و پژوهش</h2>
           <ol>

@@ -2,6 +2,7 @@ from asyncio import timeout
 from collections import defaultdict, deque
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from re import fullmatch
 from sqlite3 import Error as SQLiteError
 from time import monotonic
 from typing import Annotated, Literal
@@ -21,11 +22,12 @@ from starlette.middleware.base import RequestResponseEndpoint
 from services.api.accounts import router as accounts_router
 from services.api.auth import Auth, LoginBody, LoginResult
 from services.api.capture_status import CaptureStatus, read_capture_status
-from services.api.data_center import ChunkPage, describe_month
+from services.api.data_center import ChunkPage, ResearchCoverage, describe_month, research_month
 from services.api.db import connect
 from services.api.managed_auth import SESSION_SECONDS, AccountError, Accounts, Permission
 from services.api.notification_center import router as notification_router
 from services.api.notification_recipients import router as recipient_router
+from services.api.probability_readiness import NoProbability, ProbabilityReadiness
 from services.api.research_preview import ResearchPreview, build_preview
 from services.api.research_report import EXTENSIONS, Export, export_report
 from services.api.settings import Settings
@@ -51,12 +53,34 @@ MANAGED_READ: dict[str, frozenset[Permission]] = {
     "/v1/research/synthetic-report/csv": frozenset({"research"}),
     "/v1/research/synthetic-report/json": frozenset({"research"}),
     "/v1/research/synthetic-report/md": frozenset({"research"}),
-    "/v1/workspace/strategies": frozenset({"strategies"}),
-    "/v1/workspace/runs": frozenset({"backtest", "optimization"}),
     "/v1/workspace/signals": frozenset({"scanner"}),
-    "/v1/workspace/ai/runs": frozenset({"ai"}),
     "/v1/data/chunks": frozenset({"data"}),
+    "/v1/research/probability-readiness": frozenset({"research"}),
 }
+SCOPED_RESEARCH = frozenset(
+    {
+        "/v1/workspace/strategies",
+        "/v1/workspace/runs",
+        "/v1/workspace/ai/runs",
+    }
+)
+
+
+def _scoped_research(path: str, method: str) -> bool:
+    if path in SCOPED_RESEARCH:
+        return method in {"GET", "POST"}
+    identifier = r"[a-fA-F0-9-]{36}"
+    if method == "GET":
+        return fullmatch(rf"/v1/workspace/runs/{identifier}/report/(csv|json)", path) is not None
+    return (
+        method == "POST"
+        and fullmatch(
+            rf"/v1/workspace/(runs/{identifier}/(process|cancel|resume)|"
+            rf"strategies/{identifier}/(restore|evaluate))",
+            path,
+        )
+        is not None
+    )
 
 
 class Health(BaseModel):
@@ -78,6 +102,10 @@ class SessionStatus(BaseModel):
     role: str | None = None
     managed: bool | None = None
     permissions: frozenset[Permission] | None = None
+
+
+class SessionRenewal(BaseModel):
+    expires_in: int
 
 
 def require_role(request: Request, allowed: frozenset[str]) -> bool:
@@ -216,6 +244,7 @@ def make_app(settings: Settings | None = None) -> FastAPI:
                         return await auth_database_error(request, SQLiteError())
                     if member is not None:
                         request.state.managed_principal = member
+                        request.state.managed_token = bearer
                         if request.method == "GET" and member[2] & MANAGED_READ.get(
                             path, frozenset()
                         ):
@@ -233,7 +262,11 @@ def make_app(settings: Settings | None = None) -> FastAPI:
                         and getattr(request.state, "verified_role", None) is None
                     )
                 )
-                and path != "/v1/auth/change-password"
+                and path not in {"/v1/auth/change-password", "/v1/auth/session/renew"}
+                and not (
+                    getattr(request.state, "managed_principal", None) is not None
+                    and _scoped_research(path, request.method)
+                )
             ):
                 body = Problem(code="forbidden", correlation_id=correlation)
                 return JSONResponse(
@@ -290,6 +323,10 @@ def make_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/v1/research/synthetic-preview", response_model=ResearchPreview)
     def research_preview() -> ResearchPreview:
         return build_preview()
+
+    @app.get("/v1/research/probability-readiness", response_model=ProbabilityReadiness)
+    def probability_readiness() -> ProbabilityReadiness:
+        return NoProbability(reason="INSUFFICIENT_VALIDATED_DATA")
 
     @app.get("/v1/research/synthetic-report/{kind}", response_class=Response)
     def research_export(kind: Export) -> Response:
@@ -389,6 +426,29 @@ def make_app(settings: Settings | None = None) -> FastAPI:
             return result.model_copy(update={"managed": True})
         return result
 
+    @app.post("/v1/auth/session/renew", response_model=SessionRenewal)
+    def renew_session(request: Request, response: Response) -> Response | SessionRenewal:
+        accounts: Accounts | None = app.state.accounts
+        token = getattr(request.state, "managed_token", None)
+        if accounts is None or not isinstance(token, str):
+            value = Problem(code="session_expired", correlation_id=request.state.correlation_id)
+            return JSONResponse(value.model_dump(mode="json"), status_code=401)
+        ttl = accounts.renew_session(token)
+        if ttl is None:
+            value = Problem(code="session_expired", correlation_id=request.state.correlation_id)
+            return JSONResponse(value.model_dump(mode="json"), status_code=401)
+        if config.production_sessions:
+            response.set_cookie(
+                SESSION_COOKIE,
+                token,
+                max_age=ttl,
+                secure=True,
+                httponly=True,
+                samesite="strict",
+                path="/",
+            )
+        return SessionRenewal(expires_in=ttl)
+
     @app.get("/ready", response_model=Readiness, responses={503: {"model": Readiness}})
     async def ready(response: Response) -> Readiness:
         engine = app.state.engine
@@ -438,6 +498,24 @@ def make_app(settings: Settings | None = None) -> FastAPI:
             body = Problem(code="lake_unconfigured", correlation_id=request.state.correlation_id)
             return JSONResponse(body.model_dump(mode="json"), status_code=503)
         return describe_month(config.lake_root, year, month, page, size)
+
+    @app.get("/v1/data/research-catalog", response_model=list[ResearchCoverage])
+    def research_catalog(
+        request: Request,
+        response: Response,
+        year: Annotated[int, Query(ge=1970, le=9998)],
+        month: Annotated[int, Query(ge=1, le=12)],
+    ) -> list[ResearchCoverage] | Response:
+        if not require_role(request, frozenset({"owner"})):
+            value = Problem(code="forbidden", correlation_id=request.state.correlation_id)
+            return JSONResponse(value.model_dump(mode="json"), status_code=403)
+        if config.owner_research_chart_root is None:
+            value = Problem(
+                code="research_chart_unconfigured", correlation_id=request.state.correlation_id
+            )
+            return JSONResponse(value.model_dump(mode="json"), status_code=503)
+        response.headers["Cache-Control"] = "no-store"
+        return research_month(config.owner_research_chart_root, year, month)
 
     @app.get("/metrics", responses={403: {"model": Problem}, 503: {"model": Problem}})
     def metrics(request: Request) -> Response:

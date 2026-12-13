@@ -24,17 +24,29 @@ from pydantic import BaseModel
 from services.api.auth import password_verifier, recovery_hash, totp_value
 
 type Permission = Literal[
-    "dashboard", "research", "strategies", "backtest", "optimization", "scanner", "ai", "data"
+    "dashboard",
+    "research",
+    "strategies",
+    "backtest",
+    "optimization",
+    "scanner",
+    "ai",
+    "data",
+    "strategy_write",
+    "backtest_execute",
+    "optimization_execute",
+    "ai_execute",
 ]
-PERMISSIONS: frozenset[Permission] = frozenset(
+READ_PERMISSIONS: frozenset[Permission] = frozenset(
     {"dashboard", "research", "strategies", "backtest", "optimization", "scanner", "ai", "data"}
 )
 BUILT_INS: dict[str, frozenset[Permission]] = {
     "viewer": frozenset({"dashboard"}),
     "analyst": frozenset({"dashboard", "research", "strategies", "backtest", "optimization"}),
-    "admin": PERMISSIONS,
+    "admin": READ_PERMISSIONS,
 }
 SESSION_SECONDS = 900
+SESSION_MAX_SECONDS = 8 * 60 * 60
 ACTIVATION_SECONDS = 86400
 ENROLLMENT_SECONDS = 600
 
@@ -524,6 +536,25 @@ class Accounts:
             if permissions is None:
                 permissions = frozenset(json.loads(row["permissions"] or "[]"))
             return row["login"], row["role"], permissions
+
+    def renew_session(self, token: str) -> int | None:
+        now = int(time())
+        with self.db(write=True) as db:
+            row = db.execute(
+                """UPDATE member_session SET expires=min(?, created+?)
+                   WHERE token=? AND expires>? AND created+?>?
+                         AND login IN (SELECT login FROM member WHERE enabled AND NOT deleted)
+                   RETURNING expires""",
+                (
+                    now + SESSION_SECONDS,
+                    SESSION_MAX_SECONDS,
+                    digest(token),
+                    now,
+                    SESSION_MAX_SECONDS,
+                    now,
+                ),
+            ).fetchone()
+            return int(row["expires"]) - now if row else None
 
     def logout(self, token: str) -> None:
         with self.db(write=True) as db:

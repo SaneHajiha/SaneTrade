@@ -7,8 +7,8 @@ import json
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from random import Random
-from typing import Literal
-from uuid import UUID, uuid4
+from typing import Literal, cast
+from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response
@@ -18,10 +18,17 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from packages.strategy_core.backtest import ReplayTrade, ResearchAccount, tick_backtest
 from packages.strategy_core.costs import ObservedQuote, Scenario
+from packages.strategy_core.research_rules import (
+    ClosedObservation,
+    ResearchRules,
+    RuleEvaluation,
+    evaluate_rules,
+)
 from packages.strategy_core.signals import Signal
 from services.api import research_jobs
 from services.api.audit import append_event
 from services.api.auth import Auth
+from services.api.managed_auth import Permission
 from services.api.owner_chart import ChartSnapshot, Dataset, Frame, chart
 from services.api.owner_fixtures import OwnerFixture, ReviewedFixture, list_fixtures, save_fixture
 from services.api.settings import Settings
@@ -42,6 +49,12 @@ from services.api.workspace_signals import (
 router = APIRouter(prefix="/v1/workspace")
 WRITERS = {"owner", "researcher"}
 READERS = WRITERS | {"viewer", "operator"}
+type Mode = Literal["replay", "grid"]
+MODE_READ: dict[Mode, Permission] = {"replay": "backtest", "grid": "optimization"}
+MODE_EXECUTE: dict[Mode, Permission] = {
+    "replay": "backtest_execute",
+    "grid": "optimization_execute",
+}
 
 
 class Draft(BaseModel):
@@ -52,6 +65,7 @@ class Draft(BaseModel):
     atr_ticks: int = Field(ge=2, le=8)
     parent_id: UUID | None = None
     change_reason: str | None = Field(default=None, max_length=500)
+    rules: ResearchRules | None = None
 
 
 class Version(Draft):
@@ -119,8 +133,28 @@ class AuditRow(BaseModel):
     occurred_at: datetime
 
 
-def _engine(request: Request, allowed: set[str]) -> Engine:
-    if getattr(request.state, "verified_role", None) not in allowed:
+def _member(request: Request) -> tuple[str, str, frozenset[Permission]] | None:
+    return cast(
+        "tuple[str, str, frozenset[Permission]] | None",
+        getattr(request.state, "managed_principal", None),
+    )
+
+
+def _owner(request: Request) -> str | None:
+    principal = _member(request)
+    return principal[0] if principal is not None else None
+
+
+def _engine(
+    request: Request, allowed: set[str], permissions: set[Permission] | None = None
+) -> Engine:
+    principal = _member(request)
+    permitted = (
+        bool(principal[2] & (permissions or set()))
+        if principal is not None
+        else getattr(request.state, "verified_role", None) in allowed
+    )
+    if not permitted:
         raise HTTPException(403, "workspace_forbidden")
     database: Engine | None = request.app.state.engine
     if database is None:
@@ -130,12 +164,16 @@ def _engine(request: Request, allowed: set[str]) -> Engine:
 
 @router.get("/strategies", response_model=list[Version])
 def strategies(request: Request) -> list[Version]:
-    with _engine(request, READERS).connect() as conn:
+    with _engine(
+        request, READERS, {"strategies", "strategy_write", *MODE_EXECUTE.values()}
+    ).connect() as conn:
         rows = conn.execute(
             text("""
-            SELECT id,parent_id,spec,created_at FROM workspace_strategies
+            SELECT id,parent_id,spec,created_at FROM workspace_scoped_strategies
+            WHERE owner_login IS NOT DISTINCT FROM :owner
             ORDER BY created_at DESC,id LIMIT 100
-        """)
+        """),
+            {"owner": _owner(request)},
         )
         return [
             Version(id=row.id, parent_id=row.parent_id, created_at=row.created_at, **row.spec)
@@ -145,45 +183,68 @@ def strategies(request: Request) -> list[Version]:
 
 @router.post("/strategies", response_model=Version, status_code=201)
 def create_strategy(request: Request, draft: Draft) -> Version:
-    with _engine(request, WRITERS).begin() as conn:
+    owner = _owner(request)
+    with _engine(request, WRITERS, {"strategy_write"}).begin() as conn:
         if (
             draft.parent_id
             and conn.scalar(
-                text("SELECT id FROM workspace_strategies WHERE id=:id"), {"id": draft.parent_id}
+                text(
+                    "SELECT id FROM workspace_scoped_strategies WHERE id=:id "
+                    "AND owner_login IS NOT DISTINCT FROM :owner"
+                ),
+                {"id": draft.parent_id, "owner": owner},
             )
             is None
         ):
             raise HTTPException(404, "parent_missing")
-        return _insert_strategy(conn, draft)
+        return _insert_strategy(conn, draft, owner=owner)
 
 
-def _insert_strategy(conn: Connection, draft: Draft, source: UUID | None = None) -> Version:
+def _insert_strategy(
+    conn: Connection, draft: Draft, source: UUID | None = None, *, owner: str | None = None
+) -> Version:
     key = uuid4()
     at = conn.execute(
-        text("""
+        text(
+            """
                 INSERT INTO workspace_strategies (id,parent_id,spec)
                 VALUES (:id,:parent,CAST(:spec AS jsonb)) RETURNING created_at
-        """),
+        """
+            if owner is None
+            else """
+                INSERT INTO workspace_member_strategies (id,parent_id,spec,owner_login)
+                VALUES (:id,:parent,CAST(:spec AS jsonb),:owner) RETURNING created_at
+        """
+        ),
         {
             "id": key,
             "parent": draft.parent_id,
+            "owner": owner,
             "spec": draft.model_dump_json(exclude={"parent_id"}),
         },
     ).scalar_one()
+    evidence: dict[str, object] = {"id": str(key)}
+    if owner is not None:
+        evidence["actor"] = owner
     if source is not None:
-        append_event(conn, "workspace.strategy.restore", {"id": str(key), "source": str(source)})
-    else:
-        append_event(conn, "workspace.strategy.create", {"id": str(key)})
+        evidence["source"] = str(source)
+    append_event(
+        conn, "workspace.strategy.restore" if source else "workspace.strategy.create", evidence
+    )
     return Version(id=key, created_at=at, **draft.model_dump())
 
 
 @router.post("/strategies/{source}/restore", response_model=Version, status_code=201)
 def restore_strategy(request: Request, source: UUID, body: RestoreDraft) -> Version:
-    with _engine(request, WRITERS).begin() as conn:
+    owner = _owner(request)
+    with _engine(request, WRITERS, {"strategy_write"}).begin() as conn:
         versions = dict(
             conn.execute(
-                text("SELECT id,spec FROM workspace_strategies WHERE id IN (:current,:source)"),
-                {"current": body.current, "source": source},
+                text(
+                    "SELECT id,spec FROM workspace_scoped_strategies WHERE id IN (:current,:source)"
+                    " AND owner_login IS NOT DISTINCT FROM :owner"
+                ),
+                {"current": body.current, "source": source, "owner": owner},
             )
             .tuples()
             .all()
@@ -195,24 +256,51 @@ def restore_strategy(request: Request, source: UUID, body: RestoreDraft) -> Vers
         draft = Draft.model_validate(
             {**versions[source], "parent_id": body.current, "change_reason": body.reason}
         )
-        return _insert_strategy(conn, draft, source)
+        return _insert_strategy(conn, draft, source, owner=owner)
 
 
-def _runs(conn: Connection, key: UUID | None = None) -> list[Run]:
+@router.post("/strategies/{key}/evaluate", response_model=RuleEvaluation)
+def evaluate_strategy(
+    request: Request, key: UUID, observation: ClosedObservation
+) -> RuleEvaluation:
+    with _engine(request, READERS, {"strategies", "strategy_write"}).connect() as conn:
+        value = conn.scalar(
+            text(
+                "SELECT spec FROM workspace_scoped_strategies WHERE id=:id "
+                "AND owner_login IS NOT DISTINCT FROM :owner"
+            ),
+            {"id": key, "owner": _owner(request)},
+        )
+    if value is None:
+        raise HTTPException(404, "strategy_missing")
+    rules = Draft.model_validate(value).rules
+    if rules is None:
+        raise HTTPException(409, "research_rules_missing")
+    return evaluate_rules(rules, observation)
+
+
+def _runs(
+    conn: Connection,
+    key: UUID | None = None,
+    *,
+    owner: str | None = None,
+    modes: tuple[Mode, ...] = ("replay", "grid"),
+) -> list[Run]:
     rows = conn.execute(
         text("""
             SELECT r.id,r.strategy_id,r.mode,r.candidates,j.status,j.seed,j.position,j.checkpoint
-            FROM workspace_runs r JOIN research_jobs j ON j.id=r.id
-            WHERE CAST(:id AS uuid) IS NULL OR r.id=:id
+            FROM workspace_scoped_runs r JOIN research_jobs j ON j.id=r.id
+            WHERE (CAST(:id AS uuid) IS NULL OR r.id=:id)
+              AND r.owner_login IS NOT DISTINCT FROM :owner AND r.mode=ANY(:modes)
             ORDER BY j.created_at DESC,r.id LIMIT 50
         """),
-        {"id": key},
+        {"id": key, "owner": owner, "modes": list(modes)},
     ).mappings()
     return [Run(**row, best=row["checkpoint"].get("best")) for row in rows]
 
 
-def _find(conn: Connection, key: UUID) -> Run:
-    found = _runs(conn, key)
+def _find(conn: Connection, key: UUID, *, owner: str | None = None) -> Run:
+    found = _runs(conn, key, owner=owner)
     if not found:
         raise HTTPException(404, "run_missing")
     return found[0]
@@ -220,22 +308,21 @@ def _find(conn: Connection, key: UUID) -> Run:
 
 @router.get("/runs", response_model=list[Run])
 def runs(request: Request) -> list[Run]:
-    with _engine(request, READERS).connect() as conn:
-        results = _runs(conn)
-    member = getattr(request.state, "managed_principal", None)
-    if member is None:
-        return results
-    return [
-        result
-        for result in results
-        if ("optimization" if result.mode == "grid" else "backtest") in member[2]
-    ]
+    principal = _member(request)
+    modes = tuple(
+        mode
+        for mode in MODE_READ
+        if principal is None or principal[2] & {MODE_READ[mode], MODE_EXECUTE[mode]}
+    )
+    with _engine(request, READERS, {*MODE_READ.values(), *MODE_EXECUTE.values()}).connect() as conn:
+        return _runs(conn, owner=_owner(request), modes=modes)
 
 
 @router.get("/runs/{key}/report/{kind}", response_class=Response)
 def run_report(request: Request, key: UUID, kind: Literal["json", "csv"]) -> Response:
-    with _engine(request, READERS).connect() as conn:
-        result = _find(conn, key)
+    with _engine(request, READERS, {*MODE_READ.values(), *MODE_EXECUTE.values()}).connect() as conn:
+        result = _find(conn, key, owner=_owner(request))
+        _engine(request, READERS, {MODE_READ[result.mode], MODE_EXECUTE[result.mode]})
     if result.status != "done" or result.best is None:
         raise HTTPException(409, "run_result_unavailable")
     report = result.model_dump(mode="json")
@@ -281,43 +368,62 @@ def run_report(request: Request, key: UUID, kind: Literal["json", "csv"]) -> Res
 
 @router.post("/runs", response_model=Run, status_code=201)
 def submit_run(request: Request, run: RunRequest) -> Run:
-    with _engine(request, WRITERS).begin() as conn:
+    owner = _owner(request)
+    if owner is not None:
+        run = run.model_copy(update={"id": uuid5(NAMESPACE_URL, f"workspace:{owner}:{run.id}")})
+    with _engine(request, WRITERS, {MODE_EXECUTE[run.mode]}).begin() as conn:
         conn.execute(text("SELECT pg_advisory_xact_lock(239007)"))
-        existing = _runs(conn, run.id)
+        existing = _runs(conn, run.id, owner=owner, modes=(run.mode,))
         if existing:
             if any(getattr(existing[0], k) != v for k, v in run.model_dump().items()):
                 raise HTTPException(409, "run_identity_conflict")
             return existing[0]
-        if (
-            conn.scalar(
-                text("SELECT id FROM workspace_strategies WHERE id=:id"), {"id": run.strategy_id}
-            )
-            is None
-        ):
+        spec = conn.scalar(
+            text(
+                "SELECT spec FROM workspace_scoped_strategies WHERE id=:id "
+                "AND owner_login IS NOT DISTINCT FROM :owner"
+            ),
+            {"id": run.strategy_id, "owner": owner},
+        )
+        if spec is None:
             raise HTTPException(404, "strategy_missing")
-        if (
-            conn.execute(
-                text("""
-            SELECT count(*) FROM workspace_runs r JOIN research_jobs j ON j.id=r.id
+        if Draft.model_validate(spec).rules is not None:
+            raise HTTPException(409, "rule_draft_requires_policy_runner")
+        queued = conn.execute(
+            text("""
+            SELECT count(*) total,count(*) FILTER (WHERE r.owner_login=:owner) own
+            FROM workspace_scoped_runs r JOIN research_jobs j ON j.id=r.id
             WHERE j.status IN ('queued','running')
-        """)
-            ).scalar_one()
-            >= 25
-        ):
+        """),
+            {"owner": owner},
+        ).one()
+        if queued.total >= 25 or owner is not None and queued.own >= 4:
             raise HTTPException(409, "workspace_queue_full")
+        if conn.scalar(text("SELECT id FROM research_jobs WHERE id=:id"), {"id": run.id}):
+            raise HTTPException(409, "run_identity_conflict")
         fingerprint = hashlib.sha256(
             ("synthetic-workspace-v1:" + run.model_dump_json(exclude={"id"})).encode()
         ).hexdigest()
-        research_jobs.submit(conn, run.id, fingerprint, run.seed)
+        try:
+            research_jobs.submit(conn, run.id, fingerprint, run.seed)
+        except ValueError:
+            raise HTTPException(409, "run_identity_conflict") from None
         conn.execute(
-            text("""
+            text(
+                """
                 INSERT INTO workspace_runs (id,strategy_id,mode,candidates)
                 VALUES (:id,:strategy_id,:mode,:candidates)
-            """),
-            run.model_dump(exclude={"seed"}),
+            """
+                if owner is None
+                else """
+                INSERT INTO workspace_member_runs (id,strategy_id,mode,candidates,owner_login)
+                VALUES (:id,:strategy_id,:mode,:candidates,:owner)
+            """
+            ),
+            {**run.model_dump(exclude={"seed"}), "owner": owner},
         )
-        append_event(conn, "workspace.run.submit", {"id": str(run.id)})
-        return _find(conn, run.id)
+        append_event(conn, "workspace.run.submit", {"id": str(run.id), "actor": owner})
+        return _find(conn, run.id, owner=owner)
 
 
 def _score(draft: Draft, seed: int, candidate: int) -> Score:
@@ -349,15 +455,19 @@ def _score(draft: Draft, seed: int, candidate: int) -> Score:
     )
 
 
-def _process(engine: Engine, key: UUID) -> Run:
+def _process(engine: Engine, key: UUID, *, owner: str | None = None) -> Run:
     with engine.begin() as conn:
-        run = _find(conn, key)
+        run = _find(conn, key, owner=owner)
         lease = research_jobs.claim(conn, 30, job_id=key)
         if lease is None:
             raise HTTPException(409, "run_not_available")
         draft = Draft.model_validate(
             conn.scalar(
-                text("SELECT spec FROM workspace_strategies WHERE id=:id"), {"id": run.strategy_id}
+                text(
+                    "SELECT spec FROM workspace_scoped_strategies WHERE id=:id "
+                    "AND owner_login IS NOT DISTINCT FROM :owner"
+                ),
+                {"id": run.strategy_id, "owner": owner},
             )
         )
     end = min(run.candidates, lease.position + 25)
@@ -385,7 +495,7 @@ def _process(engine: Engine, key: UUID) -> Run:
                 {"id": key, "lease": lease.lease_id},
             )
         append_event(conn, "workspace.run.checkpoint", {"id": str(key), "position": end})
-        return _find(conn, key)
+        return _find(conn, key, owner=owner)
 
 
 @router.post("/runs/{key}/{action}", response_model=Run)
@@ -394,17 +504,20 @@ def act(
     key: UUID,
     action: Literal["process", "cancel", "resume"],
 ) -> Run:
-    engine = _engine(request, WRITERS)
+    owner = _owner(request)
+    engine = _engine(request, WRITERS, set(MODE_EXECUTE.values()))
     try:
+        with engine.connect() as conn:
+            run = _find(conn, key, owner=owner)
+        _engine(request, WRITERS, {MODE_EXECUTE[run.mode]})
         if action == "process":
-            return _process(engine, key)
+            return _process(engine, key, owner=owner)
         with engine.begin() as conn:
-            _find(conn, key)
             transition = research_jobs.cancel if action == "cancel" else research_jobs.resume
             if not transition(conn, key):
                 raise HTTPException(409, "invalid_run_transition")
             append_event(conn, "workspace.run." + action, {"id": str(key)})
-            return _find(conn, key)
+            return _find(conn, key, owner=owner)
     except SQLAlchemyError:
         raise HTTPException(503, "workspace_db_unavailable") from None
 
@@ -426,14 +539,17 @@ def audit(request: Request) -> list[AuditRow]:
 
 @router.get("/ai/runs", response_model=list[CouncilResult])
 def ai_runs(request: Request) -> list[CouncilResult]:
-    with _engine(request, READERS).connect() as conn:
-        return council_history(conn)
+    with _engine(request, READERS, {"ai", "ai_execute"}).connect() as conn:
+        return council_history(conn, owner=_owner(request))
 
 
 @router.post("/ai/runs", response_model=CouncilResult, status_code=201)
 def ai_run(request: Request, body: CouncilRequest) -> CouncilResult:
-    with _engine(request, WRITERS).begin() as conn:
-        return run_council(conn, body.panel)
+    owner = _owner(request)
+    with _engine(request, WRITERS, {"ai_execute"}).begin() as conn:
+        if owner is not None and body.panel != "research":
+            raise HTTPException(403, "workspace_forbidden")
+        return run_council(conn, body.panel, owner=owner)
 
 
 @router.get("/signals", response_model=list[SignalRecord])

@@ -15,17 +15,18 @@ from services.api.workspace import _process
 
 def step(engine: Engine) -> bool:
     with engine.connect() as conn:
-        key: UUID | None = conn.scalar(
+        target = conn.execute(
             text("""
-            SELECT j.id FROM research_jobs j JOIN workspace_runs r ON r.id=j.id
+            SELECT j.id,r.owner_login FROM research_jobs j JOIN workspace_scoped_runs r ON r.id=j.id
             WHERE j.status='queued' OR (j.status='running' AND j.lease_until<=clock_timestamp())
             ORDER BY j.created_at,j.id LIMIT 1
         """)
-        )
-    if key is None:
+        ).one_or_none()
+    if target is None:
         return False
+    key: UUID = target.id
     try:
-        _process(engine, key)
+        _process(engine, key, owner=target.owner_login)
     except HTTPException as error:
         if error.status_code != 409:
             raise

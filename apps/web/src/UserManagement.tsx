@@ -54,6 +54,15 @@ export function UserManagement({ token }: { token: string }) {
 
   return <section className="chart" aria-labelledby="accounts-title">
     <h2 id="accounts-title">مدیریت کاربران و سطح دسترسی</h2>
+    <details>
+      <summary>راهنمای ساخت حساب و مجوز اجرا</summary>
+      <ol>
+        <li>برای کاربر رمز اولیهٔ قوی تعیین کنید و کد فعال‌سازی را خصوصی به خود او بدهید.</li>
+        <li>کاربر در بخش فعال‌سازی رمز تازه تعیین می‌کند، QR را اسکن می‌کند و کد بازیابی دریافت می‌کند.</li>
+        <li>برای اعطای اجرا، یک نقش سفارشی با مجوز ماژول انتخابی بسازید و به همان حساب اختصاص دهید.</li>
+        <li>برای ساخت پیش‌نویس از داخل پنل، مجوز «ساخت و بازیابی نسخهٔ خصوصی» نیز لازم است.</li>
+      </ol>
+    </details>
     <button type="button" disabled={busy} onClick={() => void perform(load)}>
       {accounts ? "به‌روزرسانی فهرست" : "مشاهدهٔ کاربران"}
     </button>

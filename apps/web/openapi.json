@@ -608,6 +608,77 @@
         "title": "ChunkSummary",
         "type": "object"
       },
+      "ClosedObservation": {
+        "additionalProperties": false,
+        "properties": {
+          "metrics": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/TickCount"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "propertyNames": {
+              "$ref": "#/components/schemas/Metric"
+            },
+            "title": "Metrics",
+            "type": "object"
+          },
+          "provenance": {
+            "enum": [
+              "SYNTHETIC",
+              "UNVERIFIED_DST"
+            ],
+            "title": "Provenance",
+            "type": "string"
+          },
+          "structure": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "propertyNames": {
+              "$ref": "#/components/schemas/StructuralFlag"
+            },
+            "title": "Structure",
+            "type": "object"
+          }
+        },
+        "required": [
+          "provenance",
+          "metrics",
+          "structure"
+        ],
+        "title": "ClosedObservation",
+        "type": "object"
+      },
+      "Condition": {
+        "discriminator": {
+          "mapping": {
+            "numeric": "#/components/schemas/NumericCondition",
+            "structure": "#/components/schemas/StructureCondition"
+          },
+          "propertyName": "kind"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/NumericCondition"
+          },
+          {
+            "$ref": "#/components/schemas/StructureCondition"
+          }
+        ]
+      },
       "ConfirmEnrollment": {
         "additionalProperties": false,
         "properties": {
@@ -917,6 +988,16 @@
             ],
             "title": "Parent Id"
           },
+          "rules": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ResearchRules"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "spread_ticks": {
             "maximum": 6.0,
             "minimum": 0.0,
@@ -986,6 +1067,57 @@
           }
         },
         "title": "Health",
+        "type": "object"
+      },
+      "HistoricalFrequency": {
+        "additionalProperties": false,
+        "properties": {
+          "level": {
+            "const": "L1",
+            "title": "Level",
+            "type": "string"
+          },
+          "lower": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Lower",
+            "type": "number"
+          },
+          "probability": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Probability",
+            "type": "number"
+          },
+          "provenance": {
+            "enum": [
+              "SYNTHETIC",
+              "VERIFIED_REAL"
+            ],
+            "title": "Provenance",
+            "type": "string"
+          },
+          "sample_size": {
+            "exclusiveMinimum": 0.0,
+            "title": "Sample Size",
+            "type": "integer"
+          },
+          "upper": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Upper",
+            "type": "number"
+          }
+        },
+        "required": [
+          "probability",
+          "lower",
+          "upper",
+          "sample_size",
+          "level",
+          "provenance"
+        ],
+        "title": "HistoricalFrequency",
         "type": "object"
       },
       "Invitation": {
@@ -1112,6 +1244,78 @@
         "title": "MemberSession",
         "type": "object"
       },
+      "Metric": {
+        "enum": [
+          "close_ticks",
+          "atr_ticks",
+          "box_height_ticks",
+          "spread_ticks"
+        ],
+        "type": "string"
+      },
+      "ModelProbability": {
+        "additionalProperties": false,
+        "properties": {
+          "calibration_sha256": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Calibration Sha256",
+            "type": "string"
+          },
+          "level": {
+            "const": "L2",
+            "title": "Level",
+            "type": "string"
+          },
+          "lower": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Lower",
+            "type": "number"
+          },
+          "model_sha256": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Model Sha256",
+            "type": "string"
+          },
+          "probability": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Probability",
+            "type": "number"
+          },
+          "provenance": {
+            "enum": [
+              "SYNTHETIC",
+              "VERIFIED_REAL"
+            ],
+            "title": "Provenance",
+            "type": "string"
+          },
+          "sample_size": {
+            "exclusiveMinimum": 0.0,
+            "title": "Sample Size",
+            "type": "integer"
+          },
+          "upper": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Upper",
+            "type": "number"
+          }
+        },
+        "required": [
+          "probability",
+          "lower",
+          "upper",
+          "sample_size",
+          "level",
+          "provenance",
+          "model_sha256",
+          "calibration_sha256"
+        ],
+        "title": "ModelProbability",
+        "type": "object"
+      },
       "MonthlyHealth": {
         "additionalProperties": false,
         "properties": {
@@ -1132,6 +1336,35 @@
           "tehran_time"
         ],
         "title": "MonthlyHealth",
+        "type": "object"
+      },
+      "NoProbability": {
+        "additionalProperties": false,
+        "properties": {
+          "level": {
+            "const": "L0",
+            "default": "L0",
+            "title": "Level",
+            "type": "string"
+          },
+          "probability": {
+            "title": "Probability",
+            "type": "null"
+          },
+          "reason": {
+            "enum": [
+              "INSUFFICIENT_VALIDATED_DATA",
+              "OUT_OF_DISTRIBUTION",
+              "MODEL_UNAVAILABLE"
+            ],
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "NoProbability",
         "type": "object"
       },
       "NotificationPreferences": {
@@ -1165,6 +1398,41 @@
           }
         },
         "title": "NotificationPreferences",
+        "type": "object"
+      },
+      "NumericCondition": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "numeric",
+            "title": "Kind",
+            "type": "string"
+          },
+          "metric": {
+            "$ref": "#/components/schemas/Metric"
+          },
+          "op": {
+            "enum": [
+              "eq",
+              "ge",
+              "gt",
+              "le",
+              "lt"
+            ],
+            "title": "Op",
+            "type": "string"
+          },
+          "ticks": {
+            "$ref": "#/components/schemas/TickCount"
+          }
+        },
+        "required": [
+          "kind",
+          "metric",
+          "op",
+          "ticks"
+        ],
+        "title": "NumericCondition",
         "type": "object"
       },
       "Observation": {
@@ -1433,7 +1701,11 @@
           "optimization",
           "scanner",
           "ai",
-          "data"
+          "data",
+          "strategy_write",
+          "backtest_execute",
+          "optimization_execute",
+          "ai_execute"
         ],
         "type": "string"
       },
@@ -1497,6 +1769,27 @@
         ],
         "title": "PortfolioMetrics",
         "type": "object"
+      },
+      "ProbabilityReadiness": {
+        "discriminator": {
+          "mapping": {
+            "L0": "#/components/schemas/NoProbability",
+            "L1": "#/components/schemas/HistoricalFrequency",
+            "L2": "#/components/schemas/ModelProbability"
+          },
+          "propertyName": "level"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/NoProbability"
+          },
+          {
+            "$ref": "#/components/schemas/HistoricalFrequency"
+          },
+          {
+            "$ref": "#/components/schemas/ModelProbability"
+          }
+        ]
       },
       "Problem": {
         "properties": {
@@ -1834,6 +2127,64 @@
         "title": "Recovery",
         "type": "object"
       },
+      "ResearchCoverage": {
+        "properties": {
+          "candles": {
+            "title": "Candles",
+            "type": "integer"
+          },
+          "dataset": {
+            "$ref": "#/components/schemas/ResearchDataset"
+          },
+          "missing_slots_inside_snapshots": {
+            "title": "Missing Slots Inside Snapshots",
+            "type": "integer"
+          },
+          "rejected_snapshots": {
+            "title": "Rejected Snapshots",
+            "type": "integer"
+          },
+          "snapshot_days": {
+            "items": {
+              "format": "date",
+              "type": "string"
+            },
+            "title": "Snapshot Days",
+            "type": "array"
+          },
+          "time_basis": {
+            "const": "UNVERIFIED_DST",
+            "default": "UNVERIFIED_DST",
+            "title": "Time Basis",
+            "type": "string"
+          },
+          "timeframe": {
+            "$ref": "#/components/schemas/services__api__owner_chart__Frame"
+          },
+          "valid_snapshots": {
+            "title": "Valid Snapshots",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "dataset",
+          "timeframe",
+          "valid_snapshots",
+          "rejected_snapshots",
+          "candles",
+          "missing_slots_inside_snapshots",
+          "snapshot_days"
+        ],
+        "title": "ResearchCoverage",
+        "type": "object"
+      },
+      "ResearchDataset": {
+        "enum": [
+          "xchief-h4-native",
+          "xchief-m1-derived"
+        ],
+        "type": "string"
+      },
       "ResearchPreview": {
         "properties": {
           "atr_synthetic_net_r": {
@@ -1965,6 +2316,29 @@
           "frames"
         ],
         "title": "ResearchPreview",
+        "type": "object"
+      },
+      "ResearchRules": {
+        "additionalProperties": false,
+        "properties": {
+          "entry": {
+            "$ref": "#/components/schemas/RuleGroup"
+          },
+          "exit": {
+            "$ref": "#/components/schemas/RuleGroup"
+          },
+          "schema_version": {
+            "const": 1,
+            "title": "Schema Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "schema_version",
+          "entry",
+          "exit"
+        ],
+        "title": "ResearchRules",
         "type": "object"
       },
       "ResetUser": {
@@ -2186,6 +2560,79 @@
         "title": "RoleAccess",
         "type": "object"
       },
+      "RuleCheck": {
+        "properties": {
+          "missing": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/Truth"
+          }
+        },
+        "required": [
+          "outcome",
+          "missing"
+        ],
+        "title": "RuleCheck",
+        "type": "object"
+      },
+      "RuleEvaluation": {
+        "properties": {
+          "entry": {
+            "$ref": "#/components/schemas/RuleCheck"
+          },
+          "exit": {
+            "$ref": "#/components/schemas/RuleCheck"
+          },
+          "provenance": {
+            "enum": [
+              "SYNTHETIC",
+              "UNVERIFIED_DST"
+            ],
+            "title": "Provenance",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provenance",
+          "entry",
+          "exit"
+        ],
+        "title": "RuleEvaluation",
+        "type": "object"
+      },
+      "RuleGroup": {
+        "additionalProperties": false,
+        "properties": {
+          "combine": {
+            "enum": [
+              "all",
+              "any"
+            ],
+            "title": "Combine",
+            "type": "string"
+          },
+          "conditions": {
+            "items": {
+              "$ref": "#/components/schemas/Condition"
+            },
+            "maxItems": 12,
+            "minItems": 1,
+            "title": "Conditions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "combine",
+          "conditions"
+        ],
+        "title": "RuleGroup",
+        "type": "object"
+      },
       "Run": {
         "properties": {
           "best": {
@@ -2382,6 +2829,19 @@
           "at"
         ],
         "title": "SecurityEvent",
+        "type": "object"
+      },
+      "SessionRenewal": {
+        "properties": {
+          "expires_in": {
+            "title": "Expires In",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "expires_in"
+        ],
+        "title": "SessionRenewal",
         "type": "object"
       },
       "SessionStatus": {
@@ -2630,6 +3090,38 @@
         "title": "StartEnrollment",
         "type": "object"
       },
+      "StructuralFlag": {
+        "enum": [
+          "bos",
+          "choch",
+          "mitigation"
+        ],
+        "type": "string"
+      },
+      "StructureCondition": {
+        "additionalProperties": false,
+        "properties": {
+          "expected": {
+            "title": "Expected",
+            "type": "boolean"
+          },
+          "flag": {
+            "$ref": "#/components/schemas/StructuralFlag"
+          },
+          "kind": {
+            "const": "structure",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "flag",
+          "expected"
+        ],
+        "title": "StructureCondition",
+        "type": "object"
+      },
       "TestRequest": {
         "additionalProperties": false,
         "properties": {
@@ -2651,6 +3143,11 @@
         "title": "TestRequest",
         "type": "object"
       },
+      "TickCount": {
+        "maximum": 1000000000000.0,
+        "minimum": 0.0,
+        "type": "integer"
+      },
       "Topic": {
         "enum": [
           "buy_signal",
@@ -2665,6 +3162,14 @@
           "tp_alert",
           "technical",
           "health"
+        ],
+        "type": "string"
+      },
+      "Truth": {
+        "enum": [
+          "MATCH",
+          "NO_MATCH",
+          "MISSING"
         ],
         "type": "string"
       },
@@ -2806,6 +3311,16 @@
             "default": "SYNTHETIC",
             "title": "Provenance",
             "type": "string"
+          },
+          "rules": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ResearchRules"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "spread_ticks": {
             "maximum": 6.0,
@@ -3403,6 +3918,24 @@
         "summary": "Session Status"
       }
     },
+    "/v1/auth/session/renew": {
+      "post": {
+        "operationId": "renew_session_v1_auth_session_renew_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionRenewal"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Renew Session"
+      }
+    },
     "/v1/auth/users": {
       "get": {
         "operationId": "users_v1_auth_users_get",
@@ -3835,6 +4368,62 @@
         "summary": "Data Chunks"
       }
     },
+    "/v1/data/research-catalog": {
+      "get": {
+        "operationId": "research_catalog_v1_data_research_catalog_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "year",
+            "required": true,
+            "schema": {
+              "maximum": 9998,
+              "minimum": 1970,
+              "title": "Year",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "month",
+            "required": true,
+            "schema": {
+              "maximum": 12,
+              "minimum": 1,
+              "title": "Month",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ResearchCoverage"
+                  },
+                  "title": "Response Research Catalog V1 Data Research Catalog Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Research Catalog"
+      }
+    },
     "/v1/panel-readiness": {
       "get": {
         "operationId": "ready_v1_panel_readiness_get",
@@ -3851,6 +4440,24 @@
           }
         },
         "summary": "Ready"
+      }
+    },
+    "/v1/research/probability-readiness": {
+      "get": {
+        "operationId": "probability_readiness_v1_research_probability_readiness_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProbabilityReadiness"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Probability Readiness"
       }
     },
     "/v1/research/synthetic-preview": {
@@ -4948,6 +5555,56 @@
           }
         },
         "summary": "Create Strategy"
+      }
+    },
+    "/v1/workspace/strategies/{key}/evaluate": {
+      "post": {
+        "operationId": "evaluate_strategy_v1_workspace_strategies__key__evaluate_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClosedObservation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuleEvaluation"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Evaluate Strategy"
       }
     },
     "/v1/workspace/strategies/{source}/restore": {

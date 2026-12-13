@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import { CandlestickSeries, ColorType, createChart, createSeriesMarkers, LineSeries } from "lightweight-charts"
 import type { UTCTimestamp } from "lightweight-charts"
-import type { paths } from "./api-schema"
+import type { components, paths } from "./api-schema"
 
 type Report = paths["/v1/research/synthetic-preview"]["get"]["responses"][200]["content"]["application/json"]
 const number = new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 3 })
@@ -64,16 +64,38 @@ function StructureReplay({ report, theme }: { report: Report; theme: "dark" | "l
   </section>
 }
 
-export function ResearchPanel({ theme }: { theme: "dark" | "light" }) {
+export function ResearchPanel({ theme, token = "" }: { theme: "dark" | "light"; token?: string }) {
   const [attempt, setAttempt] = useState(0)
   const [report, setReport] = useState<Report | null>(null)
   const [state, setState] = useState<"idle" | "loading" | "ready" | "error">("idle")
+  const [readiness, setReadiness] = useState<components["schemas"]["ProbabilityReadiness"] | null>(null)
+  const [auxiliaryBusy, setAuxiliaryBusy] = useState(false)
+  const [auxiliaryError, setAuxiliaryError] = useState("")
+  async function auxiliary(format?: string) {
+    setAuxiliaryBusy(true)
+    setAuxiliaryError("")
+    try {
+      const path = format ? `/v1/research/synthetic-report/${format}` : "/v1/research/probability-readiness"
+      const reply = await fetch(path, { headers: headers(token), cache: "no-store", signal: AbortSignal.timeout(8000) })
+      if (!reply.ok) throw new Error("research")
+      if (!format) setReadiness(await reply.json())
+      else {
+        const url = URL.createObjectURL(await reply.blob())
+        const link = document.createElement("a")
+        link.href = url
+        link.download = `sanetrade-research-synthetic.${format}`
+        link.click()
+        setTimeout(() => URL.revokeObjectURL(url), 1000)
+      }
+    } catch { setAuxiliaryError("دریافت اطلاعات پژوهش ممکن نبود.") }
+    finally { setAuxiliaryBusy(false) }
+  }
   useEffect(() => {
     if (!attempt) return
     const controller = new AbortController()
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(8_000)])
     setState("loading")
-    fetch("/v1/research/synthetic-preview", { signal, cache: "no-store" }).then(async response => {
+    fetch("/v1/research/synthetic-preview", { signal, cache: "no-store", headers: headers(token) }).then(async response => {
       if (!response.ok) throw new Error("research response")
       const data = await response.json() as Report
       if (data.provenance !== "SYNTHETIC" || !data.frames.length) throw new Error("research data")
@@ -81,7 +103,7 @@ export function ResearchPanel({ theme }: { theme: "dark" | "light" }) {
       setState("ready")
     }).catch(() => { if (!controller.signal.aborted) setState("error") })
     return () => controller.abort()
-  }, [attempt])
+  }, [attempt, token])
   const field = (value: number | null) => value === null ? "ناموجود" : number.format(value)
   return <section className="chart" aria-labelledby="research-title">
     <div className="chart-heading">
@@ -93,6 +115,13 @@ export function ResearchPanel({ theme }: { theme: "dark" | "light" }) {
         اجرای نمونهٔ پژوهشی
       </button>
     </div>
+    <button type="button" disabled={auxiliaryBusy} onClick={() => void auxiliary()}>بررسی آمادگی برآورد احتمال</button>
+    {auxiliaryError && <p role="alert">{auxiliaryError}</p>}
+    {readiness && <p role="status">سطح <bdi>{readiness.level}</bdi> · {readiness.level === "L0"
+      ? ({ INSUFFICIENT_VALIDATED_DATA: "دادهٔ معتبر کافی نیست", OUT_OF_DISTRIBUTION: "خارج از دامنهٔ داده", MODEL_UNAVAILABLE: "مدل معتبر در دسترس نیست" })[readiness.reason]
+      : (readiness.level === "L1" ? "بسامد تاریخی" : "احتمال کالیبره‌شده") +
+        ` ${number.format(readiness.probability * 100)}٪، بازه ${number.format(readiness.lower * 100)} تا ${number.format(readiness.upper * 100)}٪، نمونه ${number.format(readiness.sample_size)}، ${readiness.provenance}`}
+    </p>}
     {state === "loading" && <p role="status">در حال محاسبه</p>}
     {state === "error" && <p role="alert">گزارش پژوهشی دریافت نشد.</p>}
     {state === "ready" && report && <>
@@ -108,14 +137,17 @@ export function ResearchPanel({ theme }: { theme: "dark" | "light" }) {
           <bdi>{report.fixed_synthetic_net_r ?? "—"}</bdi> / <bdi>{report.atr_synthetic_net_r ?? "—"}</bdi>
         </dd></div>
       </dl>
-      <a href={"/v1/research/synthetic-report/json"} download="sanetrade-research-synthetic.json">دریافت گزارش JSON</a>
       <ul className="chart-fields" aria-label="قالب‌های گزارش پژوهش">
-        {["csv", "html", "md"].map(format =>
-          <li key={format}><a href={"/v1/research/synthetic-report/" + format} download>
-            <bdi>{format.toUpperCase()}</bdi>
-          </a></li>)}
+        {["json", "csv", "html", "md"].map(format =>
+          <li key={format}><button type="button" disabled={auxiliaryBusy} onClick={() => void auxiliary(format)}>
+            دریافت <bdi>{format.toUpperCase()}</bdi>
+          </button></li>)}
       </ul>
       <StructureReplay report={report} theme={theme} />
     </>}
   </section>
+}
+
+function headers(token: string): HeadersInit {
+  return token ? { Authorization: "Bearer " + token } : {}
 }

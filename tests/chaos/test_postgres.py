@@ -615,3 +615,140 @@ def test_synthetic_holdout_owner_only_one_use_and_audit(database):
         ).scalars()
         assert list(events) == ["holdout.sealed", "holdout.claimed"]
         assert first_invalid_index(conn) is None
+
+
+def test_member_research_tenants_and_write_permissions(database, monkeypatch, tmp_path):
+    settings, engine, _ = database
+    owner_file = tmp_path / "synthetic-owner.json"
+    seed, salt = secrets.token_bytes(20), secrets.token_bytes(16)
+    credential = secrets.token_urlsafe(24)
+    owner_file.write_text(
+        json.dumps(
+            {
+                "identities": [
+                    {
+                        "login": "fixture-owner",
+                        "role": "owner",
+                        "salt": salt.hex(),
+                        "verifier": password_verifier(credential, salt),
+                        "totp": b32encode(seed).decode(),
+                    }
+                ]
+            }
+        )
+    )
+    owner_file.chmod(0o600)
+    settings = settings.model_copy(
+        update={
+            "auth_file": owner_file,
+            "auth_counter_file": tmp_path / "counter",
+            "managed_accounts": True,
+            "rate_limit": 200,
+        }
+    )
+    monkeypatch.setattr("services.api.main.connect", lambda settings: engine)
+    app = make_app(settings)
+    base = "/v1/workspace"
+    draft = {"title": "Synthetic draft", "spread_ticks": 1, "fee_minor": 1, "atr_ticks": 3}
+    with TestClient(app) as client:
+        response = client.post(
+            "/v1/auth/login",
+            json={
+                "login": "fixture-owner",
+                "password": credential,
+                "code": totp_value(seed, int(time()) // 30),
+            },
+        )
+        assert response.status_code == 200
+        owner = {"Authorization": "Bearer " + response.json()["access_token"]}
+        store = app.state.accounts
+        assert (
+            client.put(
+                "/v1/auth/roles/delegated",
+                headers=owner,
+                json={
+                    "permissions": ["strategy_write", "backtest_execute", "ai_execute"],
+                },
+            ).status_code
+            == 204
+        )
+
+        def member(login, role):
+            initial, personal = secrets.token_urlsafe(24), secrets.token_urlsafe(24)
+            activation = store.create(login, login, "", role, initial, "fixture-owner")
+            challenge, uri = store.begin(login, initial, personal, activation)
+            from base64 import b32decode
+            from urllib.parse import parse_qs, urlparse
+
+            member_seed = b32decode(parse_qs(urlparse(uri).query)["secret"][0])
+            recovery = store.finish(login, challenge, totp_value(member_seed, int(time()) // 30))
+            result = client.post(
+                "/v1/auth/login",
+                json={
+                    "login": login,
+                    "password": personal,
+                    "code": recovery[0],
+                },
+            )
+            assert result.status_code == 200
+            return {"Authorization": "Bearer " + result.json()["access_token"]}
+
+        first, second = member("first", "delegated"), member("second", "delegated")
+        viewer = member("restricted", "analyst")
+        assert client.post(base + "/strategies", json=draft, headers=viewer).status_code == 403
+        created = client.post(base + "/strategies", json=draft, headers=first)
+        assert created.status_code == 201
+        key = created.json()["id"]
+        assert client.get(base + "/strategies", headers=second).json() == []
+        assert client.get(base + "/strategies", headers=owner).json() == []
+        assert (
+            client.post(
+                base + "/strategies",
+                json={**draft, "parent_id": key},
+                headers=second,
+            ).status_code
+            == 404
+        )
+        payload = {
+            "id": str(uuid4()),
+            "strategy_id": key,
+            "seed": 1,
+            "mode": "replay",
+            "candidates": 1,
+        }
+        assert client.post(base + "/runs", json=payload, headers=second).status_code == 404
+        assert (
+            client.post(base + "/runs", json={**payload, "mode": "grid"}, headers=first).status_code
+            == 403
+        )
+        run = client.post(base + "/runs", json=payload, headers=first)
+        assert run.status_code == 201
+        run_id = run.json()["id"]
+        assert client.post(base + "/runs", json=payload, headers=first).json()["id"] == run_id
+        for action in ("cancel", "resume", "process"):
+            assert client.post(f"{base}/runs/{run_id}/{action}", headers=second).status_code == 404
+        assert client.get(f"{base}/runs/{run_id}/report/json", headers=second).status_code == 404
+        assert client.get(base + "/runs", headers=owner).json() == []
+        assert work_step(engine)
+        report = client.get(f"{base}/runs/{run_id}/report/json", headers=first)
+        assert report.status_code == 200 and report.json()["provenance"] == "SYNTHETIC"
+        assert (
+            client.post(base + "/ai/runs", headers=first, json={"panel": "live"}).status_code == 403
+        )
+        assert (
+            client.post(base + "/ai/runs", headers=first, json={"panel": "research"}).status_code
+            == 201
+        )
+        assert client.get(base + "/ai/runs", headers=second).json() == []
+        assert len(client.get(base + "/ai/runs", headers=first).json()) == 1
+        assert (
+            client.put(
+                "/v1/auth/roles/delegated",
+                headers=owner,
+                json={
+                    "permissions": ["strategies"],
+                },
+            ).status_code
+            == 204
+        )
+        assert client.get(base + "/strategies", headers=first).status_code == 403

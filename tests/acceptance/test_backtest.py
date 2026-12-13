@@ -72,6 +72,28 @@ def test_synthetic_m1_double_touch_cannot_pick_profitable_path() -> None:
     assert m1_first_touch(plan, open_bid=75, high_bid=150, low_bid=75, spread_ticks=1) == "STOP"
 
 
+def test_synthetic_fixed_stop_is_exposed_to_the_opening_spread() -> None:
+    opened = BASE + timedelta(seconds=2)
+    quotes = (
+        ObservedQuote(opened, 80, 100),
+        ObservedQuote(opened + timedelta(seconds=1), 141, 143),
+    )
+    (fixed,) = tick_backtest(
+        (SIGNAL,),
+        quotes,
+        scenario=SCENARIO,
+        account=ACCOUNT,
+        pip_size=Decimal("0.01"),
+        entry_atr_ticks={},
+        atr_reward_multiple=None,
+        rollovers=(),
+    )
+    assert fixed.reason == "STOP"
+    assert fixed.entry_at == fixed.exit_at == opened
+    assert fixed.net_cash == Decimal(-23)
+    assert fixed.mae_ticks == 21 and fixed.mfe_ticks == 0
+
+
 def test_synthetic_m1_delay_and_ambiguous_path_are_causal() -> None:
     (plan,) = plan_exits(
         SIGNAL,

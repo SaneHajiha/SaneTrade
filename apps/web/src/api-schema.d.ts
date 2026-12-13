@@ -225,6 +225,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/auth/session/renew": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Renew Session */
+        post: operations["renew_session_v1_auth_session_renew_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/auth/users": {
         parameters: {
             query?: never;
@@ -363,6 +380,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/data/research-catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Research Catalog */
+        get: operations["research_catalog_v1_data_research_catalog_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/panel-readiness": {
         parameters: {
             query?: never;
@@ -372,6 +406,23 @@ export interface paths {
         };
         /** Ready */
         get: operations["ready_v1_panel_readiness_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/research/probability-readiness": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Probability Readiness */
+        get: operations["probability_readiness_v1_research_probability_readiness_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -762,6 +813,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/workspace/strategies/{key}/evaluate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Evaluate Strategy */
+        post: operations["evaluate_strategy_v1_workspace_strategies__key__evaluate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/workspace/strategies/{source}/restore": {
         parameters: {
             query?: never;
@@ -1009,6 +1077,23 @@ export interface components {
             /** Tier */
             tier: ("T0" | "T1" | "T2") | null;
         };
+        /** ClosedObservation */
+        ClosedObservation: {
+            /** Metrics */
+            metrics: {
+                [key: string]: components["schemas"]["TickCount"] | null;
+            };
+            /**
+             * Provenance
+             * @enum {string}
+             */
+            provenance: "SYNTHETIC" | "UNVERIFIED_DST";
+            /** Structure */
+            structure: {
+                [key: string]: boolean | null;
+            };
+        };
+        Condition: components["schemas"]["NumericCondition"] | components["schemas"]["StructureCondition"];
         /** ConfirmEnrollment */
         ConfirmEnrollment: {
             /**
@@ -1123,6 +1208,7 @@ export interface components {
             fee_minor: number;
             /** Parent Id */
             parent_id?: string | null;
+            rules?: components["schemas"]["ResearchRules"] | null;
             /** Spread Ticks */
             spread_ticks: number;
             /** Title */
@@ -1150,6 +1236,27 @@ export interface components {
              * @constant
              */
             status: "ok";
+        };
+        /** HistoricalFrequency */
+        HistoricalFrequency: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            level: "L1";
+            /** Lower */
+            lower: number;
+            /** Probability */
+            probability: number;
+            /**
+             * Provenance
+             * @enum {string}
+             */
+            provenance: "SYNTHETIC" | "VERIFIED_REAL";
+            /** Sample Size */
+            sample_size: number;
+            /** Upper */
+            upper: number;
         };
         /** Invitation */
         Invitation: {
@@ -1203,12 +1310,54 @@ export interface components {
             /** Id */
             id: string;
         };
+        /** @enum {string} */
+        Metric: "close_ticks" | "atr_ticks" | "box_height_ticks" | "spread_ticks";
+        /** ModelProbability */
+        ModelProbability: {
+            /** Calibration Sha256 */
+            calibration_sha256: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            level: "L2";
+            /** Lower */
+            lower: number;
+            /** Model Sha256 */
+            model_sha256: string;
+            /** Probability */
+            probability: number;
+            /**
+             * Provenance
+             * @enum {string}
+             */
+            provenance: "SYNTHETIC" | "VERIFIED_REAL";
+            /** Sample Size */
+            sample_size: number;
+            /** Upper */
+            upper: number;
+        };
         /** MonthlyHealth */
         MonthlyHealth: {
             /** Day */
             day: number;
             /** Tehran Time */
             tehran_time: string;
+        };
+        /** NoProbability */
+        NoProbability: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            level: "L0";
+            /** Probability */
+            probability?: null;
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "INSUFFICIENT_VALIDATED_DATA" | "OUT_OF_DISTRIBUTION" | "MODEL_UNAVAILABLE";
         };
         /** NotificationPreferences */
         NotificationPreferences: {
@@ -1230,6 +1379,21 @@ export interface components {
              */
             revision: number;
             telegram?: components["schemas"]["ChannelPreferences"];
+        };
+        /** NumericCondition */
+        NumericCondition: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "numeric";
+            metric: components["schemas"]["Metric"];
+            /**
+             * Op
+             * @enum {string}
+             */
+            op: "eq" | "ge" | "gt" | "le" | "lt";
+            ticks: components["schemas"]["TickCount"];
         };
         /** Observation */
         Observation: {
@@ -1317,7 +1481,7 @@ export interface components {
         /** Format: password */
         Password: string;
         /** @enum {string} */
-        Permission: "dashboard" | "research" | "strategies" | "backtest" | "optimization" | "scanner" | "ai" | "data";
+        Permission: "dashboard" | "research" | "strategies" | "backtest" | "optimization" | "scanner" | "ai" | "data" | "strategy_write" | "backtest_execute" | "optimization_execute" | "ai_execute";
         /** PortfolioMetrics */
         PortfolioMetrics: {
             /** Mae Ticks */
@@ -1331,6 +1495,7 @@ export interface components {
             /** Total Cost Cash */
             total_cost_cash: string | null;
         };
+        ProbabilityReadiness: components["schemas"]["NoProbability"] | components["schemas"]["HistoricalFrequency"] | components["schemas"]["ModelProbability"];
         /** Problem */
         Problem: {
             /** Code */
@@ -1458,6 +1623,29 @@ export interface components {
             /** Codes */
             codes: string[];
         };
+        /** ResearchCoverage */
+        ResearchCoverage: {
+            /** Candles */
+            candles: number;
+            dataset: components["schemas"]["ResearchDataset"];
+            /** Missing Slots Inside Snapshots */
+            missing_slots_inside_snapshots: number;
+            /** Rejected Snapshots */
+            rejected_snapshots: number;
+            /** Snapshot Days */
+            snapshot_days: string[];
+            /**
+             * Time Basis
+             * @default UNVERIFIED_DST
+             * @constant
+             */
+            time_basis: "UNVERIFIED_DST";
+            timeframe: components["schemas"]["services__api__owner_chart__Frame"];
+            /** Valid Snapshots */
+            valid_snapshots: number;
+        };
+        /** @enum {string} */
+        ResearchDataset: "xchief-h4-native" | "xchief-m1-derived";
         /** ResearchPreview */
         ResearchPreview: {
             /** Atr Synthetic Net R */
@@ -1499,6 +1687,16 @@ export interface components {
             splits: number;
             /** Walk Forward Test Sizes */
             walk_forward_test_sizes: number[];
+        };
+        /** ResearchRules */
+        ResearchRules: {
+            entry: components["schemas"]["RuleGroup"];
+            exit: components["schemas"]["RuleGroup"];
+            /**
+             * Schema Version
+             * @constant
+             */
+            schema_version: 1;
         };
         /** ResetUser */
         ResetUser: {
@@ -1593,6 +1791,32 @@ export interface components {
             /** Permissions */
             permissions: components["schemas"]["Permission"][];
         };
+        /** RuleCheck */
+        RuleCheck: {
+            /** Missing */
+            missing: string[];
+            outcome: components["schemas"]["Truth"];
+        };
+        /** RuleEvaluation */
+        RuleEvaluation: {
+            entry: components["schemas"]["RuleCheck"];
+            exit: components["schemas"]["RuleCheck"];
+            /**
+             * Provenance
+             * @enum {string}
+             */
+            provenance: "SYNTHETIC" | "UNVERIFIED_DST";
+        };
+        /** RuleGroup */
+        RuleGroup: {
+            /**
+             * Combine
+             * @enum {string}
+             */
+            combine: "all" | "any";
+            /** Conditions */
+            conditions: components["schemas"]["Condition"][];
+        };
         /** Run */
         Run: {
             best: components["schemas"]["Score"] | null;
@@ -1673,6 +1897,11 @@ export interface components {
             at: string;
             /** Event */
             event: string;
+        };
+        /** SessionRenewal */
+        SessionRenewal: {
+            /** Expires In */
+            expires_in: number;
         };
         /** SessionStatus */
         SessionStatus: {
@@ -1782,6 +2011,19 @@ export interface components {
             new_password: components["schemas"]["Password"];
             password: components["schemas"]["Password"];
         };
+        /** @enum {string} */
+        StructuralFlag: "bos" | "choch" | "mitigation";
+        /** StructureCondition */
+        StructureCondition: {
+            /** Expected */
+            expected: boolean;
+            flag: components["schemas"]["StructuralFlag"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "structure";
+        };
         /** TestRequest */
         TestRequest: {
             /**
@@ -1795,8 +2037,11 @@ export interface components {
              */
             event_key: string;
         };
+        TickCount: number;
         /** @enum {string} */
         Topic: "buy_signal" | "sell_signal" | "chart_image" | "ai_analysis" | "trade_report" | "daily_report" | "weekly_report" | "monthly_report" | "sl_alert" | "tp_alert" | "technical" | "health";
+        /** @enum {string} */
+        Truth: "MATCH" | "NO_MATCH" | "MISSING";
         /** UpdateUser */
         UpdateUser: {
             /**
@@ -1852,6 +2097,7 @@ export interface components {
              * @constant
              */
             provenance: "SYNTHETIC";
+            rules?: components["schemas"]["ResearchRules"] | null;
             /** Spread Ticks */
             spread_ticks: number;
             /** Title */
@@ -2292,6 +2538,26 @@ export interface operations {
             };
         };
     };
+    renew_session_v1_auth_session_renew_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionRenewal"];
+                };
+            };
+        };
+    };
     users_v1_auth_users_get: {
         parameters: {
             query?: never;
@@ -2608,6 +2874,38 @@ export interface operations {
             };
         };
     };
+    research_catalog_v1_data_research_catalog_get: {
+        parameters: {
+            query: {
+                year: number;
+                month: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResearchCoverage"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     ready_v1_panel_readiness_get: {
         parameters: {
             query?: never;
@@ -2624,6 +2922,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Readiness"];
+                };
+            };
+        };
+    };
+    probability_readiness_v1_research_probability_readiness_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProbabilityReadiness"];
                 };
             };
         };
@@ -3463,6 +3781,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Version"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    evaluate_strategy_v1_workspace_strategies__key__evaluate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClosedObservation"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuleEvaluation"];
                 };
             };
             /** @description Validation Error */

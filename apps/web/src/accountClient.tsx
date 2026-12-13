@@ -10,6 +10,10 @@ export const accessLabels: Record<Permission, string> = {
   dashboard: "داشبورد", research: "آزمایشگاه نمونه", strategies: "نسخه‌های استراتژی",
   backtest: "بک‌تست", optimization: "بهینه‌سازی", scanner: "سیگنال‌های پژوهشی",
   ai: "شورای هوش مصنوعی", data: "مرکز داده",
+  strategy_write: "ساخت و بازیابی نسخهٔ خصوصی",
+  backtest_execute: "اجرای بک‌تست پژوهشی",
+  optimization_execute: "اجرای بهینه‌سازی پژوهشی",
+  ai_execute: "اجرای شورای پژوهشی مصنوعی",
 }
 
 const errors: Record<number, string> = {

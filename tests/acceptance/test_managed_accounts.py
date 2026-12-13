@@ -212,3 +212,26 @@ def test_managed_accounts_keep_owner_and_revoke_accounts(tmp_path: Path, monkeyp
         assert restarted.delete("/v1/auth/users/first", headers=headers).status_code == 204
         assert member_details(restarted, "first")["deleted"]
     assert owner_file.read_bytes() == original
+
+
+def test_member_session_idle_and_absolute_limit(tmp_path: Path, monkeypatch: MonkeyPatch):
+    from services.api.managed_auth import Accounts, digest
+
+    now = [1_800_000_000]
+    monkeypatch.setattr(managed_auth, "time", lambda: now[0])
+    accounts = Accounts(tmp_path / "counter", frozenset())
+    accounts.create("sample", "Sample", "", "viewer", secrets.token_urlsafe(24), "owner")
+    token = secrets.token_urlsafe(32)
+    with accounts.db(write=True) as db:
+        db.execute(
+            "INSERT INTO member_session VALUES(?,?,?,?,?)",
+            ("key", digest(token), "sample", now[0], now[0] + managed_auth.SESSION_SECONDS),
+        )
+    for _ in range(32):
+        now[0] += 870
+        assert accounts.renew_session(token) == managed_auth.SESSION_SECONDS
+    now[0] += 870
+    assert accounts.renew_session(token) == 90
+    now[0] += 90
+    assert accounts.renew_session(token) is None
+    assert accounts.principal(token) is None
