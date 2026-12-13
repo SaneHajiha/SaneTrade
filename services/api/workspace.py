@@ -4,27 +4,25 @@ import csv
 import hashlib
 import io
 import json
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime
 from decimal import Decimal
-from random import Random
 from typing import Literal, cast
 from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
 from sqlalchemy import Connection, Engine, text
 from sqlalchemy.exc import SQLAlchemyError
 
-from packages.strategy_core.backtest import ReplayTrade, ResearchAccount, tick_backtest
-from packages.strategy_core.costs import ObservedQuote, Scenario
+from packages.strategy_core.backtest import ReplayTrade
 from packages.strategy_core.research_rules import (
     ClosedObservation,
     ResearchRules,
     RuleEvaluation,
     evaluate_rules,
 )
-from packages.strategy_core.signals import Signal
+from packages.strategy_core.synthetic_workspace import simulate
 from services.api import research_jobs
 from services.api.audit import append_event
 from services.api.auth import Auth
@@ -113,6 +111,19 @@ class Score(BaseModel):
     atr_net_r: Decimal | None
     fixed: PortfolioMetrics | None = None
     atr: PortfolioMetrics | None = None
+
+
+class CandidatePoint(BaseModel):
+    index: int = Field(ge=0, le=999)
+    fixed_net_r: Decimal | None
+    atr_net_r: Decimal | None
+
+
+class Landscape(BaseModel):
+    expected: int
+    points: list[CandidatePoint]
+    pareto_indices: list[int]
+    provenance: Literal["SYNTHETIC"] = "SYNTHETIC"
 
 
 class Run(BaseModel):
@@ -306,6 +317,45 @@ def _find(conn: Connection, key: UUID, *, owner: str | None = None) -> Run:
     return found[0]
 
 
+def _front(points: list[CandidatePoint]) -> list[int]:
+    # Sweep maximized axes. For an exact tie, keep the first candidate by index.
+    by_score = sorted(
+        (
+            (p.fixed_net_r, p.atr_net_r, -p.index)
+            for p in points
+            if p.fixed_net_r is not None and p.atr_net_r is not None
+        ),
+        reverse=True,
+    )
+    highest: Decimal | None = None
+    front = []
+    for _, atr, reverse_index in by_score:
+        if highest is None or atr > highest:
+            front.append(-reverse_index)
+            highest = atr
+    return sorted(front)
+
+
+@router.get("/runs/{key}/landscape", response_model=Landscape)
+def landscape(request: Request, key: UUID) -> Landscape:
+    owner = _owner(request)
+    with _engine(request, READERS, {*MODE_READ.values(), *MODE_EXECUTE.values()}).connect() as conn:
+        run = _find(conn, key, owner=owner)
+        _engine(request, READERS, {MODE_READ[run.mode], MODE_EXECUTE[run.mode]})
+        if run.mode != "grid":
+            raise HTTPException(409, "landscape_requires_grid")
+        series = conn.scalar(
+            text("""
+                SELECT j.checkpoint->'surface'
+                FROM research_jobs j JOIN workspace_scoped_runs r ON r.id=j.id
+                WHERE r.id=:key AND r.owner_login IS NOT DISTINCT FROM :owner
+                """),
+            {"key": key, "owner": owner},
+        )
+    points = TypeAdapter(list[CandidatePoint]).validate_python(series or [])
+    return Landscape(expected=run.candidates, points=points, pareto_indices=_front(points))
+
+
 @router.get("/runs", response_model=list[Run])
 def runs(request: Request) -> list[Run]:
     principal = _member(request)
@@ -427,24 +477,12 @@ def submit_run(request: Request, run: RunRequest) -> Run:
 
 
 def _score(draft: Draft, seed: int, candidate: int) -> Score:
-    start = datetime(2026, 3, 16, tzinfo=UTC)
-    rng = Random(f"SYNTHETIC:{seed}")  # noqa: S311 - reproducible scenario
-    prices = (99, *(rng.randint(82, 145) for _ in range(24)), 145)
-    quotes = tuple(
-        ObservedQuote(start + timedelta(seconds=index), price, price + draft.spread_ticks)
-        for index, price in enumerate(prices, 1)
-    )
-    fee = Decimal(draft.fee_minor) / 10
-    multiple = Decimal(1) + Decimal(candidate) / 1000
-    fixed, atr = tick_backtest(
-        (Signal("workspace-synthetic-v1", start, "LONG", 1, "trend", Decimal(100), Decimal(120)),),
-        quotes,
-        scenario=Scenario("base", Decimal(1), 0, 0, fee, fee, timedelta()),
-        account=ResearchAccount(Decimal("0.01"), Decimal(1), Decimal(1), Decimal(20), Decimal(8)),
-        pip_size=Decimal("0.01"),
-        entry_atr_ticks={"workspace-synthetic-v1": Decimal(draft.atr_ticks)},
-        atr_reward_multiple=multiple,
-        rollovers=(),
+    fixed, atr = simulate(
+        seed,
+        candidate,
+        spread_ticks=draft.spread_ticks,
+        fee_minor=draft.fee_minor,
+        atr_ticks=draft.atr_ticks,
     )
     return Score(
         candidate=candidate,
@@ -472,14 +510,24 @@ def _process(engine: Engine, key: UUID, *, owner: str | None = None) -> Run:
         )
     end = min(run.candidates, lease.position + 25)
     best = run.best
+    surfaces = TypeAdapter(list[CandidatePoint]).validate_python(
+        lease.checkpoint.get("surface", [])
+    )
     for candidate in range(lease.position, end):
         score = _score(draft, run.seed, candidate)
+        if run.mode == "grid":
+            surfaces.append(
+                CandidatePoint(
+                    index=candidate, fixed_net_r=score.fixed_net_r, atr_net_r=score.atr_net_r
+                )
+            )
         if score.atr_net_r is not None and (
             best is None or best.atr_net_r is None or score.atr_net_r > best.atr_net_r
         ):
             best = score
     payload: dict[str, object] = {
-        "best": json.loads(best.model_dump_json()) if best is not None else None
+        "best": json.loads(best.model_dump_json()) if best is not None else None,
+        "surface": [point.model_dump(mode="json") for point in surfaces],
     }
     with engine.begin() as conn:
         if not research_jobs.checkpoint(conn, lease, end, payload, lease_seconds=30):

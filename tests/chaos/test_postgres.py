@@ -695,6 +695,50 @@ def test_member_research_tenants_and_write_permissions(database, monkeypatch, tm
 
         first, second = member("first", "delegated"), member("second", "delegated")
         viewer = member("restricted", "analyst")
+        assert client.get("/v1/operations/health", headers=first).status_code == 403
+        assert client.get("/v1/operations/health", headers=owner).json()["queue"]["due"] == 0
+        now = datetime.now(UTC)
+        observation = client.post(
+            base + "/signals",
+            headers=owner,
+            json={
+                "side": "LONG",
+                "entry_ticks": 120,
+                "stop_ticks": 100,
+                "target_ticks": 150,
+                "available_at": (now - timedelta(seconds=1)).isoformat(),
+                "expires_at": (now + timedelta(minutes=3)).isoformat(),
+            },
+        )
+        assert observation.status_code == 201
+        proof_url = "/v1/auth/research-proofs"
+        issue = {
+            "signal_id": observation.json()["id"],
+            "ttl_seconds": 60,
+            "max_deviation_ticks": 3,
+            "owner_password": credential,
+            "owner_code": totp_value(seed, int(time()) // 30 + 1),
+        }
+        assert client.post(proof_url + "/issue", json=issue, headers=first).status_code == 403
+        result = client.post(proof_url + "/issue", json=issue, headers=owner)
+        assert result.status_code == 201
+        acknowledgment = {
+            "signal_id": issue["signal_id"],
+            "token": result.json()["token"],
+            "observed_ticks": 123,
+        }
+        assert (
+            client.post(proof_url + "/consume", json=acknowledgment, headers=second).status_code
+            == 403
+        )
+        assert (
+            client.post(proof_url + "/consume", json=acknowledgment, headers=owner).status_code
+            == 204
+        )
+        assert (
+            client.post(proof_url + "/consume", json=acknowledgment, headers=owner).status_code
+            == 409
+        )
         assert client.post(base + "/strategies", json=draft, headers=viewer).status_code == 403
         created = client.post(base + "/strategies", json=draft, headers=first)
         assert created.status_code == 201
@@ -728,6 +772,7 @@ def test_member_research_tenants_and_write_permissions(database, monkeypatch, tm
         for action in ("cancel", "resume", "process"):
             assert client.post(f"{base}/runs/{run_id}/{action}", headers=second).status_code == 404
         assert client.get(f"{base}/runs/{run_id}/report/json", headers=second).status_code == 404
+        assert client.get(f"{base}/runs/{run_id}/landscape", headers=second).status_code == 404
         assert client.get(base + "/runs", headers=owner).json() == []
         assert work_step(engine)
         report = client.get(f"{base}/runs/{run_id}/report/json", headers=first)

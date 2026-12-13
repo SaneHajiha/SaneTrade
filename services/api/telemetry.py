@@ -7,10 +7,13 @@ from time import perf_counter
 from fastapi import FastAPI, Request
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.trace import SpanKind
+from pydantic import BaseModel
 from sqlalchemy import Connection, text
 from starlette.middleware.base import RequestResponseEndpoint
 from starlette.responses import Response
 from starlette.routing import BaseRoute
+
+from services.api.capture_status import CaptureStatus
 
 log = logging.getLogger("uvicorn.error")
 
@@ -58,7 +61,18 @@ def install(app: FastAPI) -> None:
                 )
 
 
-def queue_metrics(conn: Connection) -> str:
+class QueueHealth(BaseModel):
+    due: int
+    oldest_due_age_seconds: float
+
+
+class OperationsHealth(BaseModel):
+    queue: QueueHealth | None
+    queue_status: str
+    capture: CaptureStatus
+
+
+def queue_health(conn: Connection) -> QueueHealth:
     row = conn.execute(
         text("""
         SELECT COUNT(*) AS pending,
@@ -68,9 +82,27 @@ def queue_metrics(conn: Connection) -> str:
         WHERE delivered_at IS NULL AND dead_at IS NULL AND available_at <= clock_timestamp()
     """)
     ).one()
+    return QueueHealth(due=int(row.pending), oldest_due_age_seconds=max(0.0, float(row.oldest_age)))
+
+
+def queue_metrics(conn: Connection) -> str:
+    queue = queue_health(conn)
     return (
         "# TYPE sanetrade_queue_due gauge\n"
-        f"sanetrade_queue_due {int(row.pending)}\n"
+        f"sanetrade_queue_due {queue.due}\n"
         "# TYPE sanetrade_queue_oldest_due_age_seconds gauge\n"
-        f"sanetrade_queue_oldest_due_age_seconds {max(0.0, float(row.oldest_age)):.6f}\n"
+        f"sanetrade_queue_oldest_due_age_seconds {queue.oldest_due_age_seconds:.6f}\n"
+    )
+
+
+def capture_metrics(capture: CaptureStatus) -> str:
+    return (
+        "# TYPE sanetrade_capture_active gauge\n"
+        f"sanetrade_capture_active {int(capture.status == 'active')}\n"
+        "# TYPE sanetrade_capture_heartbeat_stale gauge\n"
+        f"sanetrade_capture_heartbeat_stale {int('capture_stale' in capture.reasons)}\n"
+        "# TYPE sanetrade_replication_heartbeat_stale gauge\n"
+        f"sanetrade_replication_heartbeat_stale {int('transfer_stale' in capture.reasons)}\n"
+        "# TYPE sanetrade_capture_projection_available gauge\n"
+        f"sanetrade_capture_projection_available {int(capture.observation is not None)}\n"
     )

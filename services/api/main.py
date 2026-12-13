@@ -31,8 +31,14 @@ from services.api.probability_readiness import NoProbability, ProbabilityReadine
 from services.api.research_preview import ResearchPreview, build_preview
 from services.api.research_report import EXTENSIONS, Export, export_report
 from services.api.settings import Settings
+from services.api.telemetry import (
+    OperationsHealth,
+    QueueHealth,
+    capture_metrics,
+    queue_health,
+    queue_metrics,
+)
 from services.api.telemetry import install as install_telemetry
-from services.api.telemetry import queue_metrics
 from services.api.workspace import router as workspace_router
 
 PRODUCTION_ORIGIN = "https://trade.sanehajiha.ir"
@@ -71,7 +77,10 @@ def _scoped_research(path: str, method: str) -> bool:
         return method in {"GET", "POST"}
     identifier = r"[a-fA-F0-9-]{36}"
     if method == "GET":
-        return fullmatch(rf"/v1/workspace/runs/{identifier}/report/(csv|json)", path) is not None
+        return (
+            fullmatch(rf"/v1/workspace/runs/{identifier}/(report/(csv|json)|landscape)", path)
+            is not None
+        )
     return (
         method == "POST"
         and fullmatch(
@@ -526,11 +535,40 @@ def make_app(settings: Settings | None = None) -> FastAPI:
         if engine is not None:
             try:
                 with engine.connect() as conn:
-                    return Response(queue_metrics(conn), media_type="text/plain")
+                    capture = read_capture_status(config.capture_status_file)
+                    return Response(
+                        queue_metrics(conn) + capture_metrics(capture),
+                        media_type="text/plain",
+                        headers={"Cache-Control": "no-store"},
+                    )
             except SQLAlchemyError:
                 pass
         body = Problem(code="metrics_unavailable", correlation_id=request.state.correlation_id)
         return JSONResponse(body.model_dump(mode="json"), status_code=503)
+
+    @app.get("/v1/operations/health", response_model=OperationsHealth)
+    def operations_health(
+        request: Request,
+        response: Response,
+        allowed: Annotated[bool, Depends(authorized)],
+    ) -> OperationsHealth | Response:
+        if not allowed:
+            data = Problem(code="forbidden", correlation_id=request.state.correlation_id)
+            return JSONResponse(data.model_dump(mode="json"), status_code=403)
+        queue: QueueHealth | None = None
+        engine = app.state.engine
+        if engine is not None:
+            try:
+                with engine.connect() as conn:
+                    queue = queue_health(conn)
+            except SQLAlchemyError:
+                pass
+        response.headers["Cache-Control"] = "no-store"
+        return OperationsHealth(
+            queue=queue,
+            queue_status="available" if queue is not None else "unavailable",
+            capture=read_capture_status(config.capture_status_file),
+        )
 
     if config.static_dir is not None:
         app.mount("/", StaticFiles(directory=config.static_dir, html=True), name="panel")

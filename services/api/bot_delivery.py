@@ -41,6 +41,10 @@ class ProviderRejected(OSError):
         self.status = status
 
 
+class PayloadTooLong(ValueError):
+    """The provider was never contacted for this locally rejected notification."""
+
+
 def _wire(payload: BotPayload) -> tuple[str, bytes]:
     if "photo" in payload:
         image = payload["photo"]
@@ -184,6 +188,9 @@ class Bot:
         if content:
             body += "\n" + content
         body += "\nشناسهٔ رخداد " + str(key)
+        limit = 4096 if image is None else 1024
+        if len(body.encode("utf-16-le")) // 2 > limit:
+            raise PayloadTooLong("Message exceeds the provider character limit")
         if image is None:
             receipt = self._invoke("sendMessage", {"chat_id": self.approved_chat, "text": body})
         else:
@@ -245,9 +252,11 @@ def enqueue(
             )
 
 
-def dispatch_one(conn: sqlite3.Connection, bot: Bot) -> str:
+def dispatch_one(conn: sqlite3.Connection, bot: Bot, *, fallback: Bot | None = None) -> str:
     if bot.approved_chat is None:
         raise ValueError("No approved delivery destination")
+    if fallback is not None and (fallback.channel == bot.channel or fallback.approved_chat is None):
+        raise ValueError("Fallback requires a different, explicitly approved channel")
     now = time()
     with conn:
         conn.execute("BEGIN IMMEDIATE")
@@ -282,13 +291,13 @@ def dispatch_one(conn: sqlite3.Connection, bot: Bot) -> str:
             UPDATE notification_delivery SET state='sending', attempts=attempts+1, ready_at=?
             WHERE rowid=(SELECT rowid FROM notification_delivery WHERE channel=? AND chat=?
             AND state='queued' AND ready_at <= ? ORDER BY ready_at,id LIMIT 1)
-            RETURNING id,kind,attempts
+            RETURNING id,kind,attempts,expires_at
         """,
             (now, bot.channel, bot.approved_chat, now),
         ).fetchone()
     if row is None:
         return "idle"
-    key, kind, attempts = row
+    key, kind, attempts, expires_at = row
     context = conn.execute(
         "SELECT health FROM notification_context WHERE channel=? AND id=?",
         (bot.channel, key),
@@ -296,6 +305,7 @@ def dispatch_one(conn: sqlite3.Connection, bot: Bot) -> str:
     receipt = None
     due = time()
     cooldown = False
+    use_fallback = False
     try:
         receipt = bot.send(UUID(key), kind, context[0] if context else None)
         state = "sent"
@@ -305,9 +315,25 @@ def dispatch_one(conn: sqlite3.Connection, bot: Bot) -> str:
         cooldown = True
     except ProviderRejected as error:
         state = "failed" if 400 <= error.status < 500 else "unknown"
+        use_fallback = error.status in (400, 403, 404)
+    except PayloadTooLong:
+        state = "failed"
     except OSError:
         state = "unknown"
     with conn:
+        if use_fallback and fallback is not None and due < expires_at:
+            inserted = conn.execute(
+                """
+                INSERT INTO notification_delivery(channel,id,kind,chat,state,ready_at,expires_at)
+                VALUES(?,?,?,?,'queued',?,?) ON CONFLICT(channel,id) DO NOTHING
+                """,
+                (fallback.channel, key, kind, fallback.approved_chat, due, expires_at),
+            ).rowcount
+            if inserted and context is not None:
+                conn.execute(
+                    "INSERT INTO notification_context(channel,id,health) VALUES(?,?,?)",
+                    (fallback.channel, key, context[0]),
+                )
         if cooldown:
             conn.execute(
                 """

@@ -2,18 +2,51 @@ import { useEffect, useState } from "react"
 import type { components } from "./api-schema"
 
 type Capture = components["schemas"]["CaptureStatus"]
+type Operations = components["schemas"]["OperationsHealth"]
 const labels = {
   unavailable: "وضعیت ضبط در دسترس نیست", active: "ضبط و انتقال برقرار",
   degraded: "ضبط یا فضای ذخیره در وضعیت محدود", stale: "شاهد تازهٔ ضبط یا انتقال دریافت نشد",
 }
 
-export function CaptureStatus({ live }: { live: boolean }) {
+const reasons: Record<string, string> = {
+  transfer_stale: "مهلت انتقال به Core گذشته است",
+  capture_stale: "مهلت heartbeat ضبط گذشته است",
+  disk_headroom_low: "فضای ذخیره کم است",
+  disconnected: "اتصال ترمینال قطع است",
+  permission_blocked: "کنترل مجوز ضبط را متوقف کرده است",
+  projection_unavailable: "هیچ گزارش تازه‌ای از ضبط در دسترس نیست",
+  invalid_projection: "قالب گزارش ضبط معتبر نیست",
+}
+
+export function CaptureStatus({ live, token, queueAllowed }: {
+  live: boolean; token: string; queueAllowed: boolean;
+}) {
   const [capture, setCapture] = useState<Capture>({ status: "unavailable", reasons: [] })
+  const [queue, setQueue] = useState<Operations["queue"]>(null)
+  const [queueState, setQueueState] = useState<"idle" | "loading" | "ready" | "unavailable">("idle")
+  const headers: HeadersInit = token ? { Authorization: "Bearer " + token } : {}
+
+  async function loadQueue() {
+    setQueueState("loading")
+    try {
+      const response = await fetch("/v1/operations/health", { headers, cache: "no-store", signal: AbortSignal.timeout(6000) })
+      if (!response.ok) throw new Error("operations")
+      const data = await response.json() as Operations
+      setQueue(data.queue)
+      setQueueState(data.queue ? "ready" : "unavailable")
+    } catch {
+      setQueue(null)
+      setQueueState("unavailable")
+    }
+  }
   useEffect(() => {
     let active = true
     async function refresh() {
       try {
-        const reply = await fetch("/v1/capture-status", { signal: AbortSignal.timeout(6000) })
+        const reply = await fetch("/v1/capture-status", {
+          headers: token ? { Authorization: "Bearer " + token } : {},
+          signal: AbortSignal.timeout(6000), cache: "no-store",
+        })
         if (!reply.ok) throw new Error("capture status")
         const value: Capture = await reply.json()
         if (active) setCapture(value)
@@ -40,12 +73,15 @@ export function CaptureStatus({ live }: { live: boolean }) {
       }
     }
     return () => { active = false; clearInterval(timer); socket?.close() }
-  }, [live])
+  }, [live, token])
   const observed = capture.observation
   return (
     <section className="chart" aria-labelledby="capture-title">
       <h2 id="capture-title">ضبط و انتقال تیک</h2>
       <p>{labels[capture.status]}</p>
+      {!!capture.reasons?.length && <ul>
+        {capture.reasons.map(reason => <li key={reason}>{reasons[reason] ?? "وضعیت ضبط نیازمند بررسی است"}</li>)}
+      </ul>}
       {observed && (
         <dl className="facts">
           <div><dt>ردیف خام با همپوشانی</dt><dd><bdi>{observed.observed_rows_with_overlap}</bdi></dd></div>
@@ -53,9 +89,20 @@ export function CaptureStatus({ live }: { live: boolean }) {
           <div><dt>پنجره‌های نیازمند بررسی</dt><dd><bdi>{observed.unverified_windows}</bdi></dd></div>
           <div><dt>آخرین دریافت دستهٔ تیک</dt><dd><bdi>{observed.last_tick_batch_receipt_utc ?? "—"}</bdi></dd></div>
           <div><dt>آخرین انتقال به Core</dt><dd><bdi>{observed.transfer_utc ?? "—"}</bdi></dd></div>
+          <div><dt>آخرین heartbeat ضبط</dt><dd><bdi>{observed.capture_utc ?? "—"}</bdi></dd></div>
           <div><dt>زمان بروکر</dt><dd>تأییدنشده (DST)</dd></div>
         </dl>
       )}
+      {queueAllowed && <div>
+        <button type="button" disabled={queueState === "loading"} onClick={() => void loadQueue()}>
+          بررسی صف عملیاتی
+        </button>
+        {queueState === "ready" && queue && <p role="status">
+          {queue.due === 0 ? "صف آمادهٔ پردازش خالی است." :
+            `${queue.due} پیام آمادهٔ پردازش · قدیمی‌ترین ${Math.round(queue.oldest_due_age_seconds)} ثانیه`}
+        </p>}
+        {queueState === "unavailable" && <p role="alert">وضعیت صف عملیاتی در دسترس نیست.</p>}
+      </div>}
     </section>
   )
 }

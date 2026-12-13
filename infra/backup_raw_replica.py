@@ -43,28 +43,47 @@ def backup(source: Path, destination: Path) -> dict[str, object]:
         pending.unlink(missing_ok=True)
 
 
-def monitor(status_path: Path, previous_path: Path) -> None:
-    now = datetime.now(UTC)
+def capture_incident(status_path: Path, now: datetime) -> str:
     state = "OK"
     try:
-        raw = json.loads(status_path.read_text(encoding="utf-8"))
+        with status_path.open("rb") as stream:
+            data = stream.read(8193)
+        if len(data) > 8192:
+            return "UNKNOWN"
+        raw = json.loads(data)
         transfer = datetime.fromisoformat(raw["transfer_utc"])
         capture = datetime.fromisoformat(raw["capture_utc"])
-        if now - transfer > timedelta(seconds=180) or now - capture > timedelta(seconds=90):
-            state = "STALE"
+        transfer_age, capture_age = now - transfer, now - capture
+        if min(transfer_age, capture_age) < timedelta(seconds=-5):
+            state = "CLOCK_SKEW"
+        elif transfer_age > timedelta(seconds=180):
+            state = "TRANSFER_STALE"
+        elif capture_age > timedelta(seconds=90):
+            state = "CAPTURE_STALE"
         elif raw["capture_state"] != "CONNECTED":
             state = "CAPTURE_DISCONNECTED"
-        elif min(raw["core_free_bytes"], raw["windows_free_bytes"]) < 3 * 1024**3:
-            state = "DISK_HEADROOM_LOW"
+        else:
+            headroom = (raw["core_free_bytes"], raw["windows_free_bytes"])
+            if not all(type(value) is int and value >= 0 for value in headroom):
+                return "UNKNOWN"
+            if min(headroom) < 3 * 1024**3:
+                state = "DISK_HEADROOM_LOW"
     except (OSError, ValueError, TypeError, KeyError):
         state = "UNKNOWN"
+    return state
+
+
+def monitor(status_path: Path, previous_path: Path, *, now: datetime | None = None) -> None:
+    state = capture_incident(status_path, now or datetime.now(UTC))
     previous = previous_path.read_text(encoding="utf-8") if previous_path.exists() else None
     if state != previous:
         print(
             f"Capture and replication health: {state}",
             file=sys.stderr if state != "OK" else sys.stdout,
         )
-        previous_path.write_text(state, encoding="utf-8")
+        pending = previous_path.with_suffix(".pending")
+        pending.write_text(state, encoding="utf-8")
+        pending.replace(previous_path)
 
 
 def plan_retention(directory: Path, *, days: int, minimum: int, now: datetime) -> dict[str, int]:

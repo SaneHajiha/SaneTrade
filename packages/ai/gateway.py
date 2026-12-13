@@ -119,6 +119,8 @@ class Completion:
     text: str
     model_digest: str
     cost: Decimal
+    input_tokens: int | None = None
+    output_tokens: int | None = None
 
 
 class Provider(Protocol):
@@ -140,6 +142,9 @@ class Record:
     model_digest: str
     cost: Decimal
     advisory: Advisory | None = None
+    prompt_version: str | None = None
+    input_tokens: int | None = None
+    output_tokens: int | None = None
 
 
 def advise(
@@ -158,8 +163,11 @@ def advise(
         status: Literal["VALID", "INVALID", "DEGRADED", "BUDGET", "ABSTAIN"],
         cost: Decimal = Decimal(0),
         opinion: Advisory | None = None,
+        usage: tuple[int | None, int | None] = (None, None),
     ) -> Record:
-        return Record(status, role, prompt.sha256, policy.model_digest, cost, opinion)
+        return Record(
+            status, role, prompt.sha256, policy.model_digest, cost, opinion, prompt.version, *usage
+        )
 
     if not used_cost.is_finite() or used_cost < 0:
         raise ValueError("Invalid advisory budget ledger")
@@ -193,14 +201,19 @@ def advise(
         return record("DEGRADED")
     if not reply.cost.is_finite() or reply.cost < 0:
         return record("INVALID")
-    if reply.cost > policy.max_cost_per_call or clock() > deadline:
-        return record("DEGRADED", reply.cost)
-    if reply.model_digest != policy.model_digest or len(reply.text.encode()) > 8192:
+    usage = (reply.input_tokens, reply.output_tokens)
+    if any(value is not None and (type(value) is not int or value < 0) for value in usage):
         return record("INVALID", reply.cost)
+    if reply.output_tokens is not None and reply.output_tokens > policy.output_limit:
+        return record("INVALID", reply.cost, usage=usage)
+    if reply.cost > policy.max_cost_per_call or clock() > deadline:
+        return record("DEGRADED", reply.cost, usage=usage)
+    if reply.model_digest != policy.model_digest or len(reply.text.encode()) > 8192:
+        return record("INVALID", reply.cost, usage=usage)
     try:
         opinion = Advisory.model_validate_json(reply.text)
     except ValidationError:
-        return record("INVALID", reply.cost)
+        return record("INVALID", reply.cost, usage=usage)
     if not set(opinion.evidence_ids).issubset({item.key for item in known}):
-        return record("INVALID", reply.cost)
-    return record("VALID", reply.cost, opinion)
+        return record("INVALID", reply.cost, usage=usage)
+    return record("VALID", reply.cost, opinion, usage)

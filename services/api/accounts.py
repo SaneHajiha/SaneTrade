@@ -1,6 +1,8 @@
 """Managed account administration and self-service enrollment."""
 
 from base64 import b64encode
+from datetime import UTC, datetime
+from hashlib import sha256
 from io import BytesIO
 from re import fullmatch
 from typing import Annotated
@@ -9,10 +11,12 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, SecretStr
 from segno import make_qr
-from sqlalchemy import Engine, text
+from sqlalchemy import Connection, Engine, text
 
+from services.api.audit import append_event
 from services.api.auth import Auth, LoginBody
 from services.api.managed_auth import Account, Accounts, MemberSession, Permission, SecurityEvent
+from services.api.workspace_signals import SignalDocument
 
 router = APIRouter(prefix="/v1/auth")
 type LoginName = Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9._-]{0,47}$")]
@@ -55,6 +59,23 @@ class OwnerProof(Input):
 
 class ResetUser(OwnerProof):
     password: Password
+
+
+class ResearchProof(OwnerProof):
+    signal_id: UUID
+    max_deviation_ticks: int = Field(strict=True, ge=0, le=10**6)
+    ttl_seconds: int = Field(strict=True, ge=1, le=300)
+
+
+class IssuedResearchProof(BaseModel):
+    token: str
+    expires_at: datetime
+
+
+class ResearchAcknowledgment(Input):
+    token: SecretStr = Field(min_length=113, max_length=113)
+    signal_id: UUID
+    observed_ticks: int = Field(strict=True, gt=0, le=10**9)
 
 
 class Activation(BaseModel):
@@ -123,6 +144,76 @@ def _reauth(request: Request, proof: OwnerProof) -> str:
         raise HTTPException(403, "owner_reauth_failed")
     auth.revoke(result.access_token)
     return owner
+
+
+def _research_engine(request: Request) -> Engine:
+    engine: Engine | None = request.app.state.engine
+    if engine is None:
+        raise HTTPException(503, "database_unconfigured")
+    return engine
+
+
+def _active_research_signal(conn: Connection, key: UUID) -> tuple[SignalDocument, datetime]:
+    document = conn.scalar(
+        text("SELECT document FROM workspace_signals WHERE id=:key FOR SHARE"), {"key": key}
+    )
+    if document is None:
+        raise HTTPException(404, "signal_missing")
+    signal = SignalDocument.model_validate(document)
+    superseded = conn.scalar(
+        text("SELECT 1 FROM workspace_signals WHERE supersedes=:key LIMIT 1"), {"key": key}
+    )
+    now = datetime.now(UTC)
+    if superseded or not signal.available_at <= now < signal.expires_at:
+        raise HTTPException(409, "research_signal_inactive")
+    return signal, now
+
+
+def _research_digest(signal: SignalDocument, key: UUID) -> str:
+    return sha256(f"{key}:{signal.model_dump_json()}".encode()).hexdigest()
+
+
+@router.post("/research-proofs/issue", status_code=201, response_model=IssuedResearchProof)
+def issue_research_proof(request: Request, body: ResearchProof) -> IssuedResearchProof:
+    store = _store(request).research_approvals
+    owner = _reauth(request, body)
+    with _research_engine(request).begin() as conn:
+        signal, now = _active_research_signal(conn, body.signal_id)
+        expires = min(int(signal.expires_at.timestamp()), int(now.timestamp()) + body.ttl_seconds)
+        if expires <= int(now.timestamp()):
+            raise HTTPException(409, "research_signal_inactive")
+        token = store.issue(
+            owner,
+            _research_digest(signal, body.signal_id),
+            signal.entry_ticks,
+            body.max_deviation_ticks,
+            expires,
+            int(now.timestamp()),
+        )
+        append_event(
+            conn, "workspace.signal.research_proof_issued", {"signal_id": str(body.signal_id)}
+        )
+    return IssuedResearchProof(token=token, expires_at=datetime.fromtimestamp(expires, UTC))
+
+
+@router.post("/research-proofs/consume", status_code=204)
+def acknowledge_research(request: Request, body: ResearchAcknowledgment) -> Response:
+    owner = _owner(request)
+    store = _store(request).research_approvals
+    with _research_engine(request).begin() as conn:
+        signal, now = _active_research_signal(conn, body.signal_id)
+        if not store.consume(
+            body.token.get_secret_value(),
+            owner,
+            _research_digest(signal, body.signal_id),
+            body.observed_ticks,
+            int(now.timestamp()),
+        ):
+            raise HTTPException(409, "research_proof_unavailable")
+        append_event(
+            conn, "workspace.signal.research_acknowledged", {"signal_id": str(body.signal_id)}
+        )
+    return Response(status_code=204)
 
 
 @router.get("/users", response_model=list[Account])

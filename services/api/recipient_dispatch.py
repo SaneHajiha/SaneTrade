@@ -9,7 +9,14 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import Connection, Engine, text
 
 from services.api.audit import append_event
-from services.api.bot_delivery import Bot, Channel, Health, ProviderRejected, RetryLater
+from services.api.bot_delivery import (
+    Bot,
+    Channel,
+    Health,
+    PayloadTooLong,
+    ProviderRejected,
+    RetryLater,
+)
 from services.api.capture_status import CaptureStatus
 from services.api.notification_recipients import (
     PUBLICATION_TOPICS,
@@ -331,6 +338,8 @@ def send_one(engine: Engine, bot: Bot, *, automatic: bool = True) -> bool:
                 )
             except ProviderRejected as error:
                 state = "failed" if 400 <= error.status < 500 else "unknown"
+            except PayloadTooLong:
+                state = "failed"
             except (OSError, ValueError):
                 state = "unknown"
         conn.execute(

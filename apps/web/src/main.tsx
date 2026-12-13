@@ -152,7 +152,8 @@ function App() {
             {observed !== null && <small> تهران</small>}</dd></div>
           <div><dt>آخرین قیمت</dt><dd><bdi dir="ltr" data-testid="quote">—</bdi></dd></div>
         </dl>
-        <CaptureStatus live={production === true} />
+        <CaptureStatus live={production === true} token={session?.access_token ?? ""}
+          queueAllowed={session?.role === "owner" || session?.role === "operator"} />
         <PriceChart key={session?.role ?? "anonymous"} theme={theme} session={session} />
         <ResearchPanel theme={theme} token={session?.access_token} />
         <Workspace session={session} />
