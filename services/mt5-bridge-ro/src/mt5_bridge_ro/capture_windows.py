@@ -94,7 +94,7 @@ def read_window(
         if api_status == 1 and source.get("lane") != "recent" and status != "CLOCK_REGRESSION"
         else None,
     )
-    return api_status == 1
+    return bool(api_status == 1)
 
 
 @contextmanager
