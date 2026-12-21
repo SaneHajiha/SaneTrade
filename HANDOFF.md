@@ -22,3 +22,7 @@ Core با Docker و Compose پایگاه دادهٔ اختصاصی توسعه د
 - مهاجرت 0008 دفتر خصوصی نمونه‌های امضاشده است. دستور provision، مسیر اتصال ربات‌ها و الزامات انتشار در `docs/runbooks/owner-production-fa.md` قرار دارند.
 شواهد این نوبت در `evidence/history-research` است. در Preview خصوصی، overlay نمودار با مسیر ریشهٔ فقط‌خواندنی `/opt/sanetrade-preview/research-charts-r2` فعال است. مجموعهٔ R1 برای ممیزی حفظ شده است. مهاجرت 0009 فقط انتخاب‌های اعلان مالک را ذخیره می‌کند. Worker از پایگاه Preview و مراحل دسته‌ای محدود استفاده می‌کند. اتصال پنل به هماهنگ‌کنندهٔ Optuna، Worker اعلان و تطبیق نمونه‌ها با baseline در انتظار توسعه یا وابستگی‌های ثبت‌شده هستند.
 راهنمای پذیرش گیرنده و گردش دعوت در `docs/runbooks/notification-recipients-fa.md` است. ارسال خودکار موضوع‌های معاملاتی در مسیر فعلی وجود ندارد. تست مخزن روی PostgreSQL آزمایشی و حمل‌ونقل ساختگی انجام می‌شود.
+
+### ایستگاه توسعهٔ ترمینال
+
+آثار محلی در evidence/terminal و outputs/SaneTrade-Terminal-* قرار دارند. برای تکرار آزمون مرورگر از پایگاه دورریختنی loopback و tools.verify_workspace_browser استفاده شود. اجرای Optuna فقط با SANETRADE_RESEARCH_PYTHON در محیط پژوهشی محصور است. بستهٔ تحویل، شواهد هر نسخه را جدا می‌کند. نسخهٔ آزمایش‌شده در Manifest ثبت می‌شود. هیچ تغییر Production یا انتقال Worker انجام نشد.
