@@ -4,11 +4,12 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError
 
 
 class Observation(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    windows_minus_core_ms: tuple[int, int] | None = None
     replicated_batches: int = Field(ge=0)
     observed_rows_with_overlap: int = Field(ge=0)
     unverified_windows: int = Field(ge=0)
@@ -22,7 +23,37 @@ class Observation(BaseModel):
     core_free_bytes: int = Field(ge=0)
 
 
+class MarketWindow(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    symbol: Literal["XAUUSD.p"]
+    source_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    start: AwareDatetime
+    end: AwareDatetime
+    status: Literal["OPEN", "CLOSED"]
+    basis: Literal["XCHIEF_EXPLICIT_UTC"]
+
+
+def market_window(path: Path, current: datetime) -> Literal["OPEN", "CLOSED", "UNKNOWN"]:
+    # Optional operator-controlled UTC witness, never inferred from silence or server DST.
+    try:
+        with path.with_suffix(".session.json").open("rb") as stream:
+            raw = stream.read(4097)
+        if len(raw) <= 4096:
+            item = MarketWindow.model_validate_json(raw)
+            if (
+                item.start <= current < item.end
+                and item.end - item.start <= timedelta(days=7)
+                and item.start.utcoffset() == item.end.utcoffset() == timedelta()
+            ):
+                return item.status
+    except (OSError, ValueError):
+        pass
+    return "UNKNOWN"
+
+
 class CaptureStatus(BaseModel):
+    market: Literal["OPEN", "CLOSED", "UNKNOWN"] = "UNKNOWN"
+    tick_flow: Literal["RECENT_BATCH", "QUIET", "EXPECTED_PAUSE", "UNKNOWN"] = "UNKNOWN"
     status: Literal["unavailable", "stale", "degraded", "active"]
     reasons: tuple[str, ...] = ()
     observation: Observation | None = None
@@ -55,8 +86,25 @@ def read_capture_status(path: Path | None, now: datetime | None = None) -> Captu
         reasons.append(observed.capture_state.lower())
     if min(observed.windows_free_bytes or 0, observed.core_free_bytes) < 3 * 1024**3:
         reasons.append("disk_headroom_low")
+    market = market_window(path, current)
     if "transfer_stale" in reasons or "capture_stale" in reasons:
-        return CaptureStatus(status="stale", reasons=tuple(reasons), observation=observed)
+        return CaptureStatus(
+            market=market, status="stale", reasons=tuple(reasons), observation=observed
+        )
+    flow: Literal["RECENT_BATCH", "QUIET", "EXPECTED_PAUSE", "UNKNOWN"] = "UNKNOWN"
+    receipt = observed.last_tick_batch_receipt_utc
+    if observed.capture_state == "CONNECTED":
+        if receipt and receipt.tzinfo and -5 <= (current - receipt).total_seconds() <= 180:
+            flow = "RECENT_BATCH"
+        elif market == "CLOSED":
+            flow = "EXPECTED_PAUSE"
+        elif market == "OPEN":
+            flow = "QUIET"
+            reasons.append("open_market_quiet")
     return CaptureStatus(
-        status="degraded" if reasons else "active", reasons=tuple(reasons), observation=observed
+        market=market,
+        tick_flow=flow,
+        status="degraded" if reasons else "active",
+        reasons=tuple(reasons),
+        observation=observed,
     )

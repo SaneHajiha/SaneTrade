@@ -134,10 +134,33 @@ def public_status(db: sqlite3.Connection, free_bytes: int) -> dict[str, Any]:
     }
 
 
-def write_status(path: Path | None, db: sqlite3.Connection, free_bytes: int) -> None:
+def offset_bounds(sent: datetime, received: datetime, server: object) -> tuple[int, int] | None:
+    """Windows minus Core, bounded by one authenticated checkpoint round trip."""
+    if not isinstance(server, str) or not 0 <= (received - sent).total_seconds() <= 10:
+        return None
+    remote = require_utc(server)
+    from math import ceil, floor
+
+    return (
+        floor((sent - remote).total_seconds() * 1000),
+        ceil((received - remote).total_seconds() * 1000),
+    )
+
+
+def write_status(
+    path: Path | None, db: sqlite3.Connection, free_bytes: int, clock: object = None
+) -> None:
     if path:
         temporary = path.with_suffix(".tmp")
-        temporary.write_text(json.dumps(public_status(db, free_bytes)), encoding="utf-8")
+        status = public_status(db, free_bytes)
+        if (
+            isinstance(clock, list)
+            and len(clock) == 2
+            and all(type(v) is int and abs(v) <= 86400000 for v in clock)
+            and 0 <= clock[1] - clock[0] <= 10002
+        ):
+            status["windows_minus_core_ms"] = clock
+        temporary.write_text(json.dumps(status), encoding="utf-8")
         temporary.chmod(0o644)
         temporary.replace(path)
 
@@ -234,7 +257,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         with closing(sqlite3.connect(self.server.store)) as db:
             tail, checksum = checkpoint(db)
-        self.reply(200, {"cursor": tail, "checksum": checksum})
+        self.reply(
+            200, {"cursor": tail, "checksum": checksum, "server_utc": datetime.now(UTC).isoformat()}
+        )
 
     def do_POST(self) -> None:
         if self.path != "/v1/batches":
@@ -251,7 +276,12 @@ class Handler(BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(length))
             with closing(sqlite3.connect(self.server.store)) as db:
                 tail, checksum = ingest(db, body, transfer_at=datetime.now(UTC).isoformat())
-                write_status(self.server.status_file, db, disk_usage(self.server.store.parent).free)
+                write_status(
+                    self.server.status_file,
+                    db,
+                    disk_usage(self.server.store.parent).free,
+                    body.get("offset_bounds"),
+                )
         except (ValueError, KeyError, TypeError, AttributeError):
             self.reply(409, {"error": "invalid_batch"})
         except (OSError, sqlite3.Error):
@@ -275,8 +305,10 @@ def upload(args: argparse.Namespace) -> None:
 
     client = build_opener(ProxyHandler({}), NoRedirect(), HTTPSHandler(context=context))
     endpoint = f"https://{args.peer}:{args.port}/v1"
+    sent = datetime.now(UTC)
     with client.open(endpoint + "/checkpoint", timeout=10) as response:
         remote = json.load(response)
+    bounds = offset_bounds(sent, datetime.now(UTC), remote.get("server_utc"))
     cursor = remote["cursor"]
     with closing(sqlite3.connect(f"{args.store.as_uri()}?mode=ro", uri=True, timeout=3)) as db:
         if cursor:
@@ -294,6 +326,7 @@ def upload(args: argparse.Namespace) -> None:
             ).fetchall()
             data = {
                 "batches": [],
+                "offset_bounds": bounds,
                 "health": {
                     "state": health[0] if health else "UNKNOWN",
                     "utc": health[1] if health else None,

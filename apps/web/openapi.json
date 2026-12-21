@@ -334,6 +334,16 @@
       },
       "CaptureStatus": {
         "properties": {
+          "market": {
+            "default": "UNKNOWN",
+            "enum": [
+              "OPEN",
+              "CLOSED",
+              "UNKNOWN"
+            ],
+            "title": "Market",
+            "type": "string"
+          },
           "observation": {
             "anyOf": [
               {
@@ -360,6 +370,17 @@
               "active"
             ],
             "title": "Status",
+            "type": "string"
+          },
+          "tick_flow": {
+            "default": "UNKNOWN",
+            "enum": [
+              "RECENT_BATCH",
+              "QUIET",
+              "EXPECTED_PAUSE",
+              "UNKNOWN"
+            ],
+            "title": "Tick Flow",
             "type": "string"
           }
         },
@@ -1741,6 +1762,27 @@
               }
             ],
             "title": "Windows Free Bytes"
+          },
+          "windows_minus_core_ms": {
+            "anyOf": [
+              {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "integer"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Windows Minus Core Ms"
           }
         },
         "required": [

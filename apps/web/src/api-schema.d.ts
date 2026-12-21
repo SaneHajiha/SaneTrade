@@ -1040,6 +1040,12 @@ export interface components {
         };
         /** CaptureStatus */
         CaptureStatus: {
+            /**
+             * Market
+             * @default UNKNOWN
+             * @enum {string}
+             */
+            market: "OPEN" | "CLOSED" | "UNKNOWN";
             observation?: components["schemas"]["Observation"] | null;
             /**
              * Reasons
@@ -1051,6 +1057,12 @@ export interface components {
              * @enum {string}
              */
             status: "unavailable" | "stale" | "degraded" | "active";
+            /**
+             * Tick Flow
+             * @default UNKNOWN
+             * @enum {string}
+             */
+            tick_flow: "RECENT_BATCH" | "QUIET" | "EXPECTED_PAUSE" | "UNKNOWN";
         };
         /** ChangePassword */
         ChangePassword: {
@@ -1583,6 +1595,11 @@ export interface components {
             unverified_windows: number;
             /** Windows Free Bytes */
             windows_free_bytes: number | null;
+            /** Windows Minus Core Ms */
+            windows_minus_core_ms?: [
+                number,
+                number
+            ] | null;
         };
         /** Format: password */
         OneTimeCode: string;

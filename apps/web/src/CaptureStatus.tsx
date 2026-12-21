@@ -9,6 +9,7 @@ const labels = {
 }
 
 const reasons: Record<string, string> = {
+  open_market_quiet: "در بازهٔ باز بازار، دستهٔ تازه‌ای حاوی تیک نرسیده است.",
   transfer_stale: "مهلت انتقال به Core گذشته است",
   capture_stale: "مهلت heartbeat ضبط گذشته است",
   disk_headroom_low: "فضای ذخیره کم است",
@@ -80,6 +81,9 @@ export function CaptureStatus({ live, token, queueAllowed, onChange }: {
     <section className="chart" aria-labelledby="capture-title">
       <h2 id="capture-title">ضبط و انتقال تیک</h2>
       <p>{labels[capture.status]}</p>
+      <p>{capture.tick_flow==="RECENT_BATCH"?"دستهٔ تیک تازه رسیده است. این شاهد پیوستگی کامل نیست.":
+        capture.tick_flow==="EXPECTED_PAUSE"?"بازهٔ تعطیلی مستند بازار":capture.tick_flow==="QUIET"?"دریافت تیک نیازمند بررسی است.":
+        "وضعیت جریان تیک نامشخص است. اتصال به‌تنهایی دریافت قیمت را ثابت نمی‌کند."}</p>
       {!!capture.reasons?.length && <ul>
         {capture.reasons.map(reason => <li key={reason}>{reasons[reason] ?? "وضعیت ضبط نیازمند بررسی است"}</li>)}
       </ul>}
@@ -94,6 +98,8 @@ export function CaptureStatus({ live, token, queueAllowed, onChange }: {
           <div><dt>دسته‌های منتقل‌شده</dt><dd>{observed.replicated_batches}</dd></div>
           <div><dt>فضای آزاد Core</dt><dd dir="ltr">{(observed.core_free_bytes/2**30).toFixed(1)} GiB</dd></div>
           <div><dt>فضای آزاد Windows</dt><dd dir="ltr">{observed.windows_free_bytes==null?"—":(observed.windows_free_bytes/2**30).toFixed(1)+" GiB"}</dd></div>
+          <div><dt>اختلاف ساعت Windows و Core</dt><dd>{observed.windows_minus_core_ms && capture.status!=="stale"
+            ? <bdi dir="ltr">[{observed.windows_minus_core_ms.join(", ")}] ms</bdi>:"اندازه‌گیری تازه نداریم"}</dd></div>
           <div><dt>زمان بروکر</dt><dd>تأییدنشده (DST)</dd></div>
         </dl>
       )}

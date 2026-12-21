@@ -163,7 +163,7 @@ function App() {
     const mt= capture?.status==="stale"?"کهنه":capture?.observation?.capture_state==="CONNECTED"?"متصل":
       capture?.observation?.capture_state==="DISCONNECTED"?"قطع":"نامشخص"
     const health=!access && <div className="feed">
-      <bdi>XAUUSD.p</bdi><span>بازار نامشخص</span><span>MT5 · {mt}</span>
+      <bdi>XAUUSD.p</bdi><span>{capture?.market==="CLOSED"?"بازار بسته":capture?.market==="OPEN"?"بازار باز":"بازار نامشخص"}</span><span>MT5 · {mt}</span>
       <span>{capture?.status==="active"?"ضبط فعال":capture?.status==="stale"?"دادهٔ کهنه":"داده بررسی شود"}</span>
     </div>
     return <Terminal session={session} themeButton={themeButton} health={health}
