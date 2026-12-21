@@ -690,11 +690,13 @@ def ai_run(request: Request, body: CouncilRequest) -> CouncilResult:
 @router.get("/signals", response_model=list[SignalRecord])
 def signals(request: Request) -> list[SignalRecord]:
     with _engine(request, READERS, {"scanner"}).connect() as conn:
-        return signals_as_of(conn, datetime.now(UTC))
+        return signals_as_of(conn, datetime.now(UTC), delegated=_member(request) is not None)
 
 
 @router.post("/signals", response_model=SignalRecord, status_code=201)
 def create_signal(request: Request, body: SignalDocument) -> SignalRecord:
+    if body.share_scanner and getattr(request.state, "verified_role", None) != "owner":
+        raise HTTPException(403, "workspace_forbidden")
     with _engine(request, WRITERS).begin() as conn:
         try:
             return publish(conn, body, datetime.now(UTC))

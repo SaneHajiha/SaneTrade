@@ -218,7 +218,10 @@ function SignedWorkspace({ session }: { session: Session }) {
     event.preventDefault()
     const data = new FormData(event.currentTarget)
     const at = Date.now()
+    const share=event.currentTarget.querySelector<HTMLInputElement>('[name="share_scanner"]')
+    if(share)share.checked=false
     void mutate("/v1/workspace/signals", {
+      share_scanner: data.has("share_scanner"),
       side: data.get("side"), entry_ticks: Number(data.get("entry")), stop_ticks: Number(data.get("stop")),
       target_ticks: Number(data.get("target")), available_at: new Date(at - 1000).toISOString(),
       expires_at: new Date(at + Number(data.get("ttl")) * 60_000).toISOString(),
@@ -389,6 +392,8 @@ function SignedWorkspace({ session }: { session: Session }) {
         <label>حد ضرر، Tick<input name="stop" type="number" min={1} required /></label>
         <label>حد سود، Tick<input name="target" type="number" min={1} required /></label>
         <label>مهلت، دقیقه<input name="ttl" type="number" min={1} max={60} required /></label>
+        {session.role==="owner"&&<label><input name="share_scanner" type="checkbox"/>
+          نمایش همین نمونه برای کاربران دارای مجوز اسکنر</label>}
         <button type="submit" disabled={busy}>ثبت سیگنال مصنوعی</button>
       </form>}
       {signals.length ? <ul>{signals.map(item => <li key={item.id}>

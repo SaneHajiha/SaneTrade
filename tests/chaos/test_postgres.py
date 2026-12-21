@@ -742,7 +742,7 @@ def test_member_research_tenants_and_write_permissions(database, monkeypatch, tm
                 "/v1/auth/roles/delegated",
                 headers=owner,
                 json={
-                    "permissions": ["strategy_write", "backtest_execute", "ai_execute"],
+                    "permissions": ["strategy_write", "backtest_execute", "ai_execute", "scanner"],
                 },
             ).status_code
             == 204
@@ -814,6 +814,25 @@ def test_member_research_tenants_and_write_permissions(database, monkeypatch, tm
             client.post(proof_url + "/consume", json=acknowledgment, headers=owner).status_code
             == 409
         )
+        listing_url = base + "/signals"
+        assert client.get(listing_url, headers=first).json() == []
+        shared = {
+            "side": "LONG",
+            "entry_ticks": 121,
+            "stop_ticks": 100,
+            "target_ticks": 150,
+            "available_at": (now - timedelta(seconds=1)).isoformat(),
+            "expires_at": (now + timedelta(minutes=3)).isoformat(),
+            "share_scanner": True,
+            "supersedes": observation.json()["id"],
+        }
+        assert client.post(listing_url, json=shared, headers=first).status_code == 403
+        published = client.post(listing_url, json=shared, headers=owner)
+        assert published.status_code == 201
+        filtered = client.get(listing_url, headers=first)
+        assert [x["id"] for x in filtered.json()] == [published.json()["id"]]
+        assert observation.json()["id"] not in filtered.text
+        assert len(client.get(listing_url, headers=owner).json()) == 2
         assert client.post(base + "/strategies", json=draft, headers=viewer).status_code == 403
         created = client.post(base + "/strategies", json=draft, headers=first)
         assert created.status_code == 201

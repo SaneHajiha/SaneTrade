@@ -69,6 +69,7 @@ export function SignalReview({ signal, owner, token }: { signal: Signal; owner: 
       <div><dt>ورود / حد ضرر / حد سود، Tick</dt><dd><bdi>{signal.entry_ticks} / {signal.stop_ticks} / {signal.target_ticks}</bdi></dd></div>
       <div><dt>نسبت پاداش به ریسک پیش از هزینه</dt><dd>{ratio}</dd></div>
       <div><dt>زمان مشاهده</dt><dd>{date.format(new Date(signal.available_at))}</dd></div>
+      <div><dt>دسترسی کاربران مدیریت‌شده</dt><dd>{signal.share_scanner?"دارندگان مجوز اسکنر":"غیرفعال"}</dd></div>
       <div><dt>شناسهٔ شاهد</dt><dd><bdi>{signal.id}</bdi> · <bdi>{signal.provenance}</bdi></dd></div>
     </dl>
     <p>{active ? "ورود در قیمت مرجع برای این سناریو ثبت شده است. امکان انتظار برای قیمت تازه یا صرف‌نظر از ورود هم وجود دارد."

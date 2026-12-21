@@ -2399,6 +2399,11 @@ export interface components {
              */
             schema_version: 1;
             /**
+             * Share Scanner
+             * @default false
+             */
+            share_scanner: boolean;
+            /**
              * Side
              * @enum {string}
              */
@@ -2441,6 +2446,11 @@ export interface components {
              * @constant
              */
             schema_version: 1;
+            /**
+             * Share Scanner
+             * @default false
+             */
+            share_scanner: boolean;
             /**
              * Side
              * @enum {string}

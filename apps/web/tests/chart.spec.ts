@@ -1,6 +1,9 @@
 import { expect, test } from "@playwright/test"
 
 test.beforeEach(async ({ page }) => {
+  await page.route("**/v1/capture-status", route=>route.fulfill({ json:{
+    status:"unavailable", reasons:["projection_unavailable"], market:"UNKNOWN", tick_flow:"UNKNOWN"
+  } }))
   await page.route("**/v1/auth/session", route => route.fulfill({ json: { production: false, role: null } }))
 })
 

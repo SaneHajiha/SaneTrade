@@ -21,6 +21,8 @@ class SignalDocument(BaseModel):
     available_at: AwareDatetime
     expires_at: AwareDatetime
     supersedes: UUID | None = None
+    # Preserve the signed representation of every pre-existing private record.
+    share_scanner: bool = Field(default=False, strict=True, exclude_if=lambda value: not value)
 
     @model_validator(mode="after")
     def consistent(self) -> Self:
@@ -83,19 +85,23 @@ def publish(conn: Connection, value: SignalDocument, now: datetime) -> SignalRec
     return SignalRecord(id=key, status="ACTIVE", **value.model_dump())
 
 
-def signals_as_of(conn: Connection, now: datetime) -> list[SignalRecord]:
+def signals_as_of(
+    conn: Connection, now: datetime, *, delegated: bool = False
+) -> list[SignalRecord]:
     return [
         SignalRecord(id=row.id, status=row.status, **row.document)
         for row in conn.execute(
             text("""
-                SELECT s.id,s.document,
+                SELECT s.id, CASE WHEN :delegated THEN s.document - 'supersedes'
+                    ELSE s.document END AS document,
                        CASE WHEN EXISTS (SELECT 1 FROM workspace_signals n
                                          WHERE n.supersedes=s.id AND n.created_at <= :now)
                        THEN 'SUPERSEDED' WHEN s.expires_at <= :now THEN 'EXPIRED'
                        ELSE 'ACTIVE' END AS status
                 FROM workspace_signals s WHERE s.created_at <= :now
+                  AND (NOT :delegated OR s.document->'share_scanner' = 'true'::jsonb)
                 ORDER BY s.created_at DESC,s.id LIMIT 50
             """),
-            {"now": now},
+            {"now": now, "delegated": delegated},
         )
     ]

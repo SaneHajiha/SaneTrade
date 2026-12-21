@@ -3916,6 +3916,11 @@
             "title": "Schema Version",
             "type": "integer"
           },
+          "share_scanner": {
+            "default": false,
+            "title": "Share Scanner",
+            "type": "boolean"
+          },
           "side": {
             "enum": [
               "LONG",
@@ -3995,6 +4000,11 @@
             "default": 1,
             "title": "Schema Version",
             "type": "integer"
+          },
+          "share_scanner": {
+            "default": false,
+            "title": "Share Scanner",
+            "type": "boolean"
           },
           "side": {
             "enum": [
