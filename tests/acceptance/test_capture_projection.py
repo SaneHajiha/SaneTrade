@@ -12,7 +12,7 @@ def test_synthetic_projection_alerts_for_stale_and_disk(tmp_path: Path) -> None:
         "replicated_batches": 2,
         "observed_rows_with_overlap": 10,
         "unverified_windows": 1,
-        "last_tick_server_msc": 9,
+        "last_tick_server_msc": int(time.timestamp() * 1000),
         "last_tick_batch_receipt_utc": time.isoformat(),
         "dst": "UNVERIFIED_DST",
         "transfer_utc": time.isoformat(),
@@ -29,6 +29,16 @@ def test_synthetic_projection_alerts_for_stale_and_disk(tmp_path: Path) -> None:
     record["windows_free_bytes"] = 2 * 1024**3
     path.write_text(json.dumps(record))
     assert read_capture_status(path, time).reasons == ("disk_headroom_low",)
+    record["windows_free_bytes"] = 4 * 1024**3
+    for offset in (-168, 168):
+        record["last_tick_server_msc"] = int((time + timedelta(hours=offset)).timestamp() * 1000)
+        path.write_text(json.dumps(record))
+        backlog = read_capture_status(path, time)
+        assert backlog.reasons == ("tick_label_divergence",)
+        assert backlog.status == "degraded" and backlog.tick_flow == "UNKNOWN"
+    record["last_tick_server_msc"] = None
+    path.write_text(json.dumps(record))
+    assert read_capture_status(path, time).reasons == ("tick_label_missing",)
     record["dst"] = "passed"
     path.write_text(json.dumps(record))
     assert read_capture_status(path, time).status == "unavailable"

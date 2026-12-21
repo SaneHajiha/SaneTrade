@@ -9,6 +9,8 @@ const labels = {
 }
 
 const reasons: Record<string, string> = {
+  tick_label_divergence: "تاریخ تیک با زمان دریافت بیش از ۳۶ ساعت فاصله دارد. بازیابی تاریخچه یا اختلاف ساعت را بررسی کنید.",
+  tick_label_missing: "برچسب زمانی تیک موجود نیست.",
   open_market_quiet: "در بازهٔ باز بازار، دستهٔ تازه‌ای حاوی تیک نرسیده است.",
   transfer_stale: "مهلت انتقال به Core گذشته است",
   capture_stale: "مهلت heartbeat ضبط گذشته است",

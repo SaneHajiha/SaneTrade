@@ -33,3 +33,7 @@ groups:
         expr: absent(sanetrade_storage_free_bytes{job="sanetrade-private",node="core"}) or absent(sanetrade_storage_free_bytes{job="sanetrade-private",node="windows"})
         for: 3m
         labels: {severity: warning}
+      - alert: SaneTradeTickLabelDivergence
+        expr: sanetrade_tick_label_divergence{job="sanetrade-private"} == 1
+        for: 2m
+        labels: {severity: warning}

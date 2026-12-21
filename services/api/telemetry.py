@@ -106,6 +106,7 @@ def capture_metrics(capture: CaptureStatus) -> str:
                 disk += f'sanetrade_storage_free_bytes{{node="{location}"}} {free}\n'
     return (
         disk + f"sanetrade_market_quiet {int(capture.tick_flow == 'QUIET')}\n"
+        f"sanetrade_tick_label_divergence {int('tick_label_divergence' in capture.reasons)}\n"
         f"sanetrade_pause_expected {int(capture.tick_flow == 'EXPECTED_PAUSE')}\n"
         "# TYPE sanetrade_capture_active gauge\n"
         f"sanetrade_capture_active {int(capture.status == 'active')}\n"
