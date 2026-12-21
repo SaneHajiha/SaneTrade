@@ -360,6 +360,7 @@ function SignedWorkspace({ session }: { session: Session }) {
     </table></div> : !loading && <p>اجرایی در صف ثبت نشده است.</p>}</>}
     {signalRead && <section aria-label="سیگنال‌های پژوهشی">
       <h3>سیگنال‌های پژوهشی</h3>
+      <p>اسکن زندهٔ XAUUSD.p فعال نیست. این فهرست فقط سناریوهای مصنوعی ثبت‌شده را نشان می‌دهد.</p>
       {!delegated && write && <form className="chart-fields" onSubmit={signal}>
         <label>جایگزین سیگنال<select value={previousSignal} onChange={event => setPreviousSignal(event.target.value)}>
           <option value="">سیگنال جدید</option>

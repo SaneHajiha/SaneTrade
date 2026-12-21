@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useState,useEffect } from "react"
 import type { FormEvent } from "react"
 import { accountCall } from "./accountClient"
 import type { components } from "./api-schema"
@@ -13,12 +13,26 @@ export function SignalReview({ signal, owner, token }: { signal: Signal; owner: 
   const [working, setWorking] = useState(false)
   const [message, setMessage] = useState("")
   const [error, setError] = useState(false)
-  const active = signal.status === "ACTIVE" && Date.parse(signal.expires_at) > Date.now()
+  const [clock,observe]=useState(Date.now)
+  const [costs,update]=useState(["","",""])
+  const cutoff=Date.parse(signal.expires_at)
+  const proofUntil=proof?Date.parse(proof.expires_at):null
+  useEffect(()=>{
+    const next=proofUntil===null?cutoff:Math.min(proofUntil,cutoff)
+    const delay=next-Date.now()
+    const timer=setTimeout(()=>{
+      observe(Date.now())
+      if(proofUntil!==null && Date.now()>=proofUntil)setProof(null)
+    },Math.max(0,delay+1))
+    return ()=>clearTimeout(timer)
+  },[cutoff,proofUntil])
+  const active = signal.status === "ACTIVE" && cutoff > clock
   const state = active ? "فعال" : signal.status === "SUPERSEDED" ? "جایگزین‌شده" : "منقضی"
   const reward = Math.abs(signal.target_ticks - signal.entry_ticks)
   const risk = Math.abs(signal.entry_ticks - signal.stop_ticks)
   const ratio = risk ? decimal.format(reward / risk) : "—"
 
+  const drag=costs.every(x=>/^\d{1,7}$/.test(x))?costs.reduce((sum,x)=>sum+Number(x),0):null
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = event.currentTarget
@@ -59,6 +73,14 @@ export function SignalReview({ signal, owner, token }: { signal: Signal; owner: 
     </dl>
     <p>{active ? "ورود در قیمت مرجع برای این سناریو ثبت شده است. امکان انتظار برای قیمت تازه یا صرف‌نظر از ورود هم وجود دارد."
       : "برای بررسی دوباره، مشاهدهٔ تازه ثبت کنید."}</p>
+    <details><summary>سناریوی هزینه و دلیل رد</summary>
+      <p>هزینهٔ فرضی رفت و برگشت را به تیک وارد کنید. اسپرد فقط یک بار در این سناریو منظور می‌شود.</p>
+      <div className="chart-fields">{["اسپرد","مجموع لغزش","کمیسیون معادل تیک"].map((label,i)=>
+        <label key={label}>{label}<input type="number" min={0} max={9999999} value={costs[i]}
+          onChange={e=>update(costs.map((v,j)=>j===i?e.target.value:v))}/></label>)}</div>
+      <p>{!active?"رد به علت "+state:drag===null?"هزینه نامشخص است.":drag>=reward?"رد پژوهشی، هزینه به کل هدف می‌رسد.":
+        "نسبت خالص فرضی "+decimal.format((reward-drag)/(risk+drag))+" · بدون تأیید ریسک بروکر"}</p>
+    </details>
     {owner && active && <form className="chart-fields" onSubmit={event => void submit(event)}>
       {proof ? <>
         <p>مهلت مجوز {date.format(new Date(proof.expires_at))}</p>

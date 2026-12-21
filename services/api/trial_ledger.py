@@ -60,8 +60,8 @@ def record_trial(
     trial: Trial,
 ) -> UUID:
     if not conn.scalar(
-        text("SELECT EXISTS(SELECT 1 FROM research_hypotheses WHERE id=:id)"),
-        {"id": hypothesis},
+        text("SELECT EXISTS(SELECT 1 FROM research_hypotheses WHERE id=:id AND researcher=:actor)"),
+        {"id": hypothesis, "actor": actor},
     ):
         raise ValueError("Research requires a preregistered hypothesis")
     body, identity = _wire(trial)

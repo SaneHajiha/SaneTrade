@@ -670,7 +670,7 @@ def ai_run(request: Request, body: CouncilRequest) -> CouncilResult:
 
 @router.get("/signals", response_model=list[SignalRecord])
 def signals(request: Request) -> list[SignalRecord]:
-    with _engine(request, READERS).connect() as conn:
+    with _engine(request, READERS, {"scanner"}).connect() as conn:
         return signals_as_of(conn, datetime.now(UTC))
 
 

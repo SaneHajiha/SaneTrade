@@ -22,7 +22,7 @@ const reasons: Record<string, string> = {
 export function CaptureStatus({ live, token, queueAllowed, onChange }: {
   live: boolean; token: string; queueAllowed: boolean; onChange?: (v:Capture)=>void;
 }) {
-  const [capture, setCapture] = useState<Capture>({ status: "unavailable", reasons: [] })
+  const [capture, setCapture] = useState<Capture>({ status: "unavailable", reasons: [], tick_flow:"UNKNOWN",market:"UNKNOWN" })
   const [queue, setQueue] = useState<Operations["queue"]>(null)
   const [queueState, setQueueState] = useState<"idle" | "loading" | "ready" | "unavailable">("idle")
   const headers: HeadersInit = token ? { Authorization: "Bearer " + token } : {}
@@ -52,7 +52,7 @@ export function CaptureStatus({ live, token, queueAllowed, onChange }: {
         const value: Capture = await reply.json()
         if (active) setCapture(value)
       } catch {
-        if (active) setCapture({ status: "unavailable", reasons: [] })
+        if (active) setCapture({ status: "unavailable", reasons: [], tick_flow:"UNKNOWN",market:"UNKNOWN" })
       }
     }
     void refresh()

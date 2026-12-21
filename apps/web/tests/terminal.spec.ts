@@ -33,8 +33,30 @@ test("isolated visual inventory", async ({page}) => {
       if (!await go.count()) await heading.evaluate(el=>el.closest("section")?.scrollIntoView())
       if (process.env.SANETRADE_CHECK_LAYOUT)
         expect.soft(await page.evaluate(()=>document.documentElement.scrollWidth), id).toBeLessThanOrEqual(width+1)
+      if(id==="price-chart" && width===1440 && await go.count()) {
+        await shot("empty-market")
+        await page.getByRole("button",{name:"نمایش نمونهٔ مصنوعی"}).click()
+        await expect(page.getByText("SYNTHETIC",{exact:true})).toBeVisible()
+      }
+      if(id==="research" && width===1440 && await go.count()){
+        await page.getByRole("button",{name:"اجرای نمونهٔ پژوهشی"}).click()
+        await expect(page.getByText("مسیرهای Monte Carlo")).toBeVisible()
+      }
+      if(id==="workspace" && width===1440 && await go.count()){
+        await page.getByText("قواعد ورود و خروج · سازندهٔ بصری").click()
+        await page.getByRole("button",{name:"افزودن قواعد پژوهشی"}).click()
+      }
       await shot(id+"-"+width)
     }
   }
+  await page.getByRole("button",{name:"پوستهٔ روشن"}).click()
+  await expect(page.locator("html")).toHaveAttribute("data-theme","light")
+  await page.keyboard.press("Control+k")
+  const search=page.getByRole("searchbox")
+  await expect(search).toBeFocused()
+  await search.fill("نمودار")
+  await page.keyboard.press("Enter")
+  await expect(page.locator("#price-chart-title")).toBeVisible()
+  await shot("light-mobile")
   expect(errors).toEqual([])
 })

@@ -10,7 +10,7 @@ import type { components } from "./api-schema"
 export function PriceChart({ theme, session }: {
   theme: "dark" | "light"; session: components["schemas"]["LoginResult"] | null
 }) {
-  const [source, setSource] = useState(syntheticChart)
+  const [source, setSource] = useState(()=>session?{...syntheticChart,candles:[]}:syntheticChart)
   const [period, setPeriod] = useState<Period>("H4")
   const [filePeriod, setFilePeriod] = useState<Period>("M15")
   const [fileOffset, setFileOffset] = useState(0)
@@ -200,7 +200,7 @@ export function PriceChart({ theme, session }: {
       <div className="chart-heading">
         <div>
           <h2 id="price-chart-title">نمودار کندلی</h2>
-          <p>{source.synthetic ? "نمونهٔ مصنوعی" : nativeClock
+          <p>{!bars.length?"از Core یا فایل شخصی داده بخوانید. نرخ زنده در این صفحه فعال نیست.":source.synthetic ? "نمونهٔ مصنوعی" : nativeClock
             ? "ساعت بومی بروکر • UNVERIFIED_DST • استفادهٔ پژوهشی و بصری"
             : coreSource ? "نمودار تأییدشدهٔ Core، UTC" : "پیش‌نمایش فایل محلی، بدون تأیید DST"}</p>
           {coreSource?.quality === "H4_CLOSE_AND_VOLUME_MISMATCH" &&
@@ -254,6 +254,7 @@ export function PriceChart({ theme, session }: {
           </select>
         </label>}
       </div>
+      {session && !bars.length && <button className="theme" type="button" onClick={()=>setSource(syntheticChart)}>نمایش نمونهٔ مصنوعی</button>}
       {shown && <div dir="ltr" className="ohlc"><strong>{source.synthetic?"SYNTHETIC":coreSource?"XAUUSD.p":"LOCAL"}</strong>
         <span>{period}</span><span>O {shown.open}</span><span>H {shown.high}</span>
         <span>L {shown.low}</span><span>C {shown.close}</span>

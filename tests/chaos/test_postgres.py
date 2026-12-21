@@ -387,6 +387,27 @@ def test_workspace_versions_resume_checkpoint_and_access(database, tmp_path, mon
         listing = client.get(endpoint, headers=viewer).json()
         assert [row["status"] for row in listing] == ["ACTIVE", "SUPERSEDED"]
 
+        from uuid import UUID
+
+        from fastapi import HTTPException
+
+        from services.api.accounts import _active_research_signal
+        from services.api.workspace_signals import SignalDocument, publish
+
+        with engine.begin() as conn:
+            old = SignalDocument.model_validate(
+                dict(
+                    contract,
+                    available_at=now - timedelta(hours=2),
+                    expires_at=now - timedelta(hours=1),
+                )
+            )
+            expired = publish(conn, old, now - timedelta(minutes=90))
+            for key in (UUID(original["id"]), expired.id):
+                with pytest.raises(HTTPException) as exc:
+                    _active_research_signal(conn, key)
+                assert exc.value.status_code == 409
+            assert _active_research_signal(conn, UUID(listing[0]["id"]))[0].entry_ticks == 105
         fixture_path = "/v1/workspace/owner-fixtures"
         fixture = {
             "source": "OWNER_REFERENCE",
@@ -596,6 +617,8 @@ def test_synthetic_preregistration_and_trial_dedup_include_manual_runs(database)
             record_trial(conn, uuid4(), actor, key, "manual", trial)
         digest = preregister(conn, key, actor, definition)
         assert preregister(conn, key, actor, definition) == digest
+        with pytest.raises(ValueError, match="preregistered"):
+            record_trial(conn, uuid4(), uuid4(), key, "manual", trial)
         first = record_trial(conn, uuid4(), actor, key, "manual", trial)
         assert record_trial(conn, uuid4(), actor, key, "optimizer", trial) == first
         assert conn.scalar(text("SELECT count(*) FROM research_trials WHERE mode='manual'")) == 1
@@ -827,3 +850,42 @@ def test_member_research_tenants_and_write_permissions(database, monkeypatch, tm
             == 204
         )
         assert client.get(base + "/strategies", headers=first).status_code == 403
+
+
+def test_0011_rollback_refuses_member_data_and_keeps_scope(database):
+    _, engine, migrate = database
+    key = uuid4()
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO workspace_member_strategies(owner_login,id,spec) "
+                "VALUES ('synthetic-member',:key,'{}')"
+            ),
+            {"key": key},
+        )
+    with pytest.raises(DBAPIError, match="Member research exists"):
+        migrate("base")
+    with engine.connect() as conn:
+        assert (
+            conn.scalar(text("SELECT version_num FROM alembic_version")) == "0011_member_workspace"
+        )
+        assert (
+            conn.scalar(
+                text(
+                    "SELECT count(*) FROM workspace_scoped_strategies "
+                    "WHERE owner_login IS NULL AND id=:key"
+                ),
+                {"key": key},
+            )
+            == 0
+        )
+        assert (
+            conn.scalar(
+                text(
+                    "SELECT count(*) FROM workspace_scoped_strategies "
+                    "WHERE owner_login='synthetic-member' AND id=:key"
+                ),
+                {"key": key},
+            )
+            == 1
+        )
