@@ -121,7 +121,9 @@ def _browser(url: str, folder: Path, static: Path) -> int:
                     "apps/web",
                     "test",
                     "--",
-                    "workspace.spec.ts",
+                    "terminal.spec.ts"
+                    if os.environ.get("SANETRADE_SCREEN_DIR")
+                    else "workspace.spec.ts",
                 ],
                 env={
                     **os.environ,

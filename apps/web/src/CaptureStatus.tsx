@@ -18,8 +18,8 @@ const reasons: Record<string, string> = {
   invalid_projection: "قالب گزارش ضبط معتبر نیست",
 }
 
-export function CaptureStatus({ live, token, queueAllowed }: {
-  live: boolean; token: string; queueAllowed: boolean;
+export function CaptureStatus({ live, token, queueAllowed, onChange }: {
+  live: boolean; token: string; queueAllowed: boolean; onChange?: (v:Capture)=>void;
 }) {
   const [capture, setCapture] = useState<Capture>({ status: "unavailable", reasons: [] })
   const [queue, setQueue] = useState<Operations["queue"]>(null)
@@ -74,6 +74,7 @@ export function CaptureStatus({ live, token, queueAllowed }: {
     }
     return () => { active = false; clearInterval(timer); socket?.close() }
   }, [live, token])
+  useEffect(()=>{onChange?.(capture)},[capture,onChange])
   const observed = capture.observation
   return (
     <section className="chart" aria-labelledby="capture-title">
@@ -90,6 +91,9 @@ export function CaptureStatus({ live, token, queueAllowed }: {
           <div><dt>آخرین دریافت دستهٔ تیک</dt><dd><bdi>{observed.last_tick_batch_receipt_utc ?? "—"}</bdi></dd></div>
           <div><dt>آخرین انتقال به Core</dt><dd><bdi>{observed.transfer_utc ?? "—"}</bdi></dd></div>
           <div><dt>آخرین heartbeat ضبط</dt><dd><bdi>{observed.capture_utc ?? "—"}</bdi></dd></div>
+          <div><dt>دسته‌های منتقل‌شده</dt><dd>{observed.replicated_batches}</dd></div>
+          <div><dt>فضای آزاد Core</dt><dd dir="ltr">{(observed.core_free_bytes/2**30).toFixed(1)} GiB</dd></div>
+          <div><dt>فضای آزاد Windows</dt><dd dir="ltr">{observed.windows_free_bytes==null?"—":(observed.windows_free_bytes/2**30).toFixed(1)+" GiB"}</dd></div>
           <div><dt>زمان بروکر</dt><dd>تأییدنشده (DST)</dd></div>
         </dl>
       )}

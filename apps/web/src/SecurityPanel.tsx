@@ -42,28 +42,13 @@ export function SecurityPanel({ session, setSession, managed }: {
     }
   }
 
-  async function signOut() {
-    if (!session) return
-    try {
-      const reply = await fetch("/v1/auth/logout", {
-        method: "POST", headers: { "Authorization": "Bearer " + session.access_token },
-        signal: AbortSignal.timeout(6000),
-      })
-      if (!reply.ok) throw new Error("logout")
-      setSession(null)
-      setNotice("")
-    } catch {
-      setNotice("خروج در سرور تأیید نشد. دوباره تلاش کنید.")
-    }
-  }
-
   return (
     <section className="chart" aria-labelledby="security-title">
       <h2 id="security-title">امنیت و ورود دومرحله‌ای</h2>
       {session ? (
         <div className="chart-fields">
           <p>نقش نشست <bdi>{session.role}</bdi></p>
-          <button type="button" onClick={() => void signOut()}>خروج</button>
+          <p>کدهای بازیابی را آفلاین نگه دارید. برای پایان نشست از دکمهٔ خروج بالای صفحه استفاده کنید.</p>
         </div>
       ) : (
         <form className="chart-fields" onSubmit={event => void signIn(event)}>
@@ -81,4 +66,28 @@ export function SecurityPanel({ session, setSession, managed }: {
       {notice && <p role="alert">{notice}</p>}
     </section>
   )
+}
+
+
+export function Logout({session,setSession}:{session:Session;setSession:(v:null)=>void}){
+  const [notice,setNotice]=useState("")
+  const [busy,setBusy]=useState(false)
+  async function signOut() {
+    if (busy) return
+    setBusy(true)
+    try {
+      const reply = await fetch("/v1/auth/logout", {
+        method: "POST", headers: { "Authorization": "Bearer " + session.access_token },
+        signal: AbortSignal.timeout(6000),
+      })
+      if (!reply.ok) throw new Error("logout")
+      setSession(null)
+      setNotice("")
+    } catch {
+      setNotice("خروج در سرور تأیید نشد. دوباره تلاش کنید.")
+    } finally {setBusy(false)}
+  }
+
+
+  return <><button disabled={busy} onClick={()=>void signOut()}>خروج</button>{notice && <p role="alert">{notice}</p>}</>
 }
