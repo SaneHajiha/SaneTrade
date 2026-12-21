@@ -4,6 +4,7 @@ import http.client
 import json
 import re
 import sqlite3
+import unicodedata
 from collections.abc import Callable
 from contextlib import closing
 from dataclasses import dataclass
@@ -39,6 +40,28 @@ class ProviderRejected(OSError):
     def __init__(self, status: int) -> None:
         super().__init__("Provider rejected bot API request")
         self.status = status
+
+
+class PrivatePayload(ValueError):
+    """The request was blocked locally, before provider contact."""
+
+
+def private_content(content: str) -> bool:
+    # Screen common accidental pastes. Never include the matched text in diagnostics.
+    normalized = "".join(
+        ch for ch in unicodedata.normalize("NFKC", content) if unicodedata.category(ch) != "Cf"
+    )
+    return bool(
+        re.search(
+            r"(?:\d{5,32}:[a-z0-9_-]{20,128}|-----BEGIN [A-Z ]*PRIVATE KEY-----|"
+            r"otpauth://|\bbearer\s+[a-z0-9._~-]{12,}|"
+            r"\b(?:password|api[_ -]?key|token|chat[_ -]?id)\s*[:=]\s*\S+|"
+            r"\b(?:postgresql|postgres|mysql)://|\bsk-[a-z0-9_-]{20,}|"
+            r"(?:رمز عبور|شماره حساب|موجودی واقعی|توکن)\s*[:=]\s*\S+)",
+            normalized,
+            re.IGNORECASE,
+        )
+    )
 
 
 class PayloadTooLong(ValueError):
@@ -182,6 +205,8 @@ class Bot:
     ) -> int:
         if self.approved_chat is None:
             raise ValueError("A private destination must be explicitly configured")
+        if content and (self.token.get_secret_value() in content or private_content(content)):
+            raise PrivatePayload("Private text blocked")
         body = TEMPLATES[incident]
         if health is not None:
             body += "\nوضعیت هنگام ثبت گزارش: " + HEALTH_LABELS[health]
@@ -197,7 +222,11 @@ class Bot:
             receipt = self._invoke(
                 "sendPhoto", {"chat_id": self.approved_chat, "caption": body, "photo": image}
             )
-        if not isinstance(receipt, dict) or type(receipt.get("message_id")) is not int:
+        if (
+            not isinstance(receipt, dict)
+            or type(receipt.get("message_id")) is not int
+            or receipt["message_id"] <= 0
+        ):
             raise OSError("Provider did not return a valid receipt")
         return int(receipt["message_id"])
 
@@ -330,6 +359,14 @@ def dispatch_one(
     cooldown = False
     use_fallback = False
     try:
+        if due >= expires_at:
+            with conn:
+                conn.execute(
+                    "UPDATE notification_delivery SET state='expired' "
+                    "WHERE channel=? AND id=? AND state='sending'",
+                    (bot.channel, key),
+                )
+            return "expired"
         receipt = bot.send(UUID(key), kind, context[0] if context else None)
         state = "sent"
     except RetryLater as error:
@@ -339,12 +376,12 @@ def dispatch_one(
     except ProviderRejected as error:
         state = "failed" if 400 <= error.status < 500 else "unknown"
         use_fallback = error.status in (400, 403, 404)
-    except PayloadTooLong:
+    except (PayloadTooLong, PrivatePayload):
         state = "failed"
     except OSError:
         state = "unknown"
     with conn:
-        if use_fallback and fallback is not None and due < expires_at:
+        if use_fallback and fallback is not None and time() < expires_at:
             inserted = conn.execute(
                 """
                 INSERT INTO notification_delivery(channel,id,kind,chat,state,ready_at,expires_at)

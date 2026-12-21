@@ -14,6 +14,7 @@ from services.api.bot_delivery import (
     Channel,
     Health,
     PayloadTooLong,
+    PrivatePayload,
     ProviderRejected,
     RetryLater,
 )
@@ -338,7 +339,7 @@ def send_one(engine: Engine, bot: Bot, *, automatic: bool = True) -> bool:
                 )
             except ProviderRejected as error:
                 state = "failed" if 400 <= error.status < 500 else "unknown"
-            except PayloadTooLong:
+            except (PayloadTooLong, PrivatePayload):
                 state = "failed"
             except (OSError, ValueError):
                 state = "unknown"

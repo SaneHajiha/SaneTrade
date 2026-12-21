@@ -98,3 +98,41 @@ def test_standby_only_drains_rejected_primary_and_never_ambiguous(tmp_path):
             assert db.execute(
                 "SELECT state FROM notification_delivery WHERE kind='DAILY_HEALTH'"
             ).fetchone() == ("queued",)
+
+
+def test_synthetic_local_refusal_before_transport_and_expiration(tmp_path, monkeypatch):
+    from uuid import uuid4
+
+    import pytest
+
+    from services.api.bot_delivery import PayloadTooLong, PrivatePayload, dispatch_one, enqueue
+
+    for channel in ("bale", "telegram"):
+        calls = []
+
+        def transport(host, path, body, calls=calls):
+            calls.append(1)
+            return {"ok": True, "result": {"message_id": 0}}
+
+        bot = Bot(channel, SecretStr("123456:synthetic_fixture"), 44, transport)
+        for text in [
+            "otpauth://totp/example",
+            "123456:synthetic_fixture",
+            "api key = synthetic",
+            "شماره حساب: ۱",
+            "pas\u200b sword=synthetic".replace(" ", ""),
+        ]:
+            with pytest.raises(PrivatePayload, match="^Private text blocked$"):
+                bot.send(uuid4(), "MANUAL_TEXT", content=text)
+        for image, length in ((None, 2048), (b"SYNTHETIC", 512)):
+            with pytest.raises(PayloadTooLong):
+                bot.send(uuid4(), "MANUAL_TEXT", content="📊" * length, image=image)
+        with closing(open_queue(tmp_path / channel)) as conn:
+            clock = iter((0.0, 299.0, 300.0))
+            monkeypatch.setattr(bot_delivery, "time", lambda clock=clock: next(clock))
+            enqueue(conn, bot, uuid4(), "CAPTURE_STALE")
+            assert dispatch_one(conn, bot) == "expired"
+        assert not calls
+        with pytest.raises(OSError):
+            bot.send(uuid4(), "MANUAL_TEXT", content="SYNTHETIC")
+        assert calls == [1]
