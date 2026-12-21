@@ -96,10 +96,10 @@ def read_capture_status(path: Path | None, now: datetime | None = None) -> Captu
     if observed.capture_state == "CONNECTED":
         if receipt and receipt.tzinfo and -5 <= (current - receipt).total_seconds() <= 180:
             # Gross calendar separation only. Never assign a UTC offset to broker labels.
-            label = observed.last_tick_server_msc
-            if label is None:
+            broker_label = observed.last_tick_server_msc
+            if broker_label is None:
                 reasons.append("tick_label_missing")
-            elif abs(int(receipt.timestamp() * 1000) - label) > 36 * 3600 * 1000:
+            elif abs(int(receipt.timestamp() * 1000) - broker_label) > 36 * 3600 * 1000:
                 reasons.append("tick_label_divergence")
             else:
                 flow = "RECENT_BATCH"
