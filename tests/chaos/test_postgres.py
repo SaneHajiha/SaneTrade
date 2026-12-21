@@ -349,6 +349,70 @@ def test_workspace_versions_resume_checkpoint_and_access(database, tmp_path, mon
                 assert len(complete) == len({p["index"] for p in complete}) == expected
             assert not work_step(engine)
             assert client.post(route, json=pilot, headers=owner).json()["status"] == "done"
+
+            def group(flag):
+                return {
+                    "combine": "all",
+                    "conditions": [{"kind": "structure", "flag": flag, "expected": True}],
+                }
+
+            spec = {
+                **base,
+                "title": "DSL",
+                "rules": {"schema_version": 1, "entry": group("bos"), "exit": group("choch")},
+            }
+            strategy = client.post(address, json=spec, headers=owner).json()
+            rows = []
+            for i, bid in enumerate([100, 101, 110, 115, 130, 140]):
+                at = f"2026-03-16T00:0{i}:00Z"
+                rows.append(
+                    dict(
+                        provenance="SYNTHETIC",
+                        closed_at=at,
+                        available_at=at,
+                        structure=dict(bos=i == 0, choch=i == 4),
+                        metrics=dict(close_ticks=bid, spread_ticks=1, atr_ticks=5),
+                    )
+                )
+            experiment = dict(
+                side="LONG",
+                tape=dict(through=rows[-1]["available_at"], bars=rows),
+                slip_each=0,
+                fee_hundredths_each=1,
+                max_deviation=9,
+                reward_atr=2,
+            )
+            sweep = {
+                **pilot,
+                "id": str(uuid4()),
+                "strategy_id": strategy["id"],
+                "sampler": "optuna_rules",
+                "candidates": 20,
+                "experiment": experiment,
+            }
+            assert client.post(route, json=sweep, headers=viewer).status_code == 403
+            assert client.post(route, json=sweep, headers=owner).status_code == 201
+            assert client.post(route, json=sweep, headers=owner).status_code == 201
+            drift = {**sweep, "experiment": {**experiment, "fee_hundredths_each": 2}}
+            assert client.post(route, json=drift, headers=owner).status_code == 409
+            url = route + "/" + sweep["id"]
+            assert work_step(engine)
+            partial = client.get(url + "/landscape", headers=owner).json()["points"]
+            assert len(partial) == 5
+            assert client.post(url + "/cancel", headers=owner).json()["status"] == "cancelled"
+            assert not work_step(engine)
+            assert client.post(url + "/resume", headers=owner).json()["position"] == 5
+            for _ in range(3):
+                assert work_step(engine)
+            final = client.get(url + "/landscape", headers=owner).json()["points"]
+            assert partial == final[:5] and sorted(r["index"] for r in final) == list(range(1, 21))
+            assert len({r["fixed_net_r"] for r in final}) == 1
+            assert len({r["atr_net_r"] for r in final}) > 1
+            assert (
+                client.get(url + "/report/json", headers=owner).json()["objective"]
+                == "SUM_SETTLED_R_REQUIRE_ALL_SETTLED"
+            )
+
         else:
             assert client.post(route, json=pilot, headers=owner).status_code == 503
 

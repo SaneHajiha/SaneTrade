@@ -274,7 +274,10 @@ function SignedWorkspace({ session }: { session: Session }) {
         <td>{versions.find(found => found.id === item.parent_id)?.title ?? "—"}</td>
         <td>{item.change_reason || "—"}</td>
         <td><button type="button" onClick={() => exportDraft(item)}>خروجی JSON</button>
-          {item.rules && backtest && <Tape id={item.id} token={token}/>}
+          {item.rules && backtest && <Tape id={item.id} token={token} sweep={optimize?async data=>{
+            await request(token,"/v1/workspace/runs",data)
+            setReload(i=>i+1)
+          }:undefined}/>}
           {item.rules && <details><summary>ارزیابی قواعد روی یک مشاهده</summary>
             <form onSubmit={event => void checkRules(event, item.id)}>
               <label>مشاهدهٔ کندل بسته (JSON)<textarea required dir="ltr" name="observation" maxLength={6000}
@@ -351,9 +354,11 @@ function SignedWorkspace({ session }: { session: Session }) {
       <thead><tr><th scope="col">نسخه</th><th scope="col">وضعیت</th><th scope="col">پیشرفت</th><th scope="col">Fixed / ATR</th><th scope="col">کنترل</th></tr></thead>
       <tbody>{runs.map(run => <tr key={run.id}>
         <th scope="row">{versions.find(v => v.id === run.strategy_id)?.title ?? "نسخهٔ پژوهشی"}</th>
-        <td>{labels[run.status]} {run.sampler==="optuna_grid" && <bdi>Optuna</bdi>}</td><td><progress aria-label="پیشرفت ترکیب‌ها" max={run.candidates} value={run.position} />
+        <td>{labels[run.status]} {run.sampler==="optuna_grid" && <bdi>Optuna</bdi>} {run.sampler==="optuna_rules" && <bdi>Optuna DSL</bdi>}</td><td><progress aria-label="پیشرفت ترکیب‌ها" max={run.candidates} value={run.position} />
           {" "}{format.format(run.position)} / {format.format(run.candidates)}</td>
         <td><bdi>{run.best?.fixed_net_r ?? "—"} / {run.best?.atr_net_r ?? "—"}</bdi>
+          {run.sampler==="optuna_rules" && <p>{run.best?"ضریب منتخب در نمونه "+run.best.candidate:
+            run.status==="done"?"نامزد با تسویهٔ کامل پیدا نشد":"هنوز نتیجهٔ قابل رتبه‌بندی نداریم"}</p>}
           {(run.best?.fixed || run.best?.atr) && <details>
             <summary>جزئیات سود، هزینه و حرکت قیمت</summary>
             {(["fixed", "atr"] as const).map(portfolio => {
@@ -376,7 +381,7 @@ function SignedWorkspace({ session }: { session: Session }) {
             <button type="button" onClick={() => void exportRun(run.id, "csv")}>گزارش اجرا CSV</button>
             <button type="button" onClick={() => void exportRun(run.id, "json")}>گزارش اجرا JSON</button>
           </>}
-          {run.mode === "grid" && run.position > 0 && <ResearchLandscape run={run.id} token={token} />}
+          {run.mode === "grid" && run.position > 0 && <ResearchLandscape rules={run.sampler==="optuna_rules"} run={run.id} token={token} />}
         </td>
       </tr>)}</tbody>
     </table></div> : !loading && !failed.includes("اجراها") && <p>اجرایی در صف ثبت نشده است.</p>}</>}

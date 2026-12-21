@@ -12,30 +12,45 @@ function Timeline({report}:{report:Report}){
   const [index,select]=useState(0)
   const {steps}=report, current=steps[index]
   const segment=steps.slice(Math.max(0,index-119),index+1)
-  const prices=segment.flatMap(s=>[s.close_ticks,s.lower_ticks??s.close_ticks,s.upper_ticks??s.close_ticks])
+  const prices=segment.flatMap(s=>[s.low_ticks,s.high_ticks,s.lower_ticks??s.close_ticks,s.upper_ticks??s.close_ticks])
   const low=Math.min(...prices)-1, high=Math.max(...prices)+1
-  const x=(i:number)=>20+i*720/Math.max(1,segment.length-1)
+  const x=(i:number)=>26+(i+.5)*644/segment.length
   const y=(value:number)=>200-178*(value-low)/(high-low)
   const width=report.timeframe==="H4"?14400:60
+  const column=644/segment.length
+  const bodyWidth=Math.min(28,column*.65)
   const paths=segment.map((s,i)=>(i && s.close_label_s-segment[i-1].close_label_s===width?"L":"M")+x(i)+" "+y(s.close_ticks)).join(" ")
-  return <section aria-label="مرور خروجی تاریخچه">
+  return <section aria-label="مرور خروجی تاریخچه" style={{scrollMarginTop:100}}>
+    <h3>مرور کندل‌های بسته · <bdi>{price(current.close_ticks)}</bdi></h3>
     <p role="status">{steps.length} گام پژوهشی · {report.gap_reset_count} گسست · {report.interrupted_positions} وضعیت ناتمام در گسست</p>
     <p><bdi>UNVERIFIED_DST · {report.timeframe} · XAUUSD.p</bdi> · زمان خام بروکر · {report.quality.join("، ")}</p>
     <svg viewBox="0 0 760 220" width="100%" role="img" aria-label="قیمت بسته‌شدن و محدودهٔ باکس تا گام انتخابی" direction="ltr">
-      {[22,111,200].map(h=><path key={h} d={"M20 "+h+"H740"} stroke="currentColor" opacity=".14"/>)}
+      {[22,66,111,156,200].map(h=><g key={h}>
+        <path d={"M20 "+h+"H672"} stroke="currentColor" opacity=".14"/>
+        <text x="684" y={h+5} fontSize={16} fill="currentColor">{price(high-(h-22)*(high-low)/178)}</text>
+      </g>)}
       {segment.map((step,i)=>step.lower_ticks!==null && step.upper_ticks!==null &&
-        <rect key={step.close_label_s} x={x(i)-2} width="4" y={y(step.upper_ticks)}
-          height={y(step.lower_ticks)-y(step.upper_ticks)} fill="currentColor" opacity=".3"/>)}
-      <path d={paths} fill="none" stroke="currentColor" strokeWidth="2"/>
-      {segment.map((step,i)=>(i===segment.length-1 || ["ENTER","EXIT"].includes(step.action)) &&
-        <circle key={i} cx={x(i)} cy={y(step.close_ticks)} r={i===segment.length-1?6:4}
-          fill={step.action==="ENTER"?"#16a577":step.action==="EXIT"?"#e27438":"currentColor"}/>)}
+        <rect key={step.close_label_s} x={x(i)-column/2} width={column} y={y(step.upper_ticks)}
+          height={y(step.lower_ticks)-y(step.upper_ticks)} fill="#639df3" stroke="#639df3" opacity=".22"/>)}
+      <path d={paths} fill="none" stroke="currentColor" strokeDasharray="3 5" opacity=".42"/>
+      {segment.map((step,i)=>{
+        const color=step.close_ticks>step.open_ticks?"#14a584":step.close_ticks<step.open_ticks?"#ec7057":"currentColor"
+        return <g key={step.close_label_s} onClick={()=>select(index-segment.length+1+i)} style={{cursor:"pointer"}}>
+          <title>{label(step.close_label_s)} · {price(step.close_ticks)} · {action[step.action]}</title>
+          <rect x={x(i)-column/2} y="14" width={column} height="196" fill="currentColor" opacity={i===segment.length-1?.055:0}/>
+          <path d={"M"+x(i)+" "+y(step.high_ticks)+"V"+y(step.low_ticks)} stroke={color} strokeWidth="2"/>
+          <rect x={x(i)-bodyWidth/2} width={bodyWidth} y={y(Math.max(step.open_ticks,step.close_ticks))}
+            height={Math.max(2,Math.abs(y(step.open_ticks)-y(step.close_ticks)))} fill={color}/>
+          {step.events.includes("BOS")&&<text x={x(i)} y={y(step.high_ticks)-5} fontSize={14} textAnchor="middle" fill="currentColor">BOS</text>}
+          {["ENTER","EXIT"].includes(step.action)&&<text x={x(i)} y={y(step.low_ticks)+16} fontSize={16} textAnchor="middle" fill="currentColor">{step.action==="ENTER"?"▲":"▼"}</text>}
+        </g>
+      })}
     </svg>
     <p aria-live="polite"><bdi>{label(current.close_label_s)}</bdi> · قیمت {price(current.close_ticks)} · <strong>{action[current.action]}</strong> · {current.events.join("، ")||"بدون رویداد ساختاری"}</p>
     {current.lower_ticks!=null && current.upper_ticks!=null && <p>باکس از {price(current.lower_ticks)} تا {price(current.upper_ticks)}</p>}
     {!!current.missing.length && <p>ورودی در دسترس نیست · <bdi>{current.missing.join(", ")}</bdi></p>}
-    <label>گام بازپخش {index+1} از {steps.length}
-      <input type="range" dir="ltr" min="0" max={steps.length-1} value={index} onChange={e=>select(Number(e.target.value))}/>
+    <label style={{display:"block"}}>گام بازپخش {index+1} از {steps.length}
+      <input style={{display:"block",margin:"8px 0",width:"100%"}} type="range" dir="ltr" min="0" max={steps.length-1} value={index} onChange={e=>select(Number(e.target.value))}/>
     </label>
     <div className="chart-fields">
       <button type="button" disabled={!index} onClick={()=>select(index-1)}>گام قبل</button>

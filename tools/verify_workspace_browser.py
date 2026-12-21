@@ -94,10 +94,10 @@ def _browser(url: str, folder: Path, static: Path) -> int:
     more["candles"] = [
         {
             "time": 1773705600 + i * 14400,
-            "open": 9 + i,
+            "open": [9, 10, 12, 11, 15, 13][i],
             "high": 12 + i,
             "low": 8 + i,
-            "close": 10 + i,
+            "close": [10, 12, 11, 14, 13, 16][i],
         }
         for i in range(6)
     ]

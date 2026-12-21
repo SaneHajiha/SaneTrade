@@ -19,6 +19,29 @@ def section(plan):
     end = plan["end"]
     if not 0 <= len(history) < end <= min(100, len(history) + 25):
         raise ValueError("Invalid pilot budget")
+    if plan.get("sampler") == "optuna_rules":
+        if end > 20 or end - len(history) > 5:
+            raise ValueError("Invalid rule sweep budget")
+        # No candle, secret or strategy leaves the application. Grid order does
+        # not depend on the objective. Reconstruct the completed prefix, then
+        # ask for distinct parameters for the next checkpoint.
+        sampler = optuna.samplers.GridSampler({"reward": list(range(1, 21))}, seed=plan["seed"])
+        study = optuna.create_study(sampler=sampler, direction="maximize")
+        indices = []
+        for i in range(end):
+            trial = study.ask()
+            reward = trial.suggest_int("reward", 1, 20)
+            if i < len(history):
+                if history[i]["index"] != reward:
+                    raise ValueError("Altered grid prefix")
+                result = history[i]["atr_net_r"]
+                if result is None:
+                    study.tell(trial, state=optuna.trial.TrialState.PRUNED)
+                else:
+                    study.tell(trial, float(result))
+            else:
+                indices.append(reward)
+        return indices
     # Same lexicographic product and seeded permutation as [0..999].
     # GridSampler compares all prior search spaces after each trial. Store 30
     # digit values instead of copying and comparing 1,000 values per trial.

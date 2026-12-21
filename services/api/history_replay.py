@@ -38,6 +38,9 @@ class HistoryRequest(StrictModel):
 class HistoricalStep(StrictModel):
     close_label_s: int
     next_observed_label_s: int
+    open_ticks: int
+    high_ticks: int
+    low_ticks: int
     close_ticks: int
     lower_ticks: int | None
     upper_ticks: int | None
@@ -173,6 +176,9 @@ def history(root: Path, key: UUID, rules: ResearchRules, body: HistoryRequest) -
             HistoricalStep(
                 close_label_s=bar.time + PERIODS[period],
                 next_observed_label_s=following.time,
+                open_ticks=o,
+                high_ticks=h,
+                low_ticks=low,
                 close_ticks=c,
                 lower_ticks=box.lower if box else None,
                 upper_ticks=box.upper if box else None,

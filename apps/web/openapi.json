@@ -1396,6 +1396,14 @@
             "title": "Events",
             "type": "array"
           },
+          "high_ticks": {
+            "title": "High Ticks",
+            "type": "integer"
+          },
+          "low_ticks": {
+            "title": "Low Ticks",
+            "type": "integer"
+          },
           "lower_ticks": {
             "anyOf": [
               {
@@ -1418,6 +1426,10 @@
             "title": "Next Observed Label S",
             "type": "integer"
           },
+          "open_ticks": {
+            "title": "Open Ticks",
+            "type": "integer"
+          },
           "upper_ticks": {
             "anyOf": [
               {
@@ -1433,6 +1445,9 @@
         "required": [
           "close_label_s",
           "next_observed_label_s",
+          "open_ticks",
+          "high_ticks",
+          "low_ticks",
           "close_ticks",
           "lower_ticks",
           "upper_ticks",
@@ -3905,7 +3920,8 @@
             "default": "sequential",
             "enum": [
               "sequential",
-              "optuna_grid"
+              "optuna_grid",
+              "optuna_rules"
             ],
             "title": "Sampler",
             "type": "string"
@@ -3953,6 +3969,16 @@
             "title": "Candidates",
             "type": "integer"
           },
+          "experiment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RuleExperiment"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -3970,7 +3996,8 @@
             "default": "sequential",
             "enum": [
               "sequential",
-              "optuna_grid"
+              "optuna_grid",
+              "optuna_rules"
             ],
             "title": "Sampler",
             "type": "string"

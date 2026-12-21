@@ -1483,12 +1483,18 @@ export interface components {
             close_ticks: number;
             /** Events */
             events: string[];
+            /** High Ticks */
+            high_ticks: number;
+            /** Low Ticks */
+            low_ticks: number;
             /** Lower Ticks */
             lower_ticks: number | null;
             /** Missing */
             missing: string[];
             /** Next Observed Label S */
             next_observed_label_s: number;
+            /** Open Ticks */
+            open_ticks: number;
             /** Upper Ticks */
             upper_ticks: number | null;
         };
@@ -2401,7 +2407,7 @@ export interface components {
              * @default sequential
              * @enum {string}
              */
-            sampler: "sequential" | "optuna_grid";
+            sampler: "sequential" | "optuna_grid" | "optuna_rules";
             /** Seed */
             seed: number;
             /**
@@ -2419,6 +2425,7 @@ export interface components {
         RunRequest: {
             /** Candidates */
             candidates: number;
+            experiment?: components["schemas"]["RuleExperiment"] | null;
             /**
              * Id
              * Format: uuid
@@ -2434,7 +2441,7 @@ export interface components {
              * @default sequential
              * @enum {string}
              */
-            sampler: "sequential" | "optuna_grid";
+            sampler: "sequential" | "optuna_grid" | "optuna_rules";
             /** Seed */
             seed: number;
             /**

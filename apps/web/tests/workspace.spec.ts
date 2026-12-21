@@ -59,7 +59,7 @@ test("workspace round trip with real API and PostgreSQL", async ({ page, browser
   if (process.env.SANETRADE_RESEARCH_PYTHON) await workspace.getByLabel("روش جست‌وجو").selectOption("optuna")
   await workspace.getByLabel("تعداد ترکیب").fill("26")
   await workspace.getByRole("button", { name: "ثبت اجرا" }).click()
-  const progress = workspace.getByRole("progressbar")
+  const progress = workspace.locator('progress[max="26"]')
   await expect(progress).toHaveAttribute("value", "0")
   await workspace.getByRole("button", { name: "پردازش دسته" }).click()
   await expect(progress).toHaveAttribute("value", "25")
@@ -119,6 +119,16 @@ test("workspace round trip with real API and PostgreSQL", async ({ page, browser
   await expect(workspace.getByText(/5 گام پژوهشی/)).toBeVisible()
   await workspace.getByRole("button",{name:"پایان بازپخش"}).click()
   await expect(workspace.getByText("گام بازپخش 5 از 5")).toBeVisible()
+  if(process.env.SANETRADE_REPLAY_SHOTS){
+    const target=workspace.getByRole("region",{name:"مرور خروجی تاریخچه"})
+    for(const width of [1440,390]){
+      await page.setViewportSize({width,height:900})
+      await target.evaluate(n=>n.scrollIntoView({block:"center"}))
+      expect(await target.evaluate(n=>n.scrollWidth-n.clientWidth)).toBeLessThanOrEqual(1)
+      await target.screenshot({path:process.env.SANETRADE_REPLAY_SHOTS+"/replay-"+width+".png"})
+    }
+    await page.setViewportSize({width:1280,height:900})
+  }
   await workspace.getByText("بازپخش قواعد روی تاریخچهٔ خصوصی").click()
   await workspace.getByText("بازپخش چندکندلی",{exact:true}).click()
   await workspace.getByLabel("دنبالهٔ کندل‌ها").fill("10,,,,1,0\n12,,,,0,0\n11,,,,0,1")
@@ -134,6 +144,17 @@ test("workspace round trip with real API and PostgreSQL", async ({ page, browser
   await expect(trades.getByText("OTHER_EXIT")).toHaveCount(2)
   await expect(trades.getByText(/^4\.50?$/)).toHaveCount(2)
   await expect(workspace.getByRole("img",{name:/نمودار خالص/})).toHaveCount(2)
+  if(process.env.SANETRADE_RESEARCH_PYTHON){
+    await workspace.getByLabel("بذر جست‌وجوی قواعد").fill("247")
+    await workspace.getByRole("button",{name:"ثبت جست‌وجوی قواعد در صف"}).click()
+    await expect(workspace.getByText(/جست‌وجوی قواعد در صف پژوهش ثبت شد/)).toBeVisible()
+    const run=workspace.getByRole("row").filter({hasText:"Optuna DSL"})
+    await expect(run).toBeVisible()
+    await run.getByRole("button",{name:"پردازش دسته"}).click()
+    await expect(run.getByRole("progressbar")).toHaveAttribute("value","5")
+    await run.getByRole("button",{name:"توقف"}).click()
+    await expect(run.getByRole("button",{name:"ادامه"})).toBeVisible()
+  }
   const switcher=workspace.getByRole("group",{name:"نمای فضای پژوهش"})
   await switcher.getByRole("button",{name:"بک‌تست و بهینه‌سازی"}).click()
   await expect(trades).toBeHidden()

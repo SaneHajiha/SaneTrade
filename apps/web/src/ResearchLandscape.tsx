@@ -5,7 +5,7 @@ import type { components } from "./api-schema"
 type Landscape = components["schemas"]["Landscape"]
 const number = new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 3 })
 
-export function ResearchLandscape({ run, token }: { run: string; token: string }) {
+export function ResearchLandscape({ run, token, rules }: { run: string; token: string; rules?: boolean }) {
   const [values, setValues] = useState<Landscape | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
@@ -34,7 +34,7 @@ export function ResearchLandscape({ run, token }: { run: string; token: string }
         {ranked.map(point => {
           const value = Number(point.atr_net_r)
           return <li key={point.index} data-score={point.atr_net_r === null ? "unknown" : value < 0 ? "negative" : value > 0 ? "positive" : "neutral"}>
-            <span>ضریب {number.format(1 + point.index / 1000)}</span>
+            <span>ضریب {number.format(rules?point.index:1 + point.index / 1000)}</span>
             <bdi>{labels(point.atr_net_r)}</bdi>
           </li>
         })}
@@ -45,7 +45,7 @@ export function ResearchLandscape({ run, token }: { run: string; token: string }
       <table>
         <thead><tr><th scope="col">ضریب ATR</th><th scope="col">Fixed</th><th scope="col">ATR</th></tr></thead>
         <tbody>{pareto.map(point => <tr key={point.index}>
-          <th scope="row">{number.format(1 + point.index / 1000)}</th>
+          <th scope="row">{number.format(rules?point.index:1 + point.index / 1000)}</th>
           <td>{labels(point.fixed_net_r)}</td><td>{labels(point.atr_net_r)}</td>
         </tr>)}</tbody>
       </table>

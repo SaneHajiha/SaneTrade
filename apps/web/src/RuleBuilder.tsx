@@ -59,7 +59,33 @@ export function Builder({initial}:{initial?:Rules|null}){
   </details>
 }
 
-export function Tape({token,id}:{token:string;id:string}){
+function Sweep({report,submit}:{report:Schema["RuleReport"];submit:(body:object)=>Promise<void>}){
+  const [submitted,set]=useState(false)
+  const [busy,working]=useState(false)
+  const [error,warn]=useState("")
+  const [id]=useState(()=>crypto.randomUUID())
+  const [seed,choose]=useState("")
+  if(report.parameters.tape.bars.length>128)return <p>برای اجرای Optuna حداکثر ۱۲۸ کندل وارد کنید.</p>
+  if(submitted)return <p role="status">جست‌وجوی قواعد در صف پژوهش ثبت شد. شناسهٔ درخواست <bdi>{id.slice(0,8)}</bdi></p>
+  return <form className="chart-fields" onSubmit={async e=>{
+    e.preventDefault()
+    if(busy)return
+    working(true);warn("")
+    try{
+      await submit({id,mode:"grid",strategy_id:report.strategy,seed:Number(seed),candidates:20,
+        sampler:"optuna_rules",experiment:report.parameters})
+      set(true)
+    }catch(err){warn(err instanceof Error && /[آ-ی]/.test(err.message)?err.message:"ثبت تأیید نشد. صف را بررسی کنید.")}
+    finally{working(false)}
+  }}>
+    <p>Optuna روی همین قواعد و هزینه‌ها · ۲۰ ضریب هدف ATR از ۱ تا ۲۰ در چهار دسته. امتیاز هر پرتفوی جمع R پس از تسویهٔ کامل است. این آزمون مصنوعی است.</p>
+    <label>بذر جست‌وجوی قواعد<input type="number" min={0} max={2147483647} value={seed} disabled={busy} onChange={e=>choose(e.target.value)} required/></label>
+    <button disabled={busy}>{busy?"در حال ثبت…":"ثبت جست‌وجوی قواعد در صف"}</button>
+    {error&&<p role="alert">{error}</p>}
+  </form>
+}
+
+export function Tape({token,id,sweep}:{token:string;id:string;sweep?:(body:object)=>Promise<void>}){
   const [result,set]=useState<Schema["RuleTapeResult"]>()
   const [error,warn]=useState("")
   const [busy,working]=useState(false)
@@ -110,6 +136,7 @@ export function Tape({token,id}:{token:string;id:string}){
       </form>
       {report && <div>
         <p dir="ltr">SYNTHETIC · {report.fingerprint.slice(0,16)}</p>
+        {sweep && <Sweep key={report.fingerprint} report={report} submit={sweep}/>}
         <p>قواعد فاقد داده {report.missing_rules} · ورود منتظر قیمت {report.pending_entries} · خروج منتظر قیمت {report.awaiting_exit_quotes}</p>
         <p>خالص تجمعی بر حسب تعداد خروج‌ها، به واحد فرضی. افت از قله فقط برای معاملات بسته محاسبه می‌شود.</p>
         <div className="lab-charts">
