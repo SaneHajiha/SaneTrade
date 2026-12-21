@@ -26,6 +26,7 @@ from packages.strategy_core.research_rules import (
     evaluate_rules,
     replay_rules,
 )
+from packages.strategy_core.rule_experiment import RuleExperiment, RuleReport, run_experiment
 from packages.strategy_core.synthetic_workspace import simulate
 from services.api import optuna_pilot, research_jobs
 from services.api.audit import append_event
@@ -291,6 +292,16 @@ def evaluate_strategy(
 def replay_strategy(request: Request, key: UUID, tape: RuleTape) -> RuleTapeResult:
     _engine(request, WRITERS, {"backtest_execute"})
     return replay_rules(_read_rules(request, key), tape)
+
+
+@router.post("/strategies/{key}/experiment", response_model=RuleReport)
+def strategy_experiment(request: Request, key: UUID, body: RuleExperiment) -> RuleReport:
+    _engine(request, WRITERS, {"backtest_execute"})
+    rules = _read_rules(request, key)
+    try:
+        return run_experiment(key, rules, body)
+    except ValueError as exc:
+        raise HTTPException(422, "invalid_rule_experiment") from exc
 
 
 def _read_rules(request: Request, key: UUID) -> ResearchRules:

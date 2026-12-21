@@ -64,7 +64,9 @@ export function Tape({token,id}:{token:string;id:string}){
   const [error,warn]=useState("")
   const [busy,working]=useState(false)
   const [values,edit]=useState("")
-  async function run(){
+  const [report,show]=useState<Schema["RuleReport"]>()
+  async function run(options?:FormData){
+    show(undefined)
     set(undefined);warn("");working(true)
     try{
       const bars=values.trim().split(/\r?\n/).map((line,i)=>{
@@ -74,18 +76,55 @@ export function Tape({token,id}:{token:string;id:string}){
         const num=(i:number)=>parts[i]?Number(parts[i]):null
         const flag=(i:number)=>parts[i]?parts[i]==="1":null
         const time=new Date(Date.UTC(2000,0,1,0,i)).toISOString()
-        return {closed_at:time,available_at:time,provenance:"SYNTHETIC",metrics:{close_ticks:num(0),atr_ticks:num(1),spread_ticks:num(2),box_height_ticks:num(3)},
+        return {closed_at:time,available_at:time,provenance:"SYNTHETIC" as const,metrics:{close_ticks:num(0),atr_ticks:num(1),spread_ticks:num(2),box_height_ticks:num(3)},
           structure:{bos:flag(4),choch:flag(5),mitigation:flag(6)}}
       })
-      set(await accountCall("/v1/workspace/strategies/"+id+"/replay","POST",{bars,through:bars.at(-1)!.available_at},token))
+      const tape={bars,through:bars[bars.length-1].available_at}
+      const url="/v1/workspace/strategies/"+id
+      if(options){
+        if(bars.some(b=>!b.metrics.close_ticks || !b.metrics.atr_ticks || b.metrics.spread_ticks==null))
+          throw new Error("برای هر سطر Bid، ATR مثبت و اسپرد را وارد کنید.")
+        const input={tape,side:options.get("side")==="SHORT"?"SHORT":"LONG",
+          slip_each:Number(options.get("slip")),fee_hundredths_each:Number(options.get("fee")),
+          reward_atr:Number(options.get("reward")),max_deviation:Number(options.get("deviation"))} satisfies Schema["RuleExperiment"]
+        show(await accountCall(url+"/experiment","POST",input,token))
+      } else set(await accountCall(url+"/replay","POST",tape,token))
     }catch(e){warn(e instanceof Error && /[آ-ی]/.test(e.message)?e.message:"بازپخش کامل نشد. ورودی و اتصال را بررسی کنید.")}
     finally{working(false)}
   }
   return <details><summary>بازپخش چندکندلی</summary>
     <p>دنبالهٔ مصنوعی تا ۵۱۲ ردیف، هر کندل یک سطر. ستون‌های اختیاری را می‌توانید خالی بگذارید. پرچم‌ها صفر یا یک هستند.</p>
     <label>دنبالهٔ کندل‌ها<textarea dir="ltr" disabled={busy} placeholder="Close, ATR, Spread, Box, BOS, CHoCH, Mitigation"
-      maxLength={36000} value={values} onChange={e=>{edit(e.target.value);set(undefined)}}/></label>
+      maxLength={36000} value={values} onChange={e=>{edit(e.target.value);set(undefined);show(undefined)}}/></label>
     <button type="button" disabled={busy||!values.trim()} onClick={()=>void run()}>اجرای قواعد</button>
+    <details><summary>بک‌تست قواعد · Fixed و ATR</summary>
+      <p>آزمایش مصنوعی یک‌روزه با قیمت پایانی Bid، اسپرد و ATR هر سطر به تیک. اجرا روی مشاهدهٔ بعدی و اولویت با حد ضرر و هدف است. موقعیت قاعده تا شرط خروج دوباره وارد نمی‌شود.</p>
+      <p>واحد فرضی هر تیک و حجم هر دو یک، گام و پیپ ۰٫۰۱، توقف و هدف ثابت ۲۰ و ۴۰ پیپ. بدون سواپ یا تخمین قیمت بین سطرها.</p>
+      <form className="chart-fields" onChange={()=>show(undefined)} onSubmit={e=>{e.preventDefault();void run(new FormData(e.currentTarget))}}>
+        <label>جهت آزمایش<select name="side" required disabled={busy}><option value="">انتخاب کنید</option>
+          <option value="LONG">خرید</option><option value="SHORT">فروش</option></select></label>
+        {([["slip","لغزش هر سمت به تیک",0,500],["fee","کارمزد هر سمت به صدم واحد",0,10000],
+          ["deviation","حداکثر انحراف به تیک",0,10000],["reward","ضریب هدف ATR",1,20]] as const).map(([name,label,min,max])=>
+          <label key={name}>{label}<input required disabled={busy} type="number" step={1} name={name} min={min} max={max}/></label>)}
+        <button disabled={busy||!values.trim()}>مقایسهٔ دو پرتفوی</button>
+      </form>
+      {report && <div>
+        <p dir="ltr">SYNTHETIC · {report.fingerprint.slice(0,16)}</p>
+        <p>قواعد فاقد داده {report.missing_rules} · ورود منتظر قیمت {report.pending_entries} · خروج منتظر قیمت {report.awaiting_exit_quotes}</p>
+        {report.trades.length?<div className="scroll-table"><table aria-label="نتیجهٔ بک‌تست قواعد"><thead><tr>
+          {["قاعده","پرتفوی","نتیجه","ورود","خروج","هزینه","خالص","MFE","MAE"].map(c=><th key={c}>{c}</th>)}
+        </tr></thead><tbody>{report.trades.map(t=><tr key={t.breakout_id+t.portfolio}>
+          {[t.breakout_id,t.portfolio,t.rejection||t.reason,t.fill_ticks,t.exit_ticks,t.total_cost_cash,t.net_cash,t.mfe_ticks,t.mae_ticks].map((v,i)=>
+            <td key={i}><bdi>{v??"—"}</bdi></td>)}
+        </tr>)}</tbody></table></div>:<p>ورود قابل اجرا در این دنباله وجود ندارد.</p>}
+        <button type="button" onClick={()=>{
+          const link=document.createElement("a")
+          link.href=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:"application/json"}))
+          link.download="synthetic-"+report.fingerprint+".json";link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000)
+        }}>ذخیرهٔ گزارش آزمایش</button>
+      </div>}
+    </details>
+    {busy && <p role="status">در حال محاسبه…</p>}
     {error && <p role="alert">{error}</p>}
     {result && <><p>{result.provenance} · فقط گذار قاعده، بدون سفارش و محاسبهٔ بازده</p>
       <ol>{result.steps.map((v,i)=><li key={i}><bdi>{v.event}</bdi> {v.missing.join(", ")}</li>)}</ol></>}

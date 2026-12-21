@@ -1269,6 +1269,28 @@
         "title": "Enrollment",
         "type": "object"
       },
+      "ExitReason": {
+        "enum": [
+          "STOP",
+          "TARGET",
+          "OTHER_EXIT",
+          "AMBIGUOUS",
+          "OPEN",
+          "BUSY",
+          "UNFILLED"
+        ],
+        "type": "string"
+      },
+      "FillRejection": {
+        "enum": [
+          "ENTRY_EXPIRED",
+          "ENTRY_DEVIATION",
+          "VOLUME",
+          "MARGIN",
+          "STOP_DISTANCE"
+        ],
+        "type": "string"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -2091,6 +2113,13 @@
         ],
         "type": "string"
       },
+      "Portfolio": {
+        "enum": [
+          "FIXED",
+          "ATR"
+        ],
+        "type": "string"
+      },
       "PortfolioMetrics": {
         "properties": {
           "mae_ticks": {
@@ -2551,6 +2580,150 @@
           "codes"
         ],
         "title": "Recovery",
+        "type": "object"
+      },
+      "ReplayTrade": {
+        "additionalProperties": false,
+        "properties": {
+          "breakout_id": {
+            "title": "Breakout Id",
+            "type": "string"
+          },
+          "entry_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entry At"
+          },
+          "exit_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exit At"
+          },
+          "exit_ticks": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exit Ticks"
+          },
+          "fill_ticks": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fill Ticks"
+          },
+          "filled_lots": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Filled Lots"
+          },
+          "mae_ticks": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mae Ticks"
+          },
+          "mfe_ticks": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mfe Ticks"
+          },
+          "net_cash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net Cash"
+          },
+          "net_r": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net R"
+          },
+          "portfolio": {
+            "$ref": "#/components/schemas/Portfolio"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/ExitReason"
+          },
+          "rejection": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FillRejection"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "total_cost_cash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Cost Cash"
+          }
+        },
+        "required": [
+          "breakout_id",
+          "portfolio",
+          "reason"
+        ],
+        "title": "ReplayTrade",
         "type": "object"
       },
       "ResearchAcknowledgment": {
@@ -3104,6 +3277,51 @@
         "title": "RuleEvaluation",
         "type": "object"
       },
+      "RuleExperiment": {
+        "additionalProperties": false,
+        "properties": {
+          "fee_hundredths_each": {
+            "maximum": 10000.0,
+            "minimum": 0.0,
+            "title": "Fee Hundredths Each",
+            "type": "integer"
+          },
+          "max_deviation": {
+            "maximum": 10000.0,
+            "minimum": 0.0,
+            "title": "Max Deviation",
+            "type": "integer"
+          },
+          "reward_atr": {
+            "maximum": 20.0,
+            "minimum": 1.0,
+            "title": "Reward Atr",
+            "type": "integer"
+          },
+          "side": {
+            "$ref": "#/components/schemas/Side"
+          },
+          "slip_each": {
+            "maximum": 500.0,
+            "minimum": 0.0,
+            "title": "Slip Each",
+            "type": "integer"
+          },
+          "tape": {
+            "$ref": "#/components/schemas/RuleTape"
+          }
+        },
+        "required": [
+          "tape",
+          "side",
+          "slip_each",
+          "fee_hundredths_each",
+          "max_deviation",
+          "reward_atr"
+        ],
+        "title": "RuleExperiment",
+        "type": "object"
+      },
       "RuleGroup": {
         "additionalProperties": false,
         "properties": {
@@ -3130,6 +3348,55 @@
           "conditions"
         ],
         "title": "RuleGroup",
+        "type": "object"
+      },
+      "RuleReport": {
+        "additionalProperties": false,
+        "properties": {
+          "awaiting_exit_quotes": {
+            "title": "Awaiting Exit Quotes",
+            "type": "integer"
+          },
+          "fingerprint": {
+            "title": "Fingerprint",
+            "type": "string"
+          },
+          "missing_rules": {
+            "title": "Missing Rules",
+            "type": "integer"
+          },
+          "pending_entries": {
+            "title": "Pending Entries",
+            "type": "integer"
+          },
+          "provenance": {
+            "const": "SYNTHETIC",
+            "default": "SYNTHETIC",
+            "title": "Provenance",
+            "type": "string"
+          },
+          "strategy": {
+            "format": "uuid",
+            "title": "Strategy",
+            "type": "string"
+          },
+          "trades": {
+            "items": {
+              "$ref": "#/components/schemas/ReplayTrade"
+            },
+            "title": "Trades",
+            "type": "array"
+          }
+        },
+        "required": [
+          "strategy",
+          "fingerprint",
+          "trades",
+          "pending_entries",
+          "awaiting_exit_quotes",
+          "missing_rules"
+        ],
+        "title": "RuleReport",
         "type": "object"
       },
       "RuleStep": {
@@ -3505,6 +3772,13 @@
         ],
         "title": "SessionStatus",
         "type": "object"
+      },
+      "Side": {
+        "enum": [
+          "LONG",
+          "SHORT"
+        ],
+        "type": "string"
       },
       "SignalDocument": {
         "additionalProperties": false,
@@ -6373,6 +6647,56 @@
           }
         },
         "summary": "Evaluate Strategy"
+      }
+    },
+    "/v1/workspace/strategies/{key}/experiment": {
+      "post": {
+        "operationId": "strategy_experiment_v1_workspace_strategies__key__experiment_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RuleExperiment"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuleReport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Strategy Experiment"
       }
     },
     "/v1/workspace/strategies/{key}/replay": {

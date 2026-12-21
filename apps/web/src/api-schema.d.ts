@@ -915,6 +915,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/workspace/strategies/{key}/experiment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Strategy Experiment */
+        post: operations["strategy_experiment_v1_workspace_strategies__key__experiment_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/workspace/strategies/{key}/replay": {
         parameters: {
             query?: never;
@@ -1397,6 +1414,10 @@ export interface components {
             /** Qr Png */
             qr_png: string;
         };
+        /** @enum {string} */
+        ExitReason: "STOP" | "TARGET" | "OTHER_EXIT" | "AMBIGUOUS" | "OPEN" | "BUSY" | "UNFILLED";
+        /** @enum {string} */
+        FillRejection: "ENTRY_EXPIRED" | "ENTRY_DEVIATION" | "VOLUME" | "MARGIN" | "STOP_DISTANCE";
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -1718,6 +1739,8 @@ export interface components {
         Password: string;
         /** @enum {string} */
         Permission: "dashboard" | "research" | "strategies" | "backtest" | "optimization" | "scanner" | "ai" | "data" | "strategy_write" | "backtest_execute" | "optimization_execute" | "ai_execute";
+        /** @enum {string} */
+        Portfolio: "FIXED" | "ATR";
         /** PortfolioMetrics */
         PortfolioMetrics: {
             /** Mae Ticks */
@@ -1874,6 +1897,34 @@ export interface components {
         Recovery: {
             /** Codes */
             codes: string[];
+        };
+        /** ReplayTrade */
+        ReplayTrade: {
+            /** Breakout Id */
+            breakout_id: string;
+            /** Entry At */
+            entry_at?: string | null;
+            /** Exit At */
+            exit_at?: string | null;
+            /** Exit Ticks */
+            exit_ticks?: string | null;
+            /** Fill Ticks */
+            fill_ticks?: string | null;
+            /** Filled Lots */
+            filled_lots?: string | null;
+            /** Mae Ticks */
+            mae_ticks?: string | null;
+            /** Mfe Ticks */
+            mfe_ticks?: string | null;
+            /** Net Cash */
+            net_cash?: string | null;
+            /** Net R */
+            net_r?: string | null;
+            portfolio: components["schemas"]["Portfolio"];
+            reason: components["schemas"]["ExitReason"];
+            rejection?: components["schemas"]["FillRejection"] | null;
+            /** Total Cost Cash */
+            total_cost_cash?: string | null;
         };
         /** ResearchAcknowledgment */
         ResearchAcknowledgment: {
@@ -2092,6 +2143,19 @@ export interface components {
              */
             provenance: "SYNTHETIC" | "UNVERIFIED_DST";
         };
+        /** RuleExperiment */
+        RuleExperiment: {
+            /** Fee Hundredths Each */
+            fee_hundredths_each: number;
+            /** Max Deviation */
+            max_deviation: number;
+            /** Reward Atr */
+            reward_atr: number;
+            side: components["schemas"]["Side"];
+            /** Slip Each */
+            slip_each: number;
+            tape: components["schemas"]["RuleTape"];
+        };
         /** RuleGroup */
         RuleGroup: {
             /**
@@ -2101,6 +2165,30 @@ export interface components {
             combine: "all" | "any";
             /** Conditions */
             conditions: components["schemas"]["Condition"][];
+        };
+        /** RuleReport */
+        RuleReport: {
+            /** Awaiting Exit Quotes */
+            awaiting_exit_quotes: number;
+            /** Fingerprint */
+            fingerprint: string;
+            /** Missing Rules */
+            missing_rules: number;
+            /** Pending Entries */
+            pending_entries: number;
+            /**
+             * Provenance
+             * @default SYNTHETIC
+             * @constant
+             */
+            provenance: "SYNTHETIC";
+            /**
+             * Strategy
+             * Format: uuid
+             */
+            strategy: string;
+            /** Trades */
+            trades: components["schemas"]["ReplayTrade"][];
         };
         /** RuleStep */
         RuleStep: {
@@ -2254,6 +2342,8 @@ export interface components {
             /** Role */
             role?: string | null;
         };
+        /** @enum {string} */
+        Side: "LONG" | "SHORT";
         /** SignalDocument */
         SignalDocument: {
             /**
@@ -4296,6 +4386,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RuleEvaluation"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    strategy_experiment_v1_workspace_strategies__key__experiment_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RuleExperiment"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuleReport"];
                 };
             };
             /** @description Validation Error */
