@@ -287,6 +287,11 @@ def test_workspace_versions_resume_checkpoint_and_access(database, tmp_path, mon
 
         assert client.get("/v1/workspace/runs").status_code == 403
         owner, viewer = auth("owner"), auth("viewer")
+        assert client.get("/metrics", headers=viewer).status_code == 403
+        scraped = client.get("/metrics", headers=owner)
+        assert scraped.status_code == 200 and "sanetrade_queue_due " in scraped.text
+        assert "sanetrade_collector_disconnected " in scraped.text
+        assert unknown not in scraped.text and "owner" not in scraped.text
         base = dict(title="نسخه آزمایشی", spread_ticks=2, fee_minor=1, atr_ticks=4)
         address = "/v1/workspace/strategies"
         assert client.post(address, json=base, headers=viewer).status_code == 403
@@ -320,6 +325,102 @@ def test_workspace_versions_resume_checkpoint_and_access(database, tmp_path, mon
         with engine.connect() as conn:
             assert first_invalid_index(conn) is None
 
+        pilot = {**body, "id": str(uuid4()), "sampler": "optuna_grid", "candidates": 100}
+        from services.api import optuna_pilot
+
+        assert client.post(route, json=pilot, headers=viewer).status_code == 403
+        assert (
+            client.post(route, json={**pilot, "candidates": 101}, headers=owner).status_code == 422
+        )
+        if optuna_pilot.runtime():
+            assert client.post(route, json=pilot, headers=owner).status_code == 201
+            assert (
+                client.post(
+                    route, json={**pilot, "sampler": "sequential"}, headers=owner
+                ).status_code
+                == 409
+            )
+            url = route + "/" + pilot["id"]
+            assert work_step(engine)
+            partial = client.get(url + "/landscape", headers=owner).json()["points"]
+            assert len(partial) == 25
+            assert client.post(url + "/cancel", headers=owner).json()["status"] == "cancelled"
+            assert not work_step(engine)
+            assert client.post(url + "/resume", headers=owner).json()["position"] == 25
+            for expected in (50, 75, 100):
+                assert work_step(engine)
+                complete = client.get(url + "/landscape", headers=owner).json()["points"]
+                assert complete[:25] == partial
+                assert len(complete) == len({p["index"] for p in complete}) == expected
+            assert not work_step(engine)
+            assert client.post(route, json=pilot, headers=owner).json()["status"] == "done"
+
+            def group(flag):
+                return {
+                    "combine": "all",
+                    "conditions": [{"kind": "structure", "flag": flag, "expected": True}],
+                }
+
+            spec = {
+                **base,
+                "title": "DSL",
+                "rules": {"schema_version": 1, "entry": group("bos"), "exit": group("choch")},
+            }
+            strategy = client.post(address, json=spec, headers=owner).json()
+            rows = []
+            for i, bid in enumerate([100, 101, 110, 115, 130, 140]):
+                at = f"2026-03-16T00:0{i}:00Z"
+                rows.append(
+                    dict(
+                        provenance="SYNTHETIC",
+                        closed_at=at,
+                        available_at=at,
+                        structure=dict(bos=i == 0, choch=i == 4),
+                        metrics=dict(close_ticks=bid, spread_ticks=1, atr_ticks=5),
+                    )
+                )
+            experiment = dict(
+                side="LONG",
+                tape=dict(through=rows[-1]["available_at"], bars=rows),
+                slip_each=0,
+                fee_hundredths_each=1,
+                max_deviation=9,
+                reward_atr=2,
+            )
+            sweep = {
+                **pilot,
+                "id": str(uuid4()),
+                "strategy_id": strategy["id"],
+                "sampler": "optuna_rules",
+                "candidates": 20,
+                "experiment": experiment,
+            }
+            assert client.post(route, json=sweep, headers=viewer).status_code == 403
+            assert client.post(route, json=sweep, headers=owner).status_code == 201
+            assert client.post(route, json=sweep, headers=owner).status_code == 201
+            drift = {**sweep, "experiment": {**experiment, "fee_hundredths_each": 2}}
+            assert client.post(route, json=drift, headers=owner).status_code == 409
+            url = route + "/" + sweep["id"]
+            assert work_step(engine)
+            partial = client.get(url + "/landscape", headers=owner).json()["points"]
+            assert len(partial) == 5
+            assert client.post(url + "/cancel", headers=owner).json()["status"] == "cancelled"
+            assert not work_step(engine)
+            assert client.post(url + "/resume", headers=owner).json()["position"] == 5
+            for _ in range(3):
+                assert work_step(engine)
+            final = client.get(url + "/landscape", headers=owner).json()["points"]
+            assert partial == final[:5] and sorted(r["index"] for r in final) == list(range(1, 21))
+            assert len({r["fixed_net_r"] for r in final}) == 1
+            assert len({r["atr_net_r"] for r in final}) > 1
+            assert (
+                client.get(url + "/report/json", headers=owner).json()["objective"]
+                == "SUM_SETTLED_R_REQUIRE_ALL_SETTLED"
+            )
+
+        else:
+            assert client.post(route, json=pilot, headers=owner).status_code == 503
+
         queued = {**body, "id": str(uuid4()), "candidates": 51}
         assert client.post(route, json=queued, headers=owner).status_code == 201
         assert [work_step(engine) for _ in range(4)] == [True, True, True, False]
@@ -336,6 +437,26 @@ def test_workspace_versions_resume_checkpoint_and_access(database, tmp_path, mon
         assert len({record["role"] for item in (live, lab) for record in item["records"]}) == 16
         assert len(client.get("/v1/workspace/ai/runs", headers=viewer).json()) == 2
 
+        catalog = client.get("/v1/workspace/ai/registry", headers=owner).json()
+        assert len(catalog) == 1 and catalog[0]["provider"] == "MOCK"
+        assert len({p["role"] for p in catalog[0]["prompts"]}) == 16
+        assert {p["sha256"] for p in catalog[0]["prompts"]} == {
+            r["prompt_digest"] for x in (live, lab) for r in x["records"]
+        }
+        abstain = client.post(
+            "/v1/workspace/ai/runs",
+            json={"panel": "research", "scenario": "missing_evidence"},
+            headers=owner,
+        ).json()
+        assert abstain["decision"] == "ABSTAIN" and not abstain["records"] and abstain["inactive"]
+        assert (
+            client.post(
+                "/v1/workspace/ai/runs",
+                json={"panel": "research", "provider": "external"},
+                headers=owner,
+            ).status_code
+            == 422
+        )
         now = datetime.now(UTC)
         contract = dict(
             side="LONG",
@@ -357,6 +478,27 @@ def test_workspace_versions_resume_checkpoint_and_access(database, tmp_path, mon
         listing = client.get(endpoint, headers=viewer).json()
         assert [row["status"] for row in listing] == ["ACTIVE", "SUPERSEDED"]
 
+        from uuid import UUID
+
+        from fastapi import HTTPException
+
+        from services.api.accounts import _active_research_signal
+        from services.api.workspace_signals import SignalDocument, publish
+
+        with engine.begin() as conn:
+            old = SignalDocument.model_validate(
+                dict(
+                    contract,
+                    available_at=now - timedelta(hours=2),
+                    expires_at=now - timedelta(hours=1),
+                )
+            )
+            expired = publish(conn, old, now - timedelta(minutes=90))
+            for key in (UUID(original["id"]), expired.id):
+                with pytest.raises(HTTPException) as exc:
+                    _active_research_signal(conn, key)
+                assert exc.value.status_code == 409
+            assert _active_research_signal(conn, UUID(listing[0]["id"]))[0].entry_ticks == 105
         fixture_path = "/v1/workspace/owner-fixtures"
         fixture = {
             "source": "OWNER_REFERENCE",
@@ -566,6 +708,8 @@ def test_synthetic_preregistration_and_trial_dedup_include_manual_runs(database)
             record_trial(conn, uuid4(), actor, key, "manual", trial)
         digest = preregister(conn, key, actor, definition)
         assert preregister(conn, key, actor, definition) == digest
+        with pytest.raises(ValueError, match="preregistered"):
+            record_trial(conn, uuid4(), uuid4(), key, "manual", trial)
         first = record_trial(conn, uuid4(), actor, key, "manual", trial)
         assert record_trial(conn, uuid4(), actor, key, "optimizer", trial) == first
         assert conn.scalar(text("SELECT count(*) FROM research_trials WHERE mode='manual'")) == 1
@@ -667,7 +811,7 @@ def test_member_research_tenants_and_write_permissions(database, monkeypatch, tm
                 "/v1/auth/roles/delegated",
                 headers=owner,
                 json={
-                    "permissions": ["strategy_write", "backtest_execute", "ai_execute"],
+                    "permissions": ["strategy_write", "backtest_execute", "ai_execute", "scanner"],
                 },
             ).status_code
             == 204
@@ -739,6 +883,25 @@ def test_member_research_tenants_and_write_permissions(database, monkeypatch, tm
             client.post(proof_url + "/consume", json=acknowledgment, headers=owner).status_code
             == 409
         )
+        listing_url = base + "/signals"
+        assert client.get(listing_url, headers=first).json() == []
+        shared = {
+            "side": "LONG",
+            "entry_ticks": 121,
+            "stop_ticks": 100,
+            "target_ticks": 150,
+            "available_at": (now - timedelta(seconds=1)).isoformat(),
+            "expires_at": (now + timedelta(minutes=3)).isoformat(),
+            "share_scanner": True,
+            "supersedes": observation.json()["id"],
+        }
+        assert client.post(listing_url, json=shared, headers=first).status_code == 403
+        published = client.post(listing_url, json=shared, headers=owner)
+        assert published.status_code == 201
+        filtered = client.get(listing_url, headers=first)
+        assert [x["id"] for x in filtered.json()] == [published.json()["id"]]
+        assert observation.json()["id"] not in filtered.text
+        assert len(client.get(listing_url, headers=owner).json()) == 2
         assert client.post(base + "/strategies", json=draft, headers=viewer).status_code == 403
         created = client.post(base + "/strategies", json=draft, headers=first)
         assert created.status_code == 201
@@ -797,3 +960,42 @@ def test_member_research_tenants_and_write_permissions(database, monkeypatch, tm
             == 204
         )
         assert client.get(base + "/strategies", headers=first).status_code == 403
+
+
+def test_0011_rollback_refuses_member_data_and_keeps_scope(database):
+    _, engine, migrate = database
+    key = uuid4()
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO workspace_member_strategies(owner_login,id,spec) "
+                "VALUES ('synthetic-member',:key,'{}')"
+            ),
+            {"key": key},
+        )
+    with pytest.raises(DBAPIError, match="Member research exists"):
+        migrate("base")
+    with engine.connect() as conn:
+        assert (
+            conn.scalar(text("SELECT version_num FROM alembic_version")) == "0011_member_workspace"
+        )
+        assert (
+            conn.scalar(
+                text(
+                    "SELECT count(*) FROM workspace_scoped_strategies "
+                    "WHERE owner_login IS NULL AND id=:key"
+                ),
+                {"key": key},
+            )
+            == 0
+        )
+        assert (
+            conn.scalar(
+                text(
+                    "SELECT count(*) FROM workspace_scoped_strategies "
+                    "WHERE owner_login='synthetic-member' AND id=:key"
+                ),
+                {"key": key},
+            )
+            == 1
+        )

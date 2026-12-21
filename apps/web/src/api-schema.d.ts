@@ -516,6 +516,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/workspace/ai/registry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Model Registry */
+        get: operations["model_registry_v1_workspace_ai_registry_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/workspace/ai/runs": {
         parameters: {
             query?: never;
@@ -898,6 +915,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/workspace/strategies/{key}/experiment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Strategy Experiment */
+        post: operations["strategy_experiment_v1_workspace_strategies__key__experiment_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspace/strategies/{key}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Strategy History */
+        post: operations["strategy_history_v1_workspace_strategies__key__history_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspace/strategies/{key}/replay": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Replay Strategy */
+        post: operations["replay_strategy_v1_workspace_strategies__key__replay_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/workspace/strategies/{source}/restore": {
         parameters: {
             query?: never;
@@ -1023,6 +1091,12 @@ export interface components {
         };
         /** CaptureStatus */
         CaptureStatus: {
+            /**
+             * Market
+             * @default UNKNOWN
+             * @enum {string}
+             */
+            market: "OPEN" | "CLOSED" | "UNKNOWN";
             observation?: components["schemas"]["Observation"] | null;
             /**
              * Reasons
@@ -1034,6 +1108,12 @@ export interface components {
              * @enum {string}
              */
             status: "unavailable" | "stale" | "degraded" | "active";
+            /**
+             * Tick Flow
+             * @default UNKNOWN
+             * @enum {string}
+             */
+            tick_flow: "RECENT_BATCH" | "QUIET" | "EXPECTED_PAUSE" | "UNKNOWN";
         };
         /** ChangePassword */
         ChangePassword: {
@@ -1062,6 +1142,11 @@ export interface components {
              * @default false
              */
             enabled: boolean;
+            /**
+             * Fallback To Other
+             * @default false
+             */
+            fallback_to_other: boolean;
             /**
              * Mt5 Disconnect
              * @default false
@@ -1162,6 +1247,32 @@ export interface components {
             /** Tier */
             tier: ("T0" | "T1" | "T2") | null;
         };
+        /** ClosedBar */
+        ClosedBar: {
+            /**
+             * Available At
+             * Format: date-time
+             */
+            available_at: string;
+            /**
+             * Closed At
+             * Format: date-time
+             */
+            closed_at: string;
+            /** Metrics */
+            metrics: {
+                [key: string]: components["schemas"]["TickCount"] | null;
+            };
+            /**
+             * Provenance
+             * @enum {string}
+             */
+            provenance: "SYNTHETIC" | "UNVERIFIED_DST";
+            /** Structure */
+            structure: {
+                [key: string]: boolean | null;
+            };
+        };
         /** ClosedObservation */
         ClosedObservation: {
             /** Metrics */
@@ -1192,6 +1303,12 @@ export interface components {
         /** CouncilRequest */
         CouncilRequest: {
             panel: components["schemas"]["Panel"];
+            /**
+             * Scenario
+             * @default standard
+             * @enum {string}
+             */
+            scenario: "standard" | "missing_evidence";
         };
         /** CouncilResult */
         CouncilResult: {
@@ -1205,11 +1322,15 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            /** Decision */
+            decision?: "ABSTAIN" | null;
             /**
              * Id
              * Format: uuid
              */
             id: string;
+            /** Inactive */
+            inactive?: components["schemas"]["AdvisoryRole"][] | null;
             /** Model Digest */
             model_digest: string;
             panel: components["schemas"]["Panel"];
@@ -1217,6 +1338,8 @@ export interface components {
             records: components["schemas"]["AdvisoryRecord"][];
             /** Rounds */
             rounds: number;
+            /** Scenario */
+            scenario?: ("standard" | "missing_evidence") | null;
             /**
              * Source
              * @default SYNTHETIC
@@ -1308,6 +1431,10 @@ export interface components {
             /** Qr Png */
             qr_png: string;
         };
+        /** @enum {string} */
+        ExitReason: "STOP" | "TARGET" | "OTHER_EXIT" | "AMBIGUOUS" | "OPEN" | "BUSY" | "UNFILLED";
+        /** @enum {string} */
+        FillRejection: "ENTRY_EXPIRED" | "ENTRY_DEVIATION" | "VOLUME" | "MARGIN" | "STOP_DISTANCE";
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -1343,6 +1470,101 @@ export interface components {
             /** Upper */
             upper: number;
         };
+        /** HistoricalStep */
+        HistoricalStep: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "ENTER" | "EXIT" | "HOLD" | "WAIT" | "MISSING";
+            /** Close Label S */
+            close_label_s: number;
+            /** Close Ticks */
+            close_ticks: number;
+            /** Events */
+            events: string[];
+            /** High Ticks */
+            high_ticks: number;
+            /** Low Ticks */
+            low_ticks: number;
+            /** Lower Ticks */
+            lower_ticks: number | null;
+            /** Missing */
+            missing: string[];
+            /** Next Observed Label S */
+            next_observed_label_s: number;
+            /** Open Ticks */
+            open_ticks: number;
+            /** Upper Ticks */
+            upper_ticks: number | null;
+        };
+        /** HistoryReport */
+        HistoryReport: {
+            /**
+             * Clock
+             * @default SERVER_LABEL_ONLY
+             * @constant
+             */
+            clock: "SERVER_LABEL_ONLY";
+            /**
+             * Data Status
+             * @default UNVERIFIED_DST
+             * @constant
+             */
+            data_status: "UNVERIFIED_DST";
+            /** Gap Reset Count */
+            gap_reset_count: number;
+            /** Interrupted Positions */
+            interrupted_positions: number;
+            /** Quality */
+            quality: string[];
+            request: components["schemas"]["HistoryRequest"];
+            /**
+             * Research Only
+             * @default true
+             * @constant
+             */
+            research_only: true;
+            rules: components["schemas"]["ResearchRules"];
+            /** Snapshots */
+            snapshots: string[];
+            /** Source Hashes */
+            source_hashes: string[];
+            /** Steps */
+            steps: components["schemas"]["HistoricalStep"][];
+            /**
+             * Strategy
+             * Format: uuid
+             */
+            strategy: string;
+            timeframe: components["schemas"]["services__api__owner_chart__Frame"];
+            /** Trace Sha256 */
+            trace_sha256: string;
+        };
+        /** HistoryRequest */
+        HistoryRequest: {
+            /**
+             * Dataset
+             * @enum {string}
+             */
+            dataset: "xchief-h4-native" | "xchief-m1-derived";
+            /** Days */
+            days: number;
+            /**
+             * Preset
+             * @constant
+             */
+            preset: "A_G1_RESEARCH";
+            /** Run Count */
+            run_count: number;
+            /**
+             * Start
+             * Format: date
+             */
+            start: string;
+            /** Through Label */
+            through_label?: number | null;
+        };
         /** Invitation */
         Invitation: {
             /** Command */
@@ -1362,6 +1584,24 @@ export interface components {
             expires_at: string;
             /** Token */
             token: string;
+        };
+        /** Journal */
+        Journal: {
+            /** Cumulative Cash */
+            cumulative_cash: string[];
+            /** Drawdown Cash */
+            drawdown_cash: string | null;
+            /** Expectancy Cash */
+            expectancy_cash: string | null;
+            /** Missing Reason */
+            missing_reason: ("NO_SETTLEMENT" | "NO_LOSS") | null;
+            /** Not Settled */
+            not_settled: number;
+            portfolio: components["schemas"]["Portfolio"];
+            /** Profit Factor */
+            profit_factor: string | null;
+            /** Settled */
+            settled: number;
         };
         /** Landscape */
         Landscape: {
@@ -1422,6 +1662,26 @@ export interface components {
         };
         /** @enum {string} */
         Metric: "close_ticks" | "atr_ticks" | "box_height_ticks" | "spread_ticks";
+        /** ModelCard */
+        ModelCard: {
+            /** Budget */
+            budget: string;
+            /** Digest */
+            digest: string;
+            /** Model */
+            model: string;
+            /** Output Limit */
+            output_limit: number;
+            /** Prompts */
+            prompts: components["schemas"]["PromptPin"][];
+            /**
+             * Provider
+             * @constant
+             */
+            provider: "MOCK";
+            /** Timeout Seconds */
+            timeout_seconds: number;
+        };
         /** ModelProbability */
         ModelProbability: {
             /** Calibration Sha256 */
@@ -1497,6 +1757,11 @@ export interface components {
              * @enum {string}
              */
             kind: "numeric";
+            /**
+             * Lag
+             * @default 0
+             */
+            lag: number;
             metric: components["schemas"]["Metric"];
             /**
              * Op
@@ -1507,6 +1772,8 @@ export interface components {
         };
         /** Observation */
         Observation: {
+            /** Capture Started Utc */
+            capture_started_utc?: string | null;
             /**
              * Capture State
              * @enum {string}
@@ -1525,16 +1792,25 @@ export interface components {
             last_tick_batch_receipt_utc: string | null;
             /** Last Tick Server Msc */
             last_tick_server_msc: number | null;
+            /** Observation Lane */
+            observation_lane?: ("recent" | "contiguous") | null;
             /** Observed Rows With Overlap */
             observed_rows_with_overlap: number;
             /** Replicated Batches */
             replicated_batches: number;
+            /** Terminal Quote Label Ms */
+            terminal_quote_label_ms?: number | null;
             /** Transfer Utc */
             transfer_utc: string | null;
             /** Unverified Windows */
             unverified_windows: number;
             /** Windows Free Bytes */
             windows_free_bytes: number | null;
+            /** Windows Minus Core Ms */
+            windows_minus_core_ms?: [
+                number,
+                number
+            ] | null;
         };
         /** Format: password */
         OneTimeCode: string;
@@ -1599,6 +1875,8 @@ export interface components {
         Password: string;
         /** @enum {string} */
         Permission: "dashboard" | "research" | "strategies" | "backtest" | "optimization" | "scanner" | "ai" | "data" | "strategy_write" | "backtest_execute" | "optimization_execute" | "ai_execute";
+        /** @enum {string} */
+        Portfolio: "FIXED" | "ATR";
         /** PortfolioMetrics */
         PortfolioMetrics: {
             /** Mae Ticks */
@@ -1622,6 +1900,15 @@ export interface components {
              * Format: uuid
              */
             correlation_id: string;
+        };
+        /** PromptPin */
+        PromptPin: {
+            panel: components["schemas"]["Panel"];
+            role: components["schemas"]["AdvisoryRole"];
+            /** Sha256 */
+            sha256: string;
+            /** Version */
+            version: string;
         };
         /** Publication */
         Publication: {
@@ -1746,6 +2033,34 @@ export interface components {
         Recovery: {
             /** Codes */
             codes: string[];
+        };
+        /** ReplayTrade */
+        ReplayTrade: {
+            /** Breakout Id */
+            breakout_id: string;
+            /** Entry At */
+            entry_at?: string | null;
+            /** Exit At */
+            exit_at?: string | null;
+            /** Exit Ticks */
+            exit_ticks?: string | null;
+            /** Fill Ticks */
+            fill_ticks?: string | null;
+            /** Filled Lots */
+            filled_lots?: string | null;
+            /** Mae Ticks */
+            mae_ticks?: string | null;
+            /** Mfe Ticks */
+            mfe_ticks?: string | null;
+            /** Net Cash */
+            net_cash?: string | null;
+            /** Net R */
+            net_r?: string | null;
+            portfolio: components["schemas"]["Portfolio"];
+            reason: components["schemas"]["ExitReason"];
+            rejection?: components["schemas"]["FillRejection"] | null;
+            /** Total Cost Cash */
+            total_cost_cash?: string | null;
         };
         /** ResearchAcknowledgment */
         ResearchAcknowledgment: {
@@ -1964,6 +2279,19 @@ export interface components {
              */
             provenance: "SYNTHETIC" | "UNVERIFIED_DST";
         };
+        /** RuleExperiment */
+        RuleExperiment: {
+            /** Fee Hundredths Each */
+            fee_hundredths_each: number;
+            /** Max Deviation */
+            max_deviation: number;
+            /** Reward Atr */
+            reward_atr: number;
+            side: components["schemas"]["Side"];
+            /** Slip Each */
+            slip_each: number;
+            tape: components["schemas"]["RuleTape"];
+        };
         /** RuleGroup */
         RuleGroup: {
             /**
@@ -1973,6 +2301,83 @@ export interface components {
             combine: "all" | "any";
             /** Conditions */
             conditions: components["schemas"]["Condition"][];
+        };
+        /** RuleReport */
+        RuleReport: {
+            /** Awaiting Exit Quotes */
+            awaiting_exit_quotes: number;
+            /**
+             * Engine
+             * @default rule-next-v1
+             * @constant
+             */
+            engine: "rule-next-v1";
+            /** Fingerprint */
+            fingerprint: string;
+            /** Ledgers */
+            ledgers: components["schemas"]["Journal"][];
+            /** Missing Rules */
+            missing_rules: number;
+            parameters: components["schemas"]["RuleExperiment"];
+            /** Pending Entries */
+            pending_entries: number;
+            /**
+             * Provenance
+             * @default SYNTHETIC
+             * @constant
+             */
+            provenance: "SYNTHETIC";
+            rules: components["schemas"]["ResearchRules"];
+            /**
+             * Strategy
+             * Format: uuid
+             */
+            strategy: string;
+            /** Trades */
+            trades: components["schemas"]["ReplayTrade"][];
+        };
+        /** RuleStep */
+        RuleStep: {
+            /** Active */
+            active: boolean;
+            /**
+             * Available At
+             * Format: date-time
+             */
+            available_at: string;
+            /**
+             * Event
+             * @enum {string}
+             */
+            event: "ENTER" | "EXIT" | "WAIT" | "HOLD" | "MISSING";
+            /** Missing */
+            missing: string[];
+        };
+        /** RuleTape */
+        RuleTape: {
+            /** Bars */
+            bars: components["schemas"]["ClosedBar"][];
+            /**
+             * Through
+             * Format: date-time
+             */
+            through: string;
+        };
+        /** RuleTapeResult */
+        RuleTapeResult: {
+            /**
+             * Provenance
+             * @enum {string}
+             */
+            provenance: "SYNTHETIC" | "UNVERIFIED_DST";
+            /**
+             * Research Only
+             * @default true
+             * @constant
+             */
+            research_only: true;
+            /** Steps */
+            steps: components["schemas"]["RuleStep"][];
         };
         /** Run */
         Run: {
@@ -1997,6 +2402,12 @@ export interface components {
              * @constant
              */
             provenance: "SYNTHETIC";
+            /**
+             * Sampler
+             * @default sequential
+             * @enum {string}
+             */
+            sampler: "sequential" | "optuna_grid" | "optuna_rules";
             /** Seed */
             seed: number;
             /**
@@ -2014,6 +2425,7 @@ export interface components {
         RunRequest: {
             /** Candidates */
             candidates: number;
+            experiment?: components["schemas"]["RuleExperiment"] | null;
             /**
              * Id
              * Format: uuid
@@ -2024,6 +2436,12 @@ export interface components {
              * @enum {string}
              */
             mode: "replay" | "grid";
+            /**
+             * Sampler
+             * @default sequential
+             * @enum {string}
+             */
+            sampler: "sequential" | "optuna_grid" | "optuna_rules";
             /** Seed */
             seed: number;
             /**
@@ -2071,6 +2489,8 @@ export interface components {
             /** Role */
             role?: string | null;
         };
+        /** @enum {string} */
+        Side: "LONG" | "SHORT";
         /** SignalDocument */
         SignalDocument: {
             /**
@@ -2097,6 +2517,11 @@ export interface components {
              * @constant
              */
             schema_version: 1;
+            /**
+             * Share Scanner
+             * @default false
+             */
+            share_scanner: boolean;
             /**
              * Side
              * @enum {string}
@@ -2141,6 +2566,11 @@ export interface components {
              */
             schema_version: 1;
             /**
+             * Share Scanner
+             * @default false
+             */
+            share_scanner: boolean;
+            /**
              * Side
              * @enum {string}
              */
@@ -2180,6 +2610,11 @@ export interface components {
              * @enum {string}
              */
             kind: "structure";
+            /**
+             * Lag
+             * @default 0
+             */
+            lag: number;
         };
         /** TestRequest */
         TestRequest: {
@@ -3236,6 +3671,26 @@ export interface operations {
             };
         };
     };
+    model_registry_v1_workspace_ai_registry_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelCard"][];
+                };
+            };
+        };
+    };
     ai_runs_v1_workspace_ai_runs_get: {
         parameters: {
             query?: never;
@@ -4088,6 +4543,111 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RuleEvaluation"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    strategy_experiment_v1_workspace_strategies__key__experiment_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RuleExperiment"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuleReport"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    strategy_history_v1_workspace_strategies__key__history_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HistoryRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryReport"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    replay_strategy_v1_workspace_strategies__key__replay_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RuleTape"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuleTapeResult"];
                 };
             };
             /** @description Validation Error */

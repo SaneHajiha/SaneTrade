@@ -1,8 +1,5 @@
 import { useState } from "react"
 import { accessLabels, accountCall, useAccountAction, type Session } from "./accountClient"
-import { DataCenter } from "./DataCenter"
-import { ResearchPanel } from "./ResearchPanel"
-import { Workspace } from "./Workspace"
 
 type Permission = NonNullable<Session["permissions"]>[number]
 
@@ -28,9 +25,5 @@ export function ManagedDashboard({ session, theme }: { session: Session; theme: 
       const row = await read<{ status: string }>("/v1/panel-readiness")
       return [row.status === "ready" ? "سامانه آماده است." : "سامانه محدود است."]
     }} />}
-    {allowed.has("research") && <ResearchPanel theme={theme} token={session.access_token} />}
-    {([...allowed].some(permission => !["dashboard", "research", "data"].includes(permission)))
-      && <Workspace session={session} />}
-    {allowed.has("data") && <DataCenter token={session.access_token} />}
   </>
 }

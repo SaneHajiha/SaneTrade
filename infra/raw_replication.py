@@ -110,6 +110,8 @@ def public_status(db: sqlite3.Connection, free_bytes: int) -> dict[str, Any]:
     """).fetchone()
     quote = db.execute("""
         SELECT manifest,payload FROM batches WHERE json_extract(manifest,'$.rows') > 0
+        AND COALESCE(json_extract(manifest,'$.source.lane'),'legacy') <> 'backfill'
+        AND COALESCE(json_extract(manifest,'$.quality_status'),'CAPTURED') = 'CAPTURED'
         ORDER BY id DESC LIMIT 1
     """).fetchone()
     tick_label = quote_receipt = None
@@ -117,7 +119,7 @@ def public_status(db: sqlite3.Connection, free_bytes: int) -> dict[str, Any]:
         manifest, payload = quote
         metadata = json.loads(manifest)
         quote_receipt = metadata["received_at_utc"]
-        if metadata["dtype"] == MT5_DTYPE and len(payload) == metadata["rows"] * MT5_TICK.size:
+        if metadata.get("dtype") == MT5_DTYPE and len(payload) == metadata["rows"] * MT5_TICK.size:
             tick_label = MT5_TICK.unpack_from(payload, len(payload) - MT5_TICK.size)[5]
     return {
         "replicated_batches": batches,
@@ -134,12 +136,59 @@ def public_status(db: sqlite3.Connection, free_bytes: int) -> dict[str, Any]:
     }
 
 
-def write_status(path: Path | None, db: sqlite3.Connection, free_bytes: int) -> None:
+def offset_bounds(sent: datetime, received: datetime, server: object) -> tuple[int, int] | None:
+    """Windows minus Core, bounded by one authenticated checkpoint round trip."""
+    if not isinstance(server, str) or not 0 <= (received - sent).total_seconds() <= 10:
+        return None
+    remote = require_utc(server)
+    from math import ceil, floor
+
+    return (
+        floor((sent - remote).total_seconds() * 1000),
+        ceil((received - remote).total_seconds() * 1000),
+    )
+
+
+def write_status(
+    path: Path | None, db: sqlite3.Connection, free_bytes: int, clock: object = None
+) -> None:
     if path:
-        temporary = path.with_suffix(".tmp")
-        temporary.write_text(json.dumps(public_status(db, free_bytes)), encoding="utf-8")
-        temporary.chmod(0o644)
-        temporary.replace(path)
+        status = public_status(db, free_bytes)
+        # Keep the original file byte-schema compatible with strict readers.
+        # A separate generation-bound extension is optional on either side.
+        fields = {}
+        if (
+            isinstance(clock, list)
+            and len(clock) == 2
+            and all(type(v) is int and abs(v) <= 86400000 for v in clock)
+            and 0 <= clock[1] - clock[0] <= 10002
+        ):
+            fields["windows_minus_core_ms"] = clock
+        recent = db.execute("""
+            SELECT manifest FROM batches WHERE json_extract(manifest,'$.rows') > 0
+            AND json_extract(manifest,'$.quality_status') = 'CAPTURED'
+            AND COALESCE(json_extract(manifest,'$.source.lane'),'legacy') <> 'backfill'
+            ORDER BY id DESC LIMIT 1
+        """).fetchone()
+        if recent:
+            meta = json.loads(recent[0])
+            src = meta["source"]
+            if meta["received_at_utc"] == status["last_tick_batch_receipt_utc"] and src.get(
+                "lane"
+            ) in ("recent", "contiguous"):
+                fields["observation_lane"] = src["lane"]
+                if isinstance(src.get("capture_started_utc"), str):
+                    fields["capture_started_utc"] = src["capture_started_utc"]
+                if type(src.get("quote_label_ms")) is int:
+                    fields["terminal_quote_label_ms"] = src["quote_label_ms"]
+        for target, document in (
+            (path.with_suffix(".detail.json"), {**status, **fields}),
+            (path, status),
+        ):
+            temporary = target.with_suffix(".tmp")
+            temporary.write_text(json.dumps(document), encoding="utf-8")
+            temporary.chmod(0o644)
+            temporary.replace(target)
 
 
 def ingest(
@@ -234,7 +283,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         with closing(sqlite3.connect(self.server.store)) as db:
             tail, checksum = checkpoint(db)
-        self.reply(200, {"cursor": tail, "checksum": checksum})
+        self.reply(
+            200, {"cursor": tail, "checksum": checksum, "server_utc": datetime.now(UTC).isoformat()}
+        )
 
     def do_POST(self) -> None:
         if self.path != "/v1/batches":
@@ -251,7 +302,12 @@ class Handler(BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(length))
             with closing(sqlite3.connect(self.server.store)) as db:
                 tail, checksum = ingest(db, body, transfer_at=datetime.now(UTC).isoformat())
-                write_status(self.server.status_file, db, disk_usage(self.server.store.parent).free)
+                write_status(
+                    self.server.status_file,
+                    db,
+                    disk_usage(self.server.store.parent).free,
+                    body.get("offset_bounds"),
+                )
         except (ValueError, KeyError, TypeError, AttributeError):
             self.reply(409, {"error": "invalid_batch"})
         except (OSError, sqlite3.Error):
@@ -275,8 +331,10 @@ def upload(args: argparse.Namespace) -> None:
 
     client = build_opener(ProxyHandler({}), NoRedirect(), HTTPSHandler(context=context))
     endpoint = f"https://{args.peer}:{args.port}/v1"
+    sent = datetime.now(UTC)
     with client.open(endpoint + "/checkpoint", timeout=10) as response:
         remote = json.load(response)
+    bounds = offset_bounds(sent, datetime.now(UTC), remote.get("server_utc"))
     cursor = remote["cursor"]
     with closing(sqlite3.connect(f"{args.store.as_uri()}?mode=ro", uri=True, timeout=3)) as db:
         if cursor:
@@ -294,6 +352,7 @@ def upload(args: argparse.Namespace) -> None:
             ).fetchall()
             data = {
                 "batches": [],
+                "offset_bounds": bounds,
                 "health": {
                     "state": health[0] if health else "UNKNOWN",
                     "utc": health[1] if health else None,

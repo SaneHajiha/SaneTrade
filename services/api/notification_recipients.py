@@ -13,6 +13,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import Connection, text
 
+from packages.data.content_policy import private_content
 from services.api.audit import append_event
 from services.api.bot_delivery import Channel
 from services.api.notification_center import DeliveryHistory, DeliveryRecord, WeeklyHealth, _owner
@@ -393,7 +394,8 @@ def publish(request: Request, body: Publication) -> DeliveryBatch:
     content = body.content.strip()
     is_test = body.kind in ("TEST", "TEST_REPORT")
     if (
-        bool(body.png) != (body.kind == "CHART_IMAGE")
+        private_content(content)
+        or bool(body.png) != (body.kind == "CHART_IMAGE")
         or (not is_test and not content and not body.png)
         or (is_test and content)
         or re.search(r"[\x00-\x09\x0b-\x1f\x7f]", content)

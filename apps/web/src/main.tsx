@@ -1,21 +1,23 @@
-import React, { useEffect, useState } from "react"
+import React, { lazy, Suspense, useEffect, useState } from "react"
 import { createRoot } from "react-dom/client"
 import "@fontsource/vazirmatn/400.css"
 import "@fontsource/vazirmatn/700.css"
 import { getReadiness } from "./api"
 import { fa } from "./fa"
-import { PriceChart } from "./PriceChart"
-import { NotificationCenter } from "./NotificationCenter"
-import { ResearchPanel } from "./ResearchPanel"
+const PriceChart = lazy(()=>import("./PriceChart").then(m=>({default:m.PriceChart})))
+const NotificationCenter = lazy(()=>import("./NotificationCenter").then(m=>({default:m.NotificationCenter})))
+const ResearchPanel = lazy(()=>import("./ResearchPanel").then(m=>({default:m.ResearchPanel})))
 import { CaptureStatus } from "./CaptureStatus"
-import { DataCenter } from "./DataCenter"
-import { SecurityPanel } from "./SecurityPanel"
-import { Workspace } from "./Workspace"
-import { UserManagement } from "./UserManagement"
+const DataCenter = lazy(()=>import("./DataCenter").then(m=>({default:m.DataCenter})))
+import { SecurityPanel, Logout } from "./SecurityPanel"
+const Workspace = lazy(()=>import("./Workspace").then(m=>({default:m.Workspace})))
+const UserManagement = lazy(()=>import("./UserManagement").then(m=>({default:m.UserManagement})))
 import { ManagedDashboard } from "./ManagedDashboard"
 import type { Session } from "./accountClient"
 import type { components } from "./api-schema"
 import "./style.css"
+import "./terminal.css"
+import { Brand, Terminal } from "./Terminal"
 
 type State = keyof typeof fa
 const freshnessMs = 60_000
@@ -26,6 +28,7 @@ const timeFormat = new Intl.DateTimeFormat("fa-IR", {
 function App() {
   const [session, setSession] = useState<Session | null>(null)
   const [production, setProduction] = useState<boolean | null>(null)
+  const [capture,observe]=useState<components["schemas"]["CaptureStatus"] | null>(null)
   const [managed, setManaged] = useState(false)
   const [expired, setExpired] = useState(false)
   const [theme, setTheme] = useState<"light" | "dark">(() => localStorage.getItem("sanetrade-theme") === "light"
@@ -119,24 +122,12 @@ function App() {
   }, [attempt, showData])
 
   const { state, observed } = result
-  return (
-    <>
-      <header className="top">
-        <a href="/" className="brand"><span className="mark" aria-hidden="true">S</span>
-          <span dir="ltr">SaneTrade</span></a>
-        <button type="button" className="theme" onClick={() =>
-          setTheme(theme === "dark" ? "light" : "dark")}>
-          {theme === "dark" ? "پوستهٔ روشن" : "پوستهٔ تیره"}
-        </button>
-      </header>
-      <main>
-        {expired && !session && <p role="status">نشست پایان یافته است. دوباره وارد شوید.</p>}
-        <SecurityPanel session={session} setSession={value => { setExpired(false); setSession(value) }} managed={managed} />
-        {managed && session?.role === "owner" && <UserManagement token={session.access_token} />}
-        {session?.permissions && <ManagedDashboard session={session} theme={theme} />}
-        {showData && <><section className="intro">
+  const themeButton=<button className="theme" onClick={()=>setTheme(theme==="dark"?"light":"dark")}
+    aria-label={theme==="dark"?"پوستهٔ روشن":"پوستهٔ تیره"}>{theme==="dark"?"☼":"☾"}</button>
+  const security=<SecurityPanel session={session} setSession={value=>{observe(null);setExpired(false);setSession(value)}} managed={managed}/>
+  const status=<> <section className="intro">
           <div className="context"><bdi>XAUUSD</bdi><span> / </span><bdi>xChief</bdi></div>
-          <h1>پایش زیرساخت</h1>
+          <h2>پایش زیرساخت</h2>
           <p>وضعیت API و اتصال پایگاه داده</p>
         </section>
         <section className="status" aria-label="وضعیت سامانه">
@@ -150,16 +141,13 @@ function App() {
         <dl className="facts">
           <div><dt>آخرین بررسی</dt><dd>{observed === null ? "—" : timeFormat.format(observed)}
             {observed !== null && <small> تهران</small>}</dd></div>
-          <div><dt>آخرین قیمت</dt><dd><bdi dir="ltr" data-testid="quote">—</bdi></dd></div>
+          <div><dt>نماد بروکر</dt><dd><bdi>XAUUSD.p</bdi></dd></div>
+          <div><dt>آخرین قیمت</dt><dd><bdi dir="ltr" data-testid="quote">—</bdi><small> نرخ زنده در دسترس نیست</small></dd></div>
         </dl>
         <CaptureStatus live={production === true} token={session?.access_token ?? ""}
-          queueAllowed={session?.role === "owner" || session?.role === "operator"} />
-        <PriceChart key={session?.role ?? "anonymous"} theme={theme} session={session} />
-        <ResearchPanel theme={theme} token={session?.access_token} />
-        <Workspace session={session} />
-        {session?.role === "owner" && <NotificationCenter token={session.access_token} />}
-        {session && <DataCenter key={session.access_token} token={session.access_token} owner={session.role === "owner"} />}
-        <section className="chart" aria-labelledby="help-title">
+          onChange={observe} queueAllowed={session?.role === "owner" || session?.role === "operator"} />
+</>
+  const help=        <section className="chart" aria-labelledby="help-title">
           <h2 id="help-title">راهنمای اتصال و پژوهش</h2>
           <ol>
             {production === false && <li>برای Preview از تونل مدیریتی SSH به پورت محلی <bdi>18001</bdi> استفاده کنید.</li>}
@@ -168,10 +156,40 @@ function App() {
             <li>در فضای پژوهش نسخه بسازید، بذر و تعداد ترکیب را وارد کنید و پیشرفت هر دسته را بررسی کنید.</li>
             <li>کلید ارائه‌دهندهٔ AI و توکن بله را مستقیم در محل خصوصی مدیر ثبت کنید. فرم‌های پژوهش و سیگنال برای اعتبارنامه کاربرد ندارند.</li>
           </ol>
-        </section></>}
-      </main>
-    </>
-  )
+        </section>
+  if(session){
+    const access=session.permissions
+    const owner=session.role==="owner"
+    const mt= capture?.status==="stale"?"کهنه":capture?.observation?.capture_state==="CONNECTED"?"متصل":
+      capture?.observation?.capture_state==="DISCONNECTED"?"قطع":"نامشخص"
+    const health=!access && <div className="feed">
+      <bdi>XAUUSD.p</bdi><span>{capture?.market==="CLOSED"?"بازار بسته":capture?.market==="OPEN"?"بازار باز":"بازار نامشخص"}</span><span>MT5 · {mt}</span>
+      <span>{capture?.status==="active"?"ضبط فعال":capture?.status==="stale"?"دادهٔ کهنه":"داده بررسی شود"}</span>
+    </div>
+    return <Terminal session={session} themeButton={themeButton} health={health}
+      logout={<Logout session={session} setSession={()=>{observe(null);setSession(null)}}/>}
+      views={{
+        capture: !access?status:access.includes("dashboard")&&<ManagedDashboard session={session} theme={theme}/>,
+        "price-chart": !access && <PriceChart theme={theme} session={session}/>,
+        workspace: (!access||access.some(v=>!["dashboard","data","research"].includes(v))) && <Workspace session={session}/>,
+        research: (!access||access.includes("research"))&&<ResearchPanel theme={theme} token={session.access_token}/>,
+        data: (!access||access.includes("data"))&&<DataCenter token={session.access_token} owner={owner}/>,
+        accounts: managed && owner && <UserManagement token={session.access_token}/>,
+        notification: owner && <NotificationCenter token={session.access_token}/>,
+        security, help,
+      }}/>
+  }
+  return <div className={showData?"sandbox":"entry"}>
+    <header className="top"><Brand/>{themeButton}</header>
+    <main>
+      {expired && <p role="status">نشست پایان یافته است. دوباره وارد شوید.</p>}
+      {!showData && <div className="entry-copy"><bdi>SANETRADE / TERMINAL</bdi><h1>ورود به فضای کار</h1>
+        <p>رمز حساب و کد برنامهٔ احراز هویت را وارد کنید.</p></div>}
+      {security}
+      {showData && <Suspense fallback={<p>بارگیری…</p>}>{status}<PriceChart theme={theme} session={null}/>
+        <ResearchPanel theme={theme}/><Workspace session={null}/>{help}</Suspense>}
+    </main>
+  </div>
 }
 
 createRoot(document.getElementById("root")!).render(<App />)

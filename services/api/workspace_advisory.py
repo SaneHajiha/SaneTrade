@@ -4,6 +4,7 @@ import hashlib
 import json
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from types import MappingProxyType
 from typing import Literal
 from uuid import UUID, uuid4
 
@@ -11,16 +12,60 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy import Connection, text
 
 from packages.ai.gateway import Advisory, AdvisoryRole, Completion, Evidence, Policy, Request
-from packages.ai.roles import ROLES, Panel, route
+from packages.ai.roles import ROLES, Panel, prompt_for, route
 from services.api.audit import append_event
 
 MODEL = "sanetrade-advisory-fixture-v1"
 DIGEST = hashlib.sha256(MODEL.encode()).hexdigest()
 
 
+REGISTRY = MappingProxyType({MODEL: Policy(MODEL, DIGEST, Decimal(0), Decimal(0), 256, 2)})
+
+
+class PromptPin(BaseModel):
+    role: AdvisoryRole
+    panel: Panel
+    version: str
+    sha256: str
+
+
+class ModelCard(BaseModel):
+    provider: Literal["MOCK"]
+    model: str
+    digest: str
+    budget: Decimal
+    output_limit: int
+    timeout_seconds: float
+    prompts: list[PromptPin]
+
+
+def cards() -> list[ModelCard]:
+    return [
+        ModelCard(
+            provider="MOCK",
+            model=policy.model,
+            digest=policy.model_digest,
+            budget=policy.limit_cost,
+            output_limit=policy.output_limit,
+            timeout_seconds=policy.timeout_seconds,
+            prompts=[
+                PromptPin(
+                    role=role.id,
+                    panel=role.panel,
+                    version=prompt_for(role).version,
+                    sha256=prompt_for(role).sha256,
+                )
+                for role in ROLES
+            ],
+        )
+        for policy in REGISTRY.values()
+    ]
+
+
 class CouncilRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     panel: Panel
+    scenario: Literal["standard", "missing_evidence"] = "standard"
 
 
 class AdvisoryRecord(BaseModel):
@@ -43,6 +88,9 @@ class CouncilResult(BaseModel):
     rounds: int
     agreement: Literal["agreement", "disagreement", "insufficient"]
     records: list[AdvisoryRecord]
+    inactive: list[AdvisoryRole] | None = None
+    scenario: Literal["standard", "missing_evidence"] | None = None
+    decision: Literal["ABSTAIN"] | None = None
 
 
 def _mock(request: Request) -> Completion:
@@ -59,7 +107,13 @@ def _mock(request: Request) -> Completion:
     return Completion(statement.model_dump_json(), DIGEST, Decimal(0))
 
 
-def run_council(conn: Connection, panel: Panel, *, owner: str | None = None) -> CouncilResult:
+def run_council(
+    conn: Connection,
+    panel: Panel,
+    *,
+    owner: str | None = None,
+    scenario: Literal["standard", "missing_evidence"] = "standard",
+) -> CouncilResult:
     at = datetime(2026, 3, 16, tzinfo=UTC)
     evidence = tuple(
         Evidence(f"demo-{topic}", at - timedelta(minutes=5), "شاهد مصنوعی", "SYNTHETIC", topic)
@@ -67,8 +121,8 @@ def run_council(conn: Connection, panel: Panel, *, owner: str | None = None) -> 
     )
     routed = route(
         _mock,
-        Policy(MODEL, DIGEST, Decimal(0), Decimal(0), 256, 2),
-        evidence,
+        REGISTRY[MODEL],
+        evidence if scenario == "standard" else (),
         panel=panel,
         through=at,
         news_near=True,
@@ -78,6 +132,9 @@ def run_council(conn: Connection, panel: Panel, *, owner: str | None = None) -> 
     key = uuid4()
     report = {
         "rounds": routed.rounds,
+        "inactive": list(routed.inactive),
+        "scenario": scenario,
+        "decision": "ABSTAIN",
         "agreement": routed.agreement,
         "records": [
             AdvisoryRecord(

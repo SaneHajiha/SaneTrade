@@ -14,6 +14,7 @@ from uuid import UUID, uuid4
 
 from pydantic import SecretStr
 
+from packages.data.content_policy import private_content
 from services.api.notifications import TEMPLATES, Incident
 
 type Channel = Literal["bale", "telegram"]
@@ -39,6 +40,10 @@ class ProviderRejected(OSError):
     def __init__(self, status: int) -> None:
         super().__init__("Provider rejected bot API request")
         self.status = status
+
+
+class PrivatePayload(ValueError):
+    """The request was blocked locally, before provider contact."""
 
 
 class PayloadTooLong(ValueError):
@@ -182,6 +187,8 @@ class Bot:
     ) -> int:
         if self.approved_chat is None:
             raise ValueError("A private destination must be explicitly configured")
+        if content and (self.token.get_secret_value() in content or private_content(content)):
+            raise PrivatePayload("Private text blocked")
         body = TEMPLATES[incident]
         if health is not None:
             body += "\nوضعیت هنگام ثبت گزارش: " + HEALTH_LABELS[health]
@@ -197,7 +204,11 @@ class Bot:
             receipt = self._invoke(
                 "sendPhoto", {"chat_id": self.approved_chat, "caption": body, "photo": image}
             )
-        if not isinstance(receipt, dict) or type(receipt.get("message_id")) is not int:
+        if (
+            not isinstance(receipt, dict)
+            or type(receipt.get("message_id")) is not int
+            or receipt["message_id"] <= 0
+        ):
             raise OSError("Provider did not return a valid receipt")
         return int(receipt["message_id"])
 
@@ -252,11 +263,21 @@ def enqueue(
             )
 
 
-def dispatch_one(conn: sqlite3.Connection, bot: Bot, *, fallback: Bot | None = None) -> str:
+def dispatch_one(
+    conn: sqlite3.Connection,
+    bot: Bot,
+    *,
+    fallback: Bot | None = None,
+    standby_for: Bot | None = None,
+) -> str:
     if bot.approved_chat is None:
         raise ValueError("No approved delivery destination")
     if fallback is not None and (fallback.channel == bot.channel or fallback.approved_chat is None):
         raise ValueError("Fallback requires a different, explicitly approved channel")
+    if standby_for and (
+        fallback or standby_for.channel == bot.channel or not standby_for.approved_chat
+    ):
+        raise ValueError("Invalid standby")
     now = time()
     with conn:
         conn.execute("BEGIN IMMEDIATE")
@@ -290,10 +311,23 @@ def dispatch_one(conn: sqlite3.Connection, bot: Bot, *, fallback: Bot | None = N
             """
             UPDATE notification_delivery SET state='sending', attempts=attempts+1, ready_at=?
             WHERE rowid=(SELECT rowid FROM notification_delivery WHERE channel=? AND chat=?
-            AND state='queued' AND ready_at <= ? ORDER BY ready_at,id LIMIT 1)
+            AND state='queued' AND ready_at <= ?
+            AND (? IS NULL OR EXISTS(
+                SELECT 1 FROM notification_delivery AS origin
+                WHERE origin.id=notification_delivery.id AND origin.channel=? AND origin.chat=?
+                AND origin.state='failed' AND origin.kind=notification_delivery.kind
+            )) ORDER BY ready_at,id LIMIT 1)
             RETURNING id,kind,attempts,expires_at
         """,
-            (now, bot.channel, bot.approved_chat, now),
+            (
+                now,
+                bot.channel,
+                bot.approved_chat,
+                now,
+                standby_for.channel if standby_for else None,
+                standby_for.channel if standby_for else None,
+                standby_for.approved_chat if standby_for else None,
+            ),
         ).fetchone()
     if row is None:
         return "idle"
@@ -307,6 +341,14 @@ def dispatch_one(conn: sqlite3.Connection, bot: Bot, *, fallback: Bot | None = N
     cooldown = False
     use_fallback = False
     try:
+        if due >= expires_at:
+            with conn:
+                conn.execute(
+                    "UPDATE notification_delivery SET state='expired' "
+                    "WHERE channel=? AND id=? AND state='sending'",
+                    (bot.channel, key),
+                )
+            return "expired"
         receipt = bot.send(UUID(key), kind, context[0] if context else None)
         state = "sent"
     except RetryLater as error:
@@ -316,12 +358,12 @@ def dispatch_one(conn: sqlite3.Connection, bot: Bot, *, fallback: Bot | None = N
     except ProviderRejected as error:
         state = "failed" if 400 <= error.status < 500 else "unknown"
         use_fallback = error.status in (400, 403, 404)
-    except PayloadTooLong:
+    except (PayloadTooLong, PrivatePayload):
         state = "failed"
     except OSError:
         state = "unknown"
     with conn:
-        if use_fallback and fallback is not None and due < expires_at:
+        if use_fallback and fallback is not None and time() < expires_at:
             inserted = conn.execute(
                 """
                 INSERT INTO notification_delivery(channel,id,kind,chat,state,ready_at,expires_at)

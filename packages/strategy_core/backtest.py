@@ -153,6 +153,7 @@ def _exit(
     account: ResearchAccount,
     lots: Decimal,
     rollovers: tuple[RolloverEvent, ...],
+    exit_after: datetime | None = None,
 ) -> ReplayTrade:
     orientation = 1 if plan.signal.side == "LONG" else -1
     favorable = adverse = Decimal(0)
@@ -172,6 +173,8 @@ def _exit(
             reason = "STOP"
         elif orientation * (trigger - plan.target_ticks) >= 0:
             reason = "TARGET"
+        elif exit_after is not None and quote.available_at > exit_after:
+            reason = "OTHER_EXIT"
         else:
             continue
         cost = estimate_cost(
@@ -251,6 +254,7 @@ def tick_backtest(
     atr_reward_multiple: Decimal | None,
     rollovers: tuple[RolloverEvent, ...],
     observed_through: datetime | None = None,
+    rule_exits: dict[str, datetime] | None = None,
 ) -> tuple[ReplayTrade, ...]:
     """Run separate portfolios with gross executable excursions through each observed exit."""
     for tape in (
@@ -261,6 +265,10 @@ def tick_backtest(
             raise ValueError("Research input tape is not ordered by availability")
     if len({signal.breakout_id for signal in signals}) != len(signals):
         raise ValueError("Signal tape contains duplicate breakout identities")
+    exits = {key: utc(value) for key, value in (rule_exits or {}).items()}
+    starts = {s.breakout_id: s.available_at for s in signals}
+    if any(key not in starts or stamp <= starts[key] for key, stamp in exits.items()):
+        raise ValueError("Invalid rule exit availability")
     times = tuple(quote.available_at for quote in quotes)
     horizon = (
         utc(observed_through) if observed_through is not None else (times[-1] if times else None)
@@ -342,6 +350,7 @@ def tick_backtest(
                     account,
                     lots,
                     rollovers,
+                    exits.get(signal.breakout_id),
                 )
                 closed[plan.portfolio] = result.exit_at
             results.append(result)

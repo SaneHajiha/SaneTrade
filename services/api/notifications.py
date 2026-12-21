@@ -110,7 +110,7 @@ class Bale:
         if not timedelta(0) <= age <= timedelta(minutes=5) or self.allowed_chat == 0:
             raise ValueError("Notification is expired or has no allowed destination")
         text = f"{TEMPLATES[incident]}\nشناسه رخداد {message}"
-        if len(text) > 4096:
+        if len(text.encode("utf-16-le")) // 2 > 4096:
             raise ValueError("Notification exceeds the provider limit")
         reply = self._invoke("sendMessage", {"chat_id": self.allowed_chat, "text": text})
         result = reply.get("result")

@@ -334,6 +334,16 @@
       },
       "CaptureStatus": {
         "properties": {
+          "market": {
+            "default": "UNKNOWN",
+            "enum": [
+              "OPEN",
+              "CLOSED",
+              "UNKNOWN"
+            ],
+            "title": "Market",
+            "type": "string"
+          },
           "observation": {
             "anyOf": [
               {
@@ -360,6 +370,17 @@
               "active"
             ],
             "title": "Status",
+            "type": "string"
+          },
+          "tick_flow": {
+            "default": "UNKNOWN",
+            "enum": [
+              "RECENT_BATCH",
+              "QUIET",
+              "EXPECTED_PAUSE",
+              "UNKNOWN"
+            ],
+            "title": "Tick Flow",
             "type": "string"
           }
         },
@@ -425,6 +446,11 @@
           "enabled": {
             "default": false,
             "title": "Enabled",
+            "type": "boolean"
+          },
+          "fallback_to_other": {
+            "default": false,
+            "title": "Fallback To Other",
             "type": "boolean"
           },
           "mt5_disconnect": {
@@ -691,6 +717,72 @@
         "title": "ChunkSummary",
         "type": "object"
       },
+      "ClosedBar": {
+        "additionalProperties": false,
+        "properties": {
+          "available_at": {
+            "format": "date-time",
+            "title": "Available At",
+            "type": "string"
+          },
+          "closed_at": {
+            "format": "date-time",
+            "title": "Closed At",
+            "type": "string"
+          },
+          "metrics": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/TickCount"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "propertyNames": {
+              "$ref": "#/components/schemas/Metric"
+            },
+            "title": "Metrics",
+            "type": "object"
+          },
+          "provenance": {
+            "enum": [
+              "SYNTHETIC",
+              "UNVERIFIED_DST"
+            ],
+            "title": "Provenance",
+            "type": "string"
+          },
+          "structure": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "propertyNames": {
+              "$ref": "#/components/schemas/StructuralFlag"
+            },
+            "title": "Structure",
+            "type": "object"
+          }
+        },
+        "required": [
+          "provenance",
+          "metrics",
+          "structure",
+          "closed_at",
+          "available_at"
+        ],
+        "title": "ClosedBar",
+        "type": "object"
+      },
       "ClosedObservation": {
         "additionalProperties": false,
         "properties": {
@@ -793,6 +885,15 @@
         "properties": {
           "panel": {
             "$ref": "#/components/schemas/Panel"
+          },
+          "scenario": {
+            "default": "standard",
+            "enum": [
+              "standard",
+              "missing_evidence"
+            ],
+            "title": "Scenario",
+            "type": "string"
           }
         },
         "required": [
@@ -817,10 +918,36 @@
             "title": "Created At",
             "type": "string"
           },
+          "decision": {
+            "anyOf": [
+              {
+                "const": "ABSTAIN",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "inactive": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/AdvisoryRole"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inactive"
           },
           "model_digest": {
             "title": "Model Digest",
@@ -839,6 +966,21 @@
           "rounds": {
             "title": "Rounds",
             "type": "integer"
+          },
+          "scenario": {
+            "anyOf": [
+              {
+                "enum": [
+                  "standard",
+                  "missing_evidence"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scenario"
           },
           "source": {
             "const": "SYNTHETIC",
@@ -1127,6 +1269,28 @@
         "title": "Enrollment",
         "type": "object"
       },
+      "ExitReason": {
+        "enum": [
+          "STOP",
+          "TARGET",
+          "OTHER_EXIT",
+          "AMBIGUOUS",
+          "OPEN",
+          "BUSY",
+          "UNFILLED"
+        ],
+        "type": "string"
+      },
+      "FillRejection": {
+        "enum": [
+          "ENTRY_EXPIRED",
+          "ENTRY_DEVIATION",
+          "VOLUME",
+          "MARGIN",
+          "STOP_DISTANCE"
+        ],
+        "type": "string"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -1203,6 +1367,245 @@
         "title": "HistoricalFrequency",
         "type": "object"
       },
+      "HistoricalStep": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "ENTER",
+              "EXIT",
+              "HOLD",
+              "WAIT",
+              "MISSING"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "close_label_s": {
+            "title": "Close Label S",
+            "type": "integer"
+          },
+          "close_ticks": {
+            "title": "Close Ticks",
+            "type": "integer"
+          },
+          "events": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "high_ticks": {
+            "title": "High Ticks",
+            "type": "integer"
+          },
+          "low_ticks": {
+            "title": "Low Ticks",
+            "type": "integer"
+          },
+          "lower_ticks": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lower Ticks"
+          },
+          "missing": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
+          "next_observed_label_s": {
+            "title": "Next Observed Label S",
+            "type": "integer"
+          },
+          "open_ticks": {
+            "title": "Open Ticks",
+            "type": "integer"
+          },
+          "upper_ticks": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Upper Ticks"
+          }
+        },
+        "required": [
+          "close_label_s",
+          "next_observed_label_s",
+          "open_ticks",
+          "high_ticks",
+          "low_ticks",
+          "close_ticks",
+          "lower_ticks",
+          "upper_ticks",
+          "events",
+          "action",
+          "missing"
+        ],
+        "title": "HistoricalStep",
+        "type": "object"
+      },
+      "HistoryReport": {
+        "additionalProperties": false,
+        "properties": {
+          "clock": {
+            "const": "SERVER_LABEL_ONLY",
+            "default": "SERVER_LABEL_ONLY",
+            "title": "Clock",
+            "type": "string"
+          },
+          "data_status": {
+            "const": "UNVERIFIED_DST",
+            "default": "UNVERIFIED_DST",
+            "title": "Data Status",
+            "type": "string"
+          },
+          "gap_reset_count": {
+            "title": "Gap Reset Count",
+            "type": "integer"
+          },
+          "interrupted_positions": {
+            "title": "Interrupted Positions",
+            "type": "integer"
+          },
+          "quality": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Quality",
+            "type": "array"
+          },
+          "request": {
+            "$ref": "#/components/schemas/HistoryRequest"
+          },
+          "research_only": {
+            "const": true,
+            "default": true,
+            "title": "Research Only",
+            "type": "boolean"
+          },
+          "rules": {
+            "$ref": "#/components/schemas/ResearchRules"
+          },
+          "snapshots": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Snapshots",
+            "type": "array"
+          },
+          "source_hashes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Source Hashes",
+            "type": "array"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/HistoricalStep"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
+          "strategy": {
+            "format": "uuid",
+            "title": "Strategy",
+            "type": "string"
+          },
+          "timeframe": {
+            "$ref": "#/components/schemas/services__api__owner_chart__Frame"
+          },
+          "trace_sha256": {
+            "title": "Trace Sha256",
+            "type": "string"
+          }
+        },
+        "required": [
+          "strategy",
+          "request",
+          "rules",
+          "timeframe",
+          "quality",
+          "snapshots",
+          "source_hashes",
+          "trace_sha256",
+          "steps",
+          "gap_reset_count",
+          "interrupted_positions"
+        ],
+        "title": "HistoryReport",
+        "type": "object"
+      },
+      "HistoryRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "dataset": {
+            "enum": [
+              "xchief-h4-native",
+              "xchief-m1-derived"
+            ],
+            "title": "Dataset",
+            "type": "string"
+          },
+          "days": {
+            "maximum": 32.0,
+            "minimum": 1.0,
+            "title": "Days",
+            "type": "integer"
+          },
+          "preset": {
+            "const": "A_G1_RESEARCH",
+            "title": "Preset",
+            "type": "string"
+          },
+          "run_count": {
+            "maximum": 15.0,
+            "minimum": 2.0,
+            "title": "Run Count",
+            "type": "integer"
+          },
+          "start": {
+            "format": "date",
+            "title": "Start",
+            "type": "string"
+          },
+          "through_label": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Through Label"
+          }
+        },
+        "required": [
+          "dataset",
+          "start",
+          "days",
+          "preset",
+          "run_count"
+        ],
+        "title": "HistoryRequest",
+        "type": "object"
+      },
       "Invitation": {
         "properties": {
           "command": {
@@ -1239,6 +1642,89 @@
           "expires_at"
         ],
         "title": "IssuedResearchProof",
+        "type": "object"
+      },
+      "Journal": {
+        "additionalProperties": false,
+        "properties": {
+          "cumulative_cash": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Cumulative Cash",
+            "type": "array"
+          },
+          "drawdown_cash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Drawdown Cash"
+          },
+          "expectancy_cash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expectancy Cash"
+          },
+          "missing_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "NO_SETTLEMENT",
+                  "NO_LOSS"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Missing Reason"
+          },
+          "not_settled": {
+            "title": "Not Settled",
+            "type": "integer"
+          },
+          "portfolio": {
+            "$ref": "#/components/schemas/Portfolio"
+          },
+          "profit_factor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profit Factor"
+          },
+          "settled": {
+            "title": "Settled",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "portfolio",
+          "settled",
+          "not_settled",
+          "cumulative_cash",
+          "drawdown_cash",
+          "expectancy_cash",
+          "profit_factor",
+          "missing_reason"
+        ],
+        "title": "Journal",
         "type": "object"
       },
       "Landscape": {
@@ -1389,6 +1875,53 @@
           "spread_ticks"
         ],
         "type": "string"
+      },
+      "ModelCard": {
+        "properties": {
+          "budget": {
+            "title": "Budget",
+            "type": "string"
+          },
+          "digest": {
+            "title": "Digest",
+            "type": "string"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "output_limit": {
+            "title": "Output Limit",
+            "type": "integer"
+          },
+          "prompts": {
+            "items": {
+              "$ref": "#/components/schemas/PromptPin"
+            },
+            "title": "Prompts",
+            "type": "array"
+          },
+          "provider": {
+            "const": "MOCK",
+            "title": "Provider",
+            "type": "string"
+          },
+          "timeout_seconds": {
+            "title": "Timeout Seconds",
+            "type": "number"
+          }
+        },
+        "required": [
+          "provider",
+          "model",
+          "digest",
+          "budget",
+          "output_limit",
+          "timeout_seconds",
+          "prompts"
+        ],
+        "title": "ModelCard",
+        "type": "object"
       },
       "ModelProbability": {
         "additionalProperties": false,
@@ -1545,6 +2078,13 @@
             "title": "Kind",
             "type": "string"
           },
+          "lag": {
+            "default": 0,
+            "maximum": 64.0,
+            "minimum": 0.0,
+            "title": "Lag",
+            "type": "integer"
+          },
           "metric": {
             "$ref": "#/components/schemas/Metric"
           },
@@ -1575,6 +2115,18 @@
       "Observation": {
         "additionalProperties": false,
         "properties": {
+          "capture_started_utc": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Capture Started Utc"
+          },
           "capture_state": {
             "enum": [
               "CONNECTED",
@@ -1630,6 +2182,21 @@
             ],
             "title": "Last Tick Server Msc"
           },
+          "observation_lane": {
+            "anyOf": [
+              {
+                "enum": [
+                  "recent",
+                  "contiguous"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observation Lane"
+          },
           "observed_rows_with_overlap": {
             "minimum": 0.0,
             "title": "Observed Rows With Overlap",
@@ -1639,6 +2206,18 @@
             "minimum": 0.0,
             "title": "Replicated Batches",
             "type": "integer"
+          },
+          "terminal_quote_label_ms": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Terminal Quote Label Ms"
           },
           "transfer_utc": {
             "anyOf": [
@@ -1668,6 +2247,27 @@
               }
             ],
             "title": "Windows Free Bytes"
+          },
+          "windows_minus_core_ms": {
+            "anyOf": [
+              {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "integer"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Windows Minus Core Ms"
           }
         },
         "required": [
@@ -1874,6 +2474,13 @@
         ],
         "type": "string"
       },
+      "Portfolio": {
+        "enum": [
+          "FIXED",
+          "ATR"
+        ],
+        "type": "string"
+      },
       "PortfolioMetrics": {
         "properties": {
           "mae_ticks": {
@@ -1973,6 +2580,32 @@
           "correlation_id"
         ],
         "title": "Problem",
+        "type": "object"
+      },
+      "PromptPin": {
+        "properties": {
+          "panel": {
+            "$ref": "#/components/schemas/Panel"
+          },
+          "role": {
+            "$ref": "#/components/schemas/AdvisoryRole"
+          },
+          "sha256": {
+            "title": "Sha256",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role",
+          "panel",
+          "version",
+          "sha256"
+        ],
+        "title": "PromptPin",
         "type": "object"
       },
       "Publication": {
@@ -2308,6 +2941,150 @@
           "codes"
         ],
         "title": "Recovery",
+        "type": "object"
+      },
+      "ReplayTrade": {
+        "additionalProperties": false,
+        "properties": {
+          "breakout_id": {
+            "title": "Breakout Id",
+            "type": "string"
+          },
+          "entry_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entry At"
+          },
+          "exit_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exit At"
+          },
+          "exit_ticks": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exit Ticks"
+          },
+          "fill_ticks": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fill Ticks"
+          },
+          "filled_lots": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Filled Lots"
+          },
+          "mae_ticks": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mae Ticks"
+          },
+          "mfe_ticks": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mfe Ticks"
+          },
+          "net_cash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net Cash"
+          },
+          "net_r": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net R"
+          },
+          "portfolio": {
+            "$ref": "#/components/schemas/Portfolio"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/ExitReason"
+          },
+          "rejection": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FillRejection"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "total_cost_cash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Cost Cash"
+          }
+        },
+        "required": [
+          "breakout_id",
+          "portfolio",
+          "reason"
+        ],
+        "title": "ReplayTrade",
         "type": "object"
       },
       "ResearchAcknowledgment": {
@@ -2861,6 +3638,51 @@
         "title": "RuleEvaluation",
         "type": "object"
       },
+      "RuleExperiment": {
+        "additionalProperties": false,
+        "properties": {
+          "fee_hundredths_each": {
+            "maximum": 10000.0,
+            "minimum": 0.0,
+            "title": "Fee Hundredths Each",
+            "type": "integer"
+          },
+          "max_deviation": {
+            "maximum": 10000.0,
+            "minimum": 0.0,
+            "title": "Max Deviation",
+            "type": "integer"
+          },
+          "reward_atr": {
+            "maximum": 20.0,
+            "minimum": 1.0,
+            "title": "Reward Atr",
+            "type": "integer"
+          },
+          "side": {
+            "$ref": "#/components/schemas/Side"
+          },
+          "slip_each": {
+            "maximum": 500.0,
+            "minimum": 0.0,
+            "title": "Slip Each",
+            "type": "integer"
+          },
+          "tape": {
+            "$ref": "#/components/schemas/RuleTape"
+          }
+        },
+        "required": [
+          "tape",
+          "side",
+          "slip_each",
+          "fee_hundredths_each",
+          "max_deviation",
+          "reward_atr"
+        ],
+        "title": "RuleExperiment",
+        "type": "object"
+      },
       "RuleGroup": {
         "additionalProperties": false,
         "properties": {
@@ -2887,6 +3709,172 @@
           "conditions"
         ],
         "title": "RuleGroup",
+        "type": "object"
+      },
+      "RuleReport": {
+        "additionalProperties": false,
+        "properties": {
+          "awaiting_exit_quotes": {
+            "title": "Awaiting Exit Quotes",
+            "type": "integer"
+          },
+          "engine": {
+            "const": "rule-next-v1",
+            "default": "rule-next-v1",
+            "title": "Engine",
+            "type": "string"
+          },
+          "fingerprint": {
+            "title": "Fingerprint",
+            "type": "string"
+          },
+          "ledgers": {
+            "items": {
+              "$ref": "#/components/schemas/Journal"
+            },
+            "title": "Ledgers",
+            "type": "array"
+          },
+          "missing_rules": {
+            "title": "Missing Rules",
+            "type": "integer"
+          },
+          "parameters": {
+            "$ref": "#/components/schemas/RuleExperiment"
+          },
+          "pending_entries": {
+            "title": "Pending Entries",
+            "type": "integer"
+          },
+          "provenance": {
+            "const": "SYNTHETIC",
+            "default": "SYNTHETIC",
+            "title": "Provenance",
+            "type": "string"
+          },
+          "rules": {
+            "$ref": "#/components/schemas/ResearchRules"
+          },
+          "strategy": {
+            "format": "uuid",
+            "title": "Strategy",
+            "type": "string"
+          },
+          "trades": {
+            "items": {
+              "$ref": "#/components/schemas/ReplayTrade"
+            },
+            "title": "Trades",
+            "type": "array"
+          }
+        },
+        "required": [
+          "ledgers",
+          "parameters",
+          "rules",
+          "strategy",
+          "fingerprint",
+          "trades",
+          "pending_entries",
+          "awaiting_exit_quotes",
+          "missing_rules"
+        ],
+        "title": "RuleReport",
+        "type": "object"
+      },
+      "RuleStep": {
+        "properties": {
+          "active": {
+            "title": "Active",
+            "type": "boolean"
+          },
+          "available_at": {
+            "format": "date-time",
+            "title": "Available At",
+            "type": "string"
+          },
+          "event": {
+            "enum": [
+              "ENTER",
+              "EXIT",
+              "WAIT",
+              "HOLD",
+              "MISSING"
+            ],
+            "title": "Event",
+            "type": "string"
+          },
+          "missing": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing",
+            "type": "array"
+          }
+        },
+        "required": [
+          "available_at",
+          "event",
+          "active",
+          "missing"
+        ],
+        "title": "RuleStep",
+        "type": "object"
+      },
+      "RuleTape": {
+        "additionalProperties": false,
+        "properties": {
+          "bars": {
+            "items": {
+              "$ref": "#/components/schemas/ClosedBar"
+            },
+            "maxItems": 512,
+            "minItems": 1,
+            "title": "Bars",
+            "type": "array"
+          },
+          "through": {
+            "format": "date-time",
+            "title": "Through",
+            "type": "string"
+          }
+        },
+        "required": [
+          "through",
+          "bars"
+        ],
+        "title": "RuleTape",
+        "type": "object"
+      },
+      "RuleTapeResult": {
+        "properties": {
+          "provenance": {
+            "enum": [
+              "SYNTHETIC",
+              "UNVERIFIED_DST"
+            ],
+            "title": "Provenance",
+            "type": "string"
+          },
+          "research_only": {
+            "const": true,
+            "default": true,
+            "title": "Research Only",
+            "type": "boolean"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/RuleStep"
+            },
+            "title": "Steps",
+            "type": "array"
+          }
+        },
+        "required": [
+          "provenance",
+          "steps"
+        ],
+        "title": "RuleTapeResult",
         "type": "object"
       },
       "Run": {
@@ -2926,6 +3914,16 @@
             "const": "SYNTHETIC",
             "default": "SYNTHETIC",
             "title": "Provenance",
+            "type": "string"
+          },
+          "sampler": {
+            "default": "sequential",
+            "enum": [
+              "sequential",
+              "optuna_grid",
+              "optuna_rules"
+            ],
+            "title": "Sampler",
             "type": "string"
           },
           "seed": {
@@ -2971,6 +3969,16 @@
             "title": "Candidates",
             "type": "integer"
           },
+          "experiment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RuleExperiment"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -2982,6 +3990,16 @@
               "grid"
             ],
             "title": "Mode",
+            "type": "string"
+          },
+          "sampler": {
+            "default": "sequential",
+            "enum": [
+              "sequential",
+              "optuna_grid",
+              "optuna_rules"
+            ],
+            "title": "Sampler",
             "type": "string"
           },
           "seed": {
@@ -3150,6 +4168,13 @@
         "title": "SessionStatus",
         "type": "object"
       },
+      "Side": {
+        "enum": [
+          "LONG",
+          "SHORT"
+        ],
+        "type": "string"
+      },
       "SignalDocument": {
         "additionalProperties": false,
         "properties": {
@@ -3180,6 +4205,11 @@
             "default": 1,
             "title": "Schema Version",
             "type": "integer"
+          },
+          "share_scanner": {
+            "default": false,
+            "title": "Share Scanner",
+            "type": "boolean"
           },
           "side": {
             "enum": [
@@ -3260,6 +4290,11 @@
             "default": 1,
             "title": "Schema Version",
             "type": "integer"
+          },
+          "share_scanner": {
+            "default": false,
+            "title": "Share Scanner",
+            "type": "boolean"
           },
           "side": {
             "enum": [
@@ -3368,6 +4403,13 @@
             "const": "structure",
             "title": "Kind",
             "type": "string"
+          },
+          "lag": {
+            "default": 0,
+            "maximum": 64.0,
+            "minimum": 0.0,
+            "title": "Lag",
+            "type": "integer"
           }
         },
         "required": [
@@ -4859,6 +5901,28 @@
         "summary": "Research Export"
       }
     },
+    "/v1/workspace/ai/registry": {
+      "get": {
+        "operationId": "model_registry_v1_workspace_ai_registry_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ModelCard"
+                  },
+                  "title": "Response Model Registry V1 Workspace Ai Registry Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Model Registry"
+      }
+    },
     "/v1/workspace/ai/runs": {
       "get": {
         "operationId": "ai_runs_v1_workspace_ai_runs_get",
@@ -5988,6 +7052,156 @@
           }
         },
         "summary": "Evaluate Strategy"
+      }
+    },
+    "/v1/workspace/strategies/{key}/experiment": {
+      "post": {
+        "operationId": "strategy_experiment_v1_workspace_strategies__key__experiment_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RuleExperiment"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuleReport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Strategy Experiment"
+      }
+    },
+    "/v1/workspace/strategies/{key}/history": {
+      "post": {
+        "operationId": "strategy_history_v1_workspace_strategies__key__history_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HistoryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HistoryReport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Strategy History"
+      }
+    },
+    "/v1/workspace/strategies/{key}/replay": {
+      "post": {
+        "operationId": "replay_strategy_v1_workspace_strategies__key__replay_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RuleTape"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuleTapeResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Replay Strategy"
       }
     },
     "/v1/workspace/strategies/{source}/restore": {

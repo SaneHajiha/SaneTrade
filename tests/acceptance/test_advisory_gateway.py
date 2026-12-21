@@ -87,3 +87,49 @@ def test_synthetic_budget_denies_dispatch_and_schema_rejects_side_effects() -> N
         ).status
         == "BUDGET"
     )
+
+
+def test_synthetic_advisory_denies_private_inputs_and_unattributed_claims():
+    import pytest
+
+    for key, value in (
+        ("protected-holdout", "x"),
+        ("a", "otpauth://totp/example"),
+        ("a", "password=synthetic"),
+    ):
+        with pytest.raises(ValueError):
+            Evidence(key, NOW, value, "PUBLIC")
+    visible = Evidence("known", NOW, "SYNTHETIC", "SYNTHETIC")
+    for ids, text in (
+        ([], "نظر"),
+        (["known", "known"], "نظر"),
+        (["known"], "token=synthetic"),
+        (["known"], "  "),
+    ):
+        data = json.dumps(dict(stance="bull", statement_fa=text, evidence_ids=ids))
+
+        def local(request, data=data):
+            return Completion(data, MODEL.model_digest, Decimal("0.01"))
+
+        result = advise(
+            provider=local,
+            policy=MODEL,
+            prompt=PROMPT,
+            evidence=(visible,),
+            through=NOW,
+            role="bull",
+            used_cost=Decimal(0),
+        )
+        assert result.status == "INVALID" and result.cost > 0 and result.advisory is None
+
+    with pytest.raises(ValueError, match="categorical"):
+        advise(
+            provider=lambda _: pytest.fail(),
+            policy=MODEL,
+            prompt=PROMPT,
+            evidence=(visible,),
+            through=NOW,
+            role="judge",
+            reaction=("bull:free text", "bear:bear"),
+            used_cost=Decimal(0),
+        )

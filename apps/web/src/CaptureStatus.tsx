@@ -9,6 +9,9 @@ const labels = {
 }
 
 const reasons: Record<string, string> = {
+  tick_label_divergence: "تاریخ تیک با زمان دریافت بیش از ۳۶ ساعت فاصله دارد. بازیابی تاریخچه یا اختلاف ساعت را بررسی کنید.",
+  tick_label_missing: "برچسب زمانی تیک موجود نیست.",
+  open_market_quiet: "در بازهٔ باز بازار، دستهٔ تازه‌ای حاوی تیک نرسیده است.",
   transfer_stale: "مهلت انتقال به Core گذشته است",
   capture_stale: "مهلت heartbeat ضبط گذشته است",
   disk_headroom_low: "فضای ذخیره کم است",
@@ -18,10 +21,10 @@ const reasons: Record<string, string> = {
   invalid_projection: "قالب گزارش ضبط معتبر نیست",
 }
 
-export function CaptureStatus({ live, token, queueAllowed }: {
-  live: boolean; token: string; queueAllowed: boolean;
+export function CaptureStatus({ live, token, queueAllowed, onChange }: {
+  live: boolean; token: string; queueAllowed: boolean; onChange?: (v:Capture)=>void;
 }) {
-  const [capture, setCapture] = useState<Capture>({ status: "unavailable", reasons: [] })
+  const [capture, setCapture] = useState<Capture>({ status: "unavailable", reasons: [], tick_flow:"UNKNOWN",market:"UNKNOWN" })
   const [queue, setQueue] = useState<Operations["queue"]>(null)
   const [queueState, setQueueState] = useState<"idle" | "loading" | "ready" | "unavailable">("idle")
   const headers: HeadersInit = token ? { Authorization: "Bearer " + token } : {}
@@ -41,7 +44,14 @@ export function CaptureStatus({ live, token, queueAllowed }: {
   }
   useEffect(() => {
     let active = true
+    let generation=0
+    let received=-Infinity
+    function validate(value:Capture){
+      if(!value || !Object.prototype.hasOwnProperty.call(labels,value.status) || !Array.isArray(value.reasons)) throw new Error("capture format")
+      return value
+    }
     async function refresh() {
+      const current=++generation
       try {
         const reply = await fetch("/v1/capture-status", {
           headers: token ? { Authorization: "Bearer " + token } : {},
@@ -49,47 +59,64 @@ export function CaptureStatus({ live, token, queueAllowed }: {
         })
         if (!reply.ok) throw new Error("capture status")
         const value: Capture = await reply.json()
-        if (active) setCapture(value)
+        if (active && generation===current) setCapture(validate(value))
       } catch {
-        if (active) setCapture({ status: "unavailable", reasons: [] })
+        if (active && generation===current) setCapture({ status: "unavailable", reasons: [], tick_flow:"UNKNOWN",market:"UNKNOWN" })
       }
     }
     void refresh()
-    let timer: ReturnType<typeof setInterval> | undefined = setInterval(refresh, 15000)
+    // A connected socket can fall silent without a close frame.
+    const timer=setInterval(()=>{if(performance.now()-received>=20000)void refresh()},15000)
     const socket = live && location.protocol === "https:"
       ? new WebSocket(`wss://${location.host}/v1/live/capture-status`) : null
     if (socket) {
       socket.onmessage = event => {
         if (!active) return
-        clearInterval(timer)
-        timer = undefined
-        setCapture(JSON.parse(event.data) as Capture)
+        try{
+          const next=validate(JSON.parse(event.data))
+          received=performance.now()
+          generation++
+          setCapture(next)
+        }catch{
+          received=-Infinity
+          socket.close()
+        }
       }
       socket.onclose = () => {
-        if (active && timer === undefined) {
-          void refresh()
-          timer = setInterval(refresh, 15000)
-        }
+        received=-Infinity
+        if(active)void refresh()
       }
     }
     return () => { active = false; clearInterval(timer); socket?.close() }
   }, [live, token])
+  useEffect(()=>{onChange?.(capture)},[capture,onChange])
   const observed = capture.observation
   return (
     <section className="chart" aria-labelledby="capture-title">
       <h2 id="capture-title">ضبط و انتقال تیک</h2>
       <p>{labels[capture.status]}</p>
+      <p>{capture.tick_flow==="RECENT_BATCH"?"دستهٔ تیک تازه رسیده است. این شاهد پیوستگی کامل نیست.":
+        capture.tick_flow==="EXPECTED_PAUSE"?"بازهٔ تعطیلی مستند بازار":capture.tick_flow==="QUIET"?"دریافت تیک نیازمند بررسی است.":
+        "وضعیت جریان تیک نامشخص است. اتصال به‌تنهایی دریافت قیمت را ثابت نمی‌کند."}</p>
       {!!capture.reasons?.length && <ul>
         {capture.reasons.map(reason => <li key={reason}>{reasons[reason] ?? "وضعیت ضبط نیازمند بررسی است"}</li>)}
       </ul>}
       {observed && (
         <dl className="facts">
           <div><dt>ردیف خام با همپوشانی</dt><dd><bdi>{observed.observed_rows_with_overlap}</bdi></dd></div>
+          <div><dt>مسیر آخرین مشاهده</dt><dd>{observed.observation_lane==="recent"?"دریافت اخیر هم‌زمان با جبران تاریخچه":observed.observation_lane==="contiguous"?"دریافت پیوسته":"نامشخص"}</dd></div>
+          <div><dt>زمان آخرین مظنه در ترمینال، برچسب بروکر</dt><dd><bdi dir="ltr">{observed.terminal_quote_label_ms && observed.terminal_quote_label_ms<8.64e15?new Date(observed.terminal_quote_label_ms).toISOString().slice(0,-1).replace("T"," "):"—"}</bdi></dd></div>
+          <div><dt>شروع درخواست ضبط (UTC)</dt><dd><bdi>{observed.capture_started_utc ?? "—"}</bdi></dd></div>
           <div><dt>آخرین تیک، برچسب خام سرور (ms)</dt><dd><bdi>{observed.last_tick_server_msc ?? "—"}</bdi></dd></div>
           <div><dt>پنجره‌های نیازمند بررسی</dt><dd><bdi>{observed.unverified_windows}</bdi></dd></div>
           <div><dt>آخرین دریافت دستهٔ تیک</dt><dd><bdi>{observed.last_tick_batch_receipt_utc ?? "—"}</bdi></dd></div>
           <div><dt>آخرین انتقال به Core</dt><dd><bdi>{observed.transfer_utc ?? "—"}</bdi></dd></div>
           <div><dt>آخرین heartbeat ضبط</dt><dd><bdi>{observed.capture_utc ?? "—"}</bdi></dd></div>
+          <div><dt>دسته‌های منتقل‌شده</dt><dd>{observed.replicated_batches}</dd></div>
+          <div><dt>فضای آزاد Core</dt><dd dir="ltr">{(observed.core_free_bytes/2**30).toFixed(1)} GiB</dd></div>
+          <div><dt>فضای آزاد Windows</dt><dd dir="ltr">{observed.windows_free_bytes==null?"—":(observed.windows_free_bytes/2**30).toFixed(1)+" GiB"}</dd></div>
+          <div><dt>اختلاف ساعت Windows و Core</dt><dd>{observed.windows_minus_core_ms && capture.status!=="stale"
+            ? <bdi dir="ltr">[{observed.windows_minus_core_ms.join(", ")}] ms</bdi>:"اندازه‌گیری تازه نداریم"}</dd></div>
           <div><dt>زمان بروکر</dt><dd>تأییدنشده (DST)</dd></div>
         </dl>
       )}

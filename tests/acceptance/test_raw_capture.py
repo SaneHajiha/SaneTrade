@@ -74,3 +74,86 @@ def test_synthetic_heartbeat_has_one_current_row(tmp_path: Path) -> None:
         ("DISCONNECTED",)
     ]
     spool.close()
+
+
+def test_synthetic_recovery_separates_recent_and_contiguous_ranges(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from mt5_bridge_ro import capture_windows as driver
+
+    spool = Spool(tmp_path / "spool.db", 0)
+    spool.append(
+        source={"origin": "SYNTHETIC"},
+        received_utc="2026-03-16T12:00:00+00:00",
+        status="CAPTURED",
+        cursor=100,
+    )
+    calls = []
+
+    def record(mt5, spool, source, window, cursor, terminal):
+        calls.append((source["lane"], window, cursor))
+        return True
+
+    monkeypatch.setattr(driver, "authorize", lambda *_: 1)
+    monkeypatch.setattr(driver, "read_window", record)
+
+    class Stop(Exception):
+        pass
+
+    def pause(seconds):
+        if len(calls) >= 3:
+            raise Stop
+
+    monkeypatch.setattr(driver.time, "sleep", pause)
+    api = SimpleNamespace(
+        initialize=lambda *a, **kw: True, symbol_info_tick=lambda _: SimpleNamespace(time=5000)
+    )
+    with pytest.raises(Stop):
+        driver.capture(api, SimpleNamespace(terminal=tmp_path), spool)
+    assert calls == [
+        ("recent", Window(4940, 4999), None),
+        ("backfill", Window(91, 210), 100),
+        ("backfill", Window(91, 210), 100),
+    ]
+    assert spool.cursor() == 100
+    spool.close()
+
+
+def test_recent_timeout_does_not_starve_recovery(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from mt5_bridge_ro import capture_windows as driver
+
+    spool = Spool(tmp_path / "sample.db", 0)
+    spool.append(
+        source={"origin": "SYNTHETIC"},
+        received_utc="2026-03-16T12:00:00+00:00",
+        status="CAPTURED",
+        cursor=100,
+    )
+    calls = []
+
+    def record(mt5, spool, source, window, cursor, terminal):
+        calls.append(source["lane"])
+        if source["lane"] == "recent":
+            raise ConnectionError
+        return True
+
+    monkeypatch.setattr(driver, "authorize", lambda *_: 1)
+    monkeypatch.setattr(driver, "read_window", record)
+
+    class Stop(Exception):
+        pass
+
+    def pause(seconds):
+        raise Stop
+
+    monkeypatch.setattr(driver.time, "sleep", pause)
+    api = SimpleNamespace(
+        initialize=lambda *a, **kw: True, symbol_info_tick=lambda _: SimpleNamespace(time=5000)
+    )
+    with pytest.raises(Stop):
+        driver.capture(api, SimpleNamespace(terminal=tmp_path), spool)
+    assert calls == ["recent", "backfill"]
+    assert spool.cursor() == 100
+    spool.close()

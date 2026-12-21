@@ -11,6 +11,7 @@ from typing import Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from packages.data.content_policy import private_content
 from packages.data.timebase import utc
 
 type AdvisoryRole = Literal[
@@ -60,6 +61,8 @@ class Evidence:
     def __post_init__(self) -> None:
         if not re.fullmatch(r"[a-zA-Z0-9._-]{1,48}", self.key) or len(self.text) > 4000:
             raise ValueError("Invalid evidence envelope")
+        if private_content(self.text) or re.search(r"(?i)(?:^|[_.-])holdout(?:$|[_.-])", self.key):
+            raise ValueError("Restricted evidence")
         if self.source not in ("SYNTHETIC", "PUBLIC"):
             raise ValueError("The advisory gateway accepts only public or synthetic evidence")
         object.__setattr__(self, "available_at", utc(self.available_at))
@@ -72,7 +75,7 @@ class Prompt:
     text: str
 
     def __post_init__(self) -> None:
-        if not self.version or len(self.text) > 6000:
+        if not self.version or len(self.text) > 6000 or private_content(self.text):
             raise ValueError("Invalid prompt registry entry")
         if self.sha256 != hashlib.sha256(self.text.encode()).hexdigest():
             raise ValueError("Prompt fingerprint does not match the registry")
@@ -179,7 +182,14 @@ def advise(
         return record("ABSTAIN")
     if len(known) > 16 or len({item.key for item in known}) != len(known):
         raise ValueError("Unbounded or ambiguous evidence inputs")
-    if len(reaction) > 3 or any(len(item) > 32 for item in reaction):
+    if reaction and (
+        role not in ("critic", "judge")
+        or len(reaction) != 2
+        or not all(
+            re.fullmatch(side + r":(?:bull|bear|neutral|abstain)", item)
+            for side, item in zip(("bull", "bear"), reaction, strict=True)
+        )
+    ):
         raise ValueError("Only bounded categorical opinions can enter the second round")
     deadline = clock() + policy.timeout_seconds
     try:
@@ -214,6 +224,13 @@ def advise(
         opinion = Advisory.model_validate_json(reply.text)
     except ValidationError:
         return record("INVALID", reply.cost, usage=usage)
-    if not set(opinion.evidence_ids).issubset({item.key for item in known}):
+    if (
+        (opinion.stance != "abstain" and not opinion.evidence_ids)
+        or len(set(opinion.evidence_ids)) != len(opinion.evidence_ids)
+        or not set(opinion.evidence_ids).issubset({item.key for item in known})
+        or not opinion.statement_fa.strip()
+        or private_content(opinion.statement_fa)
+        or re.search(r"[\x00-\x08\x0b-\x1f\x7f\u202a-\u202e\u2066-\u2069]", opinion.statement_fa)
+    ):
         return record("INVALID", reply.cost, usage=usage)
     return record("VALID", reply.cost, opinion, usage)

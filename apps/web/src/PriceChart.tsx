@@ -10,7 +10,7 @@ import type { components } from "./api-schema"
 export function PriceChart({ theme, session }: {
   theme: "dark" | "light"; session: components["schemas"]["LoginResult"] | null
 }) {
-  const [source, setSource] = useState(syntheticChart)
+  const [source, setSource] = useState(()=>session?{...syntheticChart,candles:[]}:syntheticChart)
   const [period, setPeriod] = useState<Period>("H4")
   const [filePeriod, setFilePeriod] = useState<Period>("M15")
   const [fileOffset, setFileOffset] = useState(0)
@@ -47,8 +47,8 @@ export function PriceChart({ theme, session }: {
         setPicked({ time: event.time, price: Number(price.toFixed(8)).toString() })
     })
     series.current = chart.addSeries(CandlestickSeries, {
-      upColor: "#2eaa89", downColor: "#d77958",
-      wickUpColor: "#2eaa89", wickDownColor: "#d77958", borderVisible: false,
+      upColor: "#22b589", downColor: "#eb687a",
+      wickUpColor: "#22b589", wickDownColor: "#eb687a", borderVisible: false,
     })
     markerPlugin.current = createSeriesMarkers(series.current, [])
     return () => {
@@ -65,10 +65,10 @@ export function PriceChart({ theme, session }: {
       timeZone: nativeClock ? "UTC" : zone, month: "short", day: "numeric", hour: "2-digit", minute: "2-digit",
     })
     const format = (time: Time) => typeof time === "number" ? timeLabel.format(time * 1000) : ""
-    const border = isDark ? "#33494a" : "#c2cfca"
+    const border = isDark ? "#233040" : "#c2cfca"
     api.current?.applyOptions({
       layout: {
-        background: { type: ColorType.Solid, color: isDark ? "#182527" : "#ffffff" },
+        background: { type: ColorType.Solid, color: isDark ? "#131b27" : "#ffffff" },
         textColor: isDark ? "#e7f2ef" : "#1b302e",
       },
       grid: { vertLines: { color: border }, horzLines: { color: border } },
@@ -194,12 +194,14 @@ export function PriceChart({ theme, session }: {
     finally { setLoading(false) }
   }
 
+  const shown=bars[(replay??bars.length)-1]
+  const displayPrice=(value:number)=>source.synthetic?value.toFixed(2):String(value)
   return (
     <section ref={section} className="chart price-chart" aria-labelledby="price-chart-title">
       <div className="chart-heading">
         <div>
           <h2 id="price-chart-title">نمودار کندلی</h2>
-          <p>{source.synthetic ? "نمونهٔ مصنوعی" : nativeClock
+          <p>{!bars.length?"از Core یا فایل شخصی داده بخوانید. نرخ زنده در این صفحه فعال نیست.":source.synthetic ? "نمونهٔ مصنوعی" : nativeClock
             ? "ساعت بومی بروکر • UNVERIFIED_DST • استفادهٔ پژوهشی و بصری"
             : coreSource ? "نمودار تأییدشدهٔ Core، UTC" : "پیش‌نمایش فایل محلی، بدون تأیید DST"}</p>
           {coreSource?.quality === "H4_CLOSE_AND_VOLUME_MISMATCH" &&
@@ -253,6 +255,11 @@ export function PriceChart({ theme, session }: {
           </select>
         </label>}
       </div>
+      {session && !bars.length && <button className="theme" type="button" onClick={()=>setSource(syntheticChart)}>نمایش نمونهٔ مصنوعی</button>}
+      {shown && <div dir="ltr" className="ohlc"><strong>{source.synthetic?"SYNTHETIC":coreSource?"XAUUSD.p":"LOCAL"}</strong>
+        <span>{period}</span><span>O {displayPrice(shown.open)}</span><span>H {displayPrice(shown.high)}</span>
+        <span>L {displayPrice(shown.low)}</span><span>C {displayPrice(shown.close)}</span>
+      </div>}
       <div ref={container} className="chart-surface" dir="ltr" data-testid="candlestick-chart" />
       <p data-testid="candle-summary">تعداد کندل‌ها <bdi dir="ltr">{bars.length}</bdi></p>
       <div className="chart-fields">

@@ -73,7 +73,10 @@ def tick(
     prefs: ChannelPreferences,
     capture: CaptureStatus,
     now: datetime,
+    fallback: Bot | None = None,
 ) -> str:
+    if not prefs.fallback_to_other:
+        fallback = None
     if not prefs.enabled:
         return "disabled"
     conn.execute("""
@@ -90,6 +93,12 @@ def tick(
         ).fetchall():
             if kind in active:
                 continue
+            if fallback:
+                conn.execute(
+                    "UPDATE notification_delivery SET state='expired' "
+                    "WHERE channel=? AND id=? AND state='queued'",
+                    (fallback.channel, key),
+                )
             conn.execute(
                 "DELETE FROM notification_active WHERE channel=? AND kind=?", (bot.channel, kind)
             )
@@ -115,7 +124,10 @@ def tick(
         enqueue(conn, bot, UUID(keys[kind]), kind)
     for kind, key in scheduled(prefs, now):
         enqueue(conn, bot, key, kind, capture.status)
-    return dispatch_one(conn, bot)
+    primary = dispatch_one(conn, bot, fallback=fallback)
+    if fallback:
+        dispatch_one(conn, fallback, standby_for=bot)
+    return primary
 
 
 def write_history(conn: sqlite3.Connection, path: Path) -> None:
@@ -181,8 +193,15 @@ def channel_tick(
     except (OSError, ValueError):
         print(f"{channel}: invitation provider unavailable", flush=True)
     if automatic and selection.enabled:
+        fallback = None
+        if selection.fallback_to_other:
+            secondary: Channel = "telegram" if channel == "bale" else "bale"
+            try:
+                fallback = load_bot(private / f"{secondary}.json", secondary)
+            except ValueError:
+                print("Standby destination unavailable", flush=True)
         with closing(open_queue(queue)) as delivery:
-            tick(delivery, bot, selection, capture, now)
+            tick(delivery, bot, selection, capture, now, fallback)
     if automatic:
         fan_out(database, bot, capture, now)
     for _ in range(10):

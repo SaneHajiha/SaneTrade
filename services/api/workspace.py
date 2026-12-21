@@ -4,6 +4,7 @@ import csv
 import hashlib
 import io
 import json
+import subprocess
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Literal, cast
@@ -20,12 +21,17 @@ from packages.strategy_core.research_rules import (
     ClosedObservation,
     ResearchRules,
     RuleEvaluation,
+    RuleTape,
+    RuleTapeResult,
     evaluate_rules,
+    replay_rules,
 )
+from packages.strategy_core.rule_experiment import RuleExperiment, RuleReport, run_experiment
 from packages.strategy_core.synthetic_workspace import simulate
-from services.api import research_jobs
+from services.api import optuna_pilot, research_jobs
 from services.api.audit import append_event
 from services.api.auth import Auth
+from services.api.history_replay import HistoryReport, HistoryRequest, history
 from services.api.managed_auth import Permission
 from services.api.owner_chart import ChartSnapshot, Dataset, Frame, chart
 from services.api.owner_fixtures import OwnerFixture, ReviewedFixture, list_fixtures, save_fixture
@@ -33,6 +39,8 @@ from services.api.settings import Settings
 from services.api.workspace_advisory import (
     CouncilRequest,
     CouncilResult,
+    ModelCard,
+    cards,
     council_history,
     run_council,
 )
@@ -83,11 +91,27 @@ class RunRequest(BaseModel):
     id: UUID
     strategy_id: UUID
     mode: Literal["replay", "grid"]
+    sampler: Literal["sequential", "optuna_grid", "optuna_rules"] = "sequential"
+    experiment: RuleExperiment | None = None
     seed: int = Field(ge=0, le=2**31 - 1)
     candidates: int = Field(ge=1, le=1000)
 
     @model_validator(mode="after")
     def replay_size(self) -> "RunRequest":
+        if self.sampler == "optuna_rules":
+            if self.mode != "grid" or self.candidates != 20 or self.experiment is None:
+                raise ValueError("Rule trials require an explicit tape and full grid")
+            tape = self.experiment.tape
+            if (
+                len(tape.bars) > 128
+                or tape.bars[0].provenance != "SYNTHETIC"
+                or tape.through != tape.bars[-1].available_at
+            ):
+                raise ValueError("Bounded synthetic replay required")
+        elif self.experiment is not None:
+            raise ValueError("Unexpected tape")
+        if self.sampler == "optuna_grid" and (self.mode != "grid" or self.candidates > 100):
+            raise ValueError("Bounded Optuna pilot requires 1..100 grid candidates")
         if self.mode == "replay" and self.candidates != 1:
             raise ValueError("A replay has exactly one candidate")
         return self
@@ -130,6 +154,7 @@ class Run(BaseModel):
     id: UUID
     strategy_id: UUID
     mode: Literal["replay", "grid"]
+    sampler: Literal["sequential", "optuna_grid", "optuna_rules"] = "sequential"
     status: Literal["queued", "running", "cancelled", "failed", "done"]
     seed: int
     position: int
@@ -274,7 +299,45 @@ def restore_strategy(request: Request, source: UUID, body: RestoreDraft) -> Vers
 def evaluate_strategy(
     request: Request, key: UUID, observation: ClosedObservation
 ) -> RuleEvaluation:
-    with _engine(request, READERS, {"strategies", "strategy_write"}).connect() as conn:
+    return evaluate_rules(_read_rules(request, key), observation)
+
+
+@router.post("/strategies/{key}/replay", response_model=RuleTapeResult)
+def replay_strategy(request: Request, key: UUID, tape: RuleTape) -> RuleTapeResult:
+    _engine(request, WRITERS, {"backtest_execute"})
+    return replay_rules(_read_rules(request, key), tape)
+
+
+@router.post("/strategies/{key}/history", response_model=HistoryReport)
+def strategy_history(request: Request, key: UUID, body: HistoryRequest) -> HistoryReport:
+    if getattr(request.state, "verified_role", None) != "owner" or _owner(request) is not None:
+        raise HTTPException(403, "workspace_forbidden")
+    _engine(request, {"owner"}, {"backtest_execute"})
+    settings: Settings = request.app.state.settings
+    root = settings.owner_research_chart_root
+    if not root:
+        raise HTTPException(503, "research_chart_unconfigured")
+    rules = _read_rules(request, key)
+    try:
+        return history(root, key, rules, body)
+    except (ValueError, TypeError, OverflowError, OSError) as exc:
+        raise HTTPException(422, "research_history_invalid") from exc
+
+
+@router.post("/strategies/{key}/experiment", response_model=RuleReport)
+def strategy_experiment(request: Request, key: UUID, body: RuleExperiment) -> RuleReport:
+    _engine(request, WRITERS, {"backtest_execute"})
+    rules = _read_rules(request, key)
+    try:
+        return run_experiment(key, rules, body)
+    except ValueError as exc:
+        raise HTTPException(422, "invalid_rule_experiment") from exc
+
+
+def _read_rules(request: Request, key: UUID) -> ResearchRules:
+    with _engine(
+        request, READERS, {"strategies", "strategy_write", "backtest_execute"}
+    ).connect() as conn:
         value = conn.scalar(
             text(
                 "SELECT spec FROM workspace_scoped_strategies WHERE id=:id "
@@ -287,7 +350,7 @@ def evaluate_strategy(
     rules = Draft.model_validate(value).rules
     if rules is None:
         raise HTTPException(409, "research_rules_missing")
-    return evaluate_rules(rules, observation)
+    return rules
 
 
 def _runs(
@@ -299,7 +362,9 @@ def _runs(
 ) -> list[Run]:
     rows = conn.execute(
         text("""
-            SELECT r.id,r.strategy_id,r.mode,r.candidates,j.status,j.seed,j.position,j.checkpoint
+            SELECT r.id,r.strategy_id,r.mode,r.candidates,j.status,j.seed,j.position,
+              j.checkpoint->'best' AS best,
+              COALESCE(j.checkpoint->>'sampler','sequential') AS sampler
             FROM workspace_scoped_runs r JOIN research_jobs j ON j.id=r.id
             WHERE (CAST(:id AS uuid) IS NULL OR r.id=:id)
               AND r.owner_login IS NOT DISTINCT FROM :owner AND r.mode=ANY(:modes)
@@ -307,7 +372,7 @@ def _runs(
         """),
         {"id": key, "owner": owner, "modes": list(modes)},
     ).mappings()
-    return [Run(**row, best=row["checkpoint"].get("best")) for row in rows]
+    return [Run(**row) for row in rows]
 
 
 def _find(conn: Connection, key: UUID, *, owner: str | None = None) -> Run:
@@ -376,6 +441,9 @@ def run_report(request: Request, key: UUID, kind: Literal["json", "csv"]) -> Res
     if result.status != "done" or result.best is None:
         raise HTTPException(409, "run_result_unavailable")
     report = result.model_dump(mode="json")
+    if result.sampler == "optuna_rules":
+        report["objective"] = "SUM_SETTLED_R_REQUIRE_ALL_SETTLED"
+        report["reward_atr"] = result.best.candidate
     report["aggregate_metrics_unavailable"] = [
         "win_rate",
         "profit_factor",
@@ -384,7 +452,9 @@ def run_report(request: Request, key: UUID, kind: Literal["json", "csv"]) -> Res
         "sharpe",
         "calmar",
     ]
-    report["aggregate_metrics_reason"] = "SINGLE_FIXTURE_PER_PORTFOLIO"
+    report["aggregate_metrics_reason"] = (
+        "RULE_GRID_SUMMARY" if result.sampler == "optuna_rules" else "SINGLE_FIXTURE_PER_PORTFOLIO"
+    )
     filename = f"sanetrade-research-{key}.{kind}"
     headers = {
         "Content-Disposition": f'attachment; filename="{filename}"',
@@ -416,16 +486,58 @@ def run_report(request: Request, key: UUID, kind: Literal["json", "csv"]) -> Res
     return Response("\ufeff" + stream.getvalue(), media_type="text/csv", headers=headers)
 
 
+def _rule_hash(key: UUID, seed: int, rules: ResearchRules, body: RuleExperiment) -> str:
+    data = [
+        "rule-grid-v1",
+        str(key),
+        seed,
+        rules.model_dump(mode="json"),
+        body.model_dump(mode="json"),
+    ]
+    return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
+
+
+def _rule_score(report: RuleReport) -> Score:
+    def total(portfolio: str) -> Decimal | None:
+        values = [x.net_r for x in report.trades if x.portfolio == portfolio]
+        if not values or any(x is None for x in values):
+            return None
+        return sum((x for x in values if x is not None), Decimal(0))
+
+    return Score(
+        candidate=report.parameters.reward_atr, fixed_net_r=total("FIXED"), atr_net_r=total("ATR")
+    )
+
+
 @router.post("/runs", response_model=Run, status_code=201)
 def submit_run(request: Request, run: RunRequest) -> Run:
     owner = _owner(request)
     if owner is not None:
         run = run.model_copy(update={"id": uuid5(NAMESPACE_URL, f"workspace:{owner}:{run.id}")})
-    with _engine(request, WRITERS, {MODE_EXECUTE[run.mode]}).begin() as conn:
+    engine = _engine(request, WRITERS, {MODE_EXECUTE[run.mode]})
+    rule_hash = None
+    if run.experiment is not None:
+        _engine(request, WRITERS, {"backtest_execute"})
+        rules = _read_rules(request, run.strategy_id)
+        try:
+            run_experiment(run.strategy_id, rules, run.experiment)
+        except ValueError as exc:
+            raise HTTPException(422, "invalid_rule_experiment") from exc
+        rule_hash = _rule_hash(run.strategy_id, run.seed, rules, run.experiment)
+    with engine.begin() as conn:
         conn.execute(text("SELECT pg_advisory_xact_lock(239007)"))
         existing = _runs(conn, run.id, owner=owner, modes=(run.mode,))
         if existing:
-            if any(getattr(existing[0], k) != v for k, v in run.model_dump().items()):
+            if any(
+                getattr(existing[0], k) != v
+                for k, v in run.model_dump(exclude={"experiment"}).items()
+            ) or (
+                rule_hash
+                and rule_hash
+                != conn.scalar(
+                    text("SELECT input_sha256 FROM research_jobs WHERE id=:key"), {"key": run.id}
+                )
+            ):
                 raise HTTPException(409, "run_identity_conflict")
             return existing[0]
         spec = conn.scalar(
@@ -437,8 +549,12 @@ def submit_run(request: Request, run: RunRequest) -> Run:
         )
         if spec is None:
             raise HTTPException(404, "strategy_missing")
-        if Draft.model_validate(spec).rules is not None:
+        if Draft.model_validate(spec).rules is not None and not rule_hash:
             raise HTTPException(409, "rule_draft_requires_policy_runner")
+        if run.sampler != "sequential" and (
+            request.app.state.settings.production_sessions or optuna_pilot.runtime() is None
+        ):
+            raise HTTPException(503, "pilot_unavailable")
         queued = conn.execute(
             text("""
             SELECT count(*) total,count(*) FILTER (WHERE r.owner_login=:owner) own
@@ -455,7 +571,7 @@ def submit_run(request: Request, run: RunRequest) -> Run:
             ("synthetic-workspace-v1:" + run.model_dump_json(exclude={"id"})).encode()
         ).hexdigest()
         try:
-            research_jobs.submit(conn, run.id, fingerprint, run.seed)
+            research_jobs.submit(conn, run.id, rule_hash or fingerprint, run.seed)
         except ValueError:
             raise HTTPException(409, "run_identity_conflict") from None
         conn.execute(
@@ -472,6 +588,14 @@ def submit_run(request: Request, run: RunRequest) -> Run:
             ),
             {**run.model_dump(exclude={"seed"}), "owner": owner},
         )
+        if run.sampler != "sequential":
+            initial: dict[str, object] = {"sampler": run.sampler}
+            if run.experiment:
+                initial["experiment"] = run.experiment.model_dump(mode="json")
+            conn.execute(
+                text("UPDATE research_jobs SET checkpoint=CAST(:data AS jsonb) WHERE id=:id"),
+                {"data": json.dumps(initial), "id": run.id},
+            )
         append_event(conn, "workspace.run.submit", {"id": str(run.id), "actor": owner})
         return _find(conn, run.id, owner=owner)
 
@@ -508,13 +632,91 @@ def _process(engine: Engine, key: UUID, *, owner: str | None = None) -> Run:
                 {"id": run.strategy_id, "owner": owner},
             )
         )
-    end = min(run.candidates, lease.position + 25)
+    end = min(run.candidates, lease.position + (5 if run.sampler == "optuna_rules" else 25))
     best = run.best
     surfaces = TypeAdapter(list[CandidatePoint]).validate_python(
         lease.checkpoint.get("surface", [])
     )
-    for candidate in range(lease.position, end):
-        score = _score(draft, run.seed, candidate)
+    indices = list(range(lease.position, end))
+    objectives: dict[int, Score] = {}
+    if run.sampler == "optuna_rules":
+        try:
+            body = RuleExperiment.model_validate(lease.checkpoint["experiment"])
+            if (
+                not draft.rules
+                or len(surfaces) != lease.position
+                or lease.input_sha256 != _rule_hash(run.strategy_id, run.seed, draft.rules, body)
+            ):
+                raise ValueError("Rule input drift")
+            indices = TypeAdapter(list[int]).validate_json(
+                optuna_pilot.pilot_section(
+                    {
+                        "sampler": run.sampler,
+                        "history": lease.checkpoint.get("surface", []),
+                        "seed": run.seed,
+                        "end": end,
+                    }
+                ),
+                strict=True,
+            )
+            if (
+                len(indices) != end - lease.position
+                or len({p.index for p in surfaces}.union(indices)) != end
+                or not all(1 <= n <= 20 for n in indices)
+            ):
+                raise ValueError("Invalid rule grid")
+            for number in indices:
+                report = run_experiment(
+                    run.strategy_id, draft.rules, body.model_copy(update={"reward_atr": number})
+                )
+                objectives[number] = _rule_score(report)
+        except (KeyError, OSError, ValueError, subprocess.SubprocessError):
+            with engine.begin() as conn:
+                if not research_jobs.finish(conn, lease, {"reason": "rule_pilot_failed"}, "failed"):
+                    raise HTTPException(409, "run_lease_expired") from None
+                append_event(conn, "workspace.run.rule_pilot_failed", {"id": str(key)})
+                return _find(conn, key, owner=owner)
+    if run.sampler == "optuna_grid":
+        try:
+            if len(surfaces) != lease.position:
+                raise ValueError("Inconsistent pilot checkpoint")
+            batch = TypeAdapter(list[CandidatePoint]).validate_json(
+                optuna_pilot.pilot_section(
+                    {
+                        "seed": run.seed,
+                        "end": end,
+                        "history": lease.checkpoint.get("surface", []),
+                        "costs": draft.model_dump(
+                            include={"spread_ticks", "fee_minor", "atr_ticks"}
+                        ),
+                    }
+                )
+            )
+            indices = [point.index for point in batch]
+            if (
+                len(indices) != end - lease.position
+                or len({p.index for p in surfaces + batch}) != end
+            ):
+                raise ValueError("Repeated or incomplete trial batch")
+            for point in batch:
+                reference = _score(draft, run.seed, point.index)
+                if (reference.atr_net_r, reference.fixed_net_r) != (
+                    point.atr_net_r,
+                    point.fixed_net_r,
+                ):
+                    raise ValueError("Objective mismatch")
+        except (OSError, ValueError, subprocess.SubprocessError):
+            with engine.begin() as conn:
+                if not research_jobs.finish(conn, lease, {"reason": "pilot_failed"}, "failed"):
+                    raise HTTPException(409, "run_lease_expired") from None
+                append_event(conn, "workspace.run.pilot_failed", {"id": str(key)})
+                return _find(conn, key, owner=owner)
+    for candidate in indices:
+        score = (
+            objectives[candidate]
+            if run.sampler == "optuna_rules"
+            else _score(draft, run.seed, candidate)
+        )
         if run.mode == "grid":
             surfaces.append(
                 CandidatePoint(
@@ -527,13 +729,17 @@ def _process(engine: Engine, key: UUID, *, owner: str | None = None) -> Run:
             best = score
     payload: dict[str, object] = {
         "best": json.loads(best.model_dump_json()) if best is not None else None,
+        "sampler": run.sampler,
         "surface": [point.model_dump(mode="json") for point in surfaces],
     }
+    if run.sampler == "optuna_rules":
+        payload["experiment"] = lease.checkpoint["experiment"]
     with engine.begin() as conn:
         if not research_jobs.checkpoint(conn, lease, end, payload, lease_seconds=30):
             raise HTTPException(409, "run_lease_expired")
         if end == run.candidates:
-            research_jobs.finish(conn, lease, payload, "done")
+            if not research_jobs.finish(conn, lease, payload, "done"):
+                raise HTTPException(409, "run_lease_expired")
         else:
             conn.execute(
                 text(
@@ -558,6 +764,8 @@ def act(
         with engine.connect() as conn:
             run = _find(conn, key, owner=owner)
         _engine(request, WRITERS, {MODE_EXECUTE[run.mode]})
+        if run.sampler == "optuna_rules" and action != "cancel":
+            _engine(request, WRITERS, {"backtest_execute"})
         if action == "process":
             return _process(engine, key, owner=owner)
         with engine.begin() as conn:
@@ -585,6 +793,12 @@ def audit(request: Request) -> list[AuditRow]:
         ]
 
 
+@router.get("/ai/registry", response_model=list[ModelCard])
+def model_registry(request: Request) -> list[ModelCard]:
+    _engine(request, READERS, {"ai", "ai_execute"})
+    return cards()
+
+
 @router.get("/ai/runs", response_model=list[CouncilResult])
 def ai_runs(request: Request) -> list[CouncilResult]:
     with _engine(request, READERS, {"ai", "ai_execute"}).connect() as conn:
@@ -597,17 +811,19 @@ def ai_run(request: Request, body: CouncilRequest) -> CouncilResult:
     with _engine(request, WRITERS, {"ai_execute"}).begin() as conn:
         if owner is not None and body.panel != "research":
             raise HTTPException(403, "workspace_forbidden")
-        return run_council(conn, body.panel, owner=owner)
+        return run_council(conn, body.panel, owner=owner, scenario=body.scenario)
 
 
 @router.get("/signals", response_model=list[SignalRecord])
 def signals(request: Request) -> list[SignalRecord]:
-    with _engine(request, READERS).connect() as conn:
-        return signals_as_of(conn, datetime.now(UTC))
+    with _engine(request, READERS, {"scanner"}).connect() as conn:
+        return signals_as_of(conn, datetime.now(UTC), delegated=_member(request) is not None)
 
 
 @router.post("/signals", response_model=SignalRecord, status_code=201)
 def create_signal(request: Request, body: SignalDocument) -> SignalRecord:
+    if body.share_scanner and getattr(request.state, "verified_role", None) != "owner":
+        raise HTTPException(403, "workspace_forbidden")
     with _engine(request, WRITERS).begin() as conn:
         try:
             return publish(conn, body, datetime.now(UTC))

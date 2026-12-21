@@ -1,0 +1,212 @@
+"""Owner-only, ordinal replay of private xChief charts. No UTC or fill inference."""
+
+import hashlib
+import json
+from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
+from pathlib import Path
+from typing import Literal
+from uuid import UUID
+
+from pydantic import Field
+
+from packages.data.timebase import EventTimes
+from packages.strategy_core.events import BarClosed
+from packages.strategy_core.research_rules import (
+    ClosedObservation,
+    ResearchRules,
+    StrictModel,
+    evaluate_group,
+)
+from packages.strategy_core.runs import RunPolicy
+from packages.strategy_core.structure import StructurePolicy, StructureState, step_structure
+from services.api.owner_chart import PERIODS, Candle, Frame, chart
+
+# Observed xChief XAUUSD.p tick increment in the sanitized S1 snapshot.
+INCREMENT = Decimal("0.01")
+
+
+class HistoryRequest(StrictModel):
+    dataset: Literal["xchief-h4-native", "xchief-m1-derived"]
+    start: date
+    days: int = Field(strict=True, ge=1, le=32)
+    through_label: int | None = Field(default=None, strict=True, ge=1)
+    preset: Literal["A_G1_RESEARCH"]
+    run_count: int = Field(strict=True, ge=2, le=15)
+
+
+class HistoricalStep(StrictModel):
+    close_label_s: int
+    next_observed_label_s: int
+    open_ticks: int
+    high_ticks: int
+    low_ticks: int
+    close_ticks: int
+    lower_ticks: int | None
+    upper_ticks: int | None
+    events: list[str]
+    action: Literal["ENTER", "EXIT", "HOLD", "WAIT", "MISSING"]
+    missing: list[str]
+
+
+class HistoryReport(StrictModel):
+    strategy: UUID
+    request: HistoryRequest
+    rules: ResearchRules
+    timeframe: Frame
+    data_status: Literal["UNVERIFIED_DST"] = "UNVERIFIED_DST"
+    clock: Literal["SERVER_LABEL_ONLY"] = "SERVER_LABEL_ONLY"
+    quality: list[str]
+    snapshots: list[str]
+    source_hashes: list[str]
+    trace_sha256: str
+    steps: list[HistoricalStep]
+    gap_reset_count: int
+    interrupted_positions: int
+    research_only: Literal[True] = True
+
+
+def price(value: float) -> int:
+    ticks = Decimal(str(value)) / INCREMENT
+    if not ticks.is_finite() or ticks != ticks.to_integral_value() or not 0 < ticks <= 10**12:
+        raise ValueError("Off-grid price")
+    return int(ticks)
+
+
+def history(root: Path, key: UUID, rules: ResearchRules, body: HistoryRequest) -> HistoryReport:
+    period: Frame = "H4" if body.dataset == "xchief-h4-native" else "M1"
+    if period == "M1" and body.days != 1:
+        raise ValueError("M1 replay is limited to one file")
+    folder = root / body.dataset
+    if folder.is_symlink() or not folder.resolve().is_relative_to(root.resolve()):
+        raise ValueError("Unexpected chart root")
+    series: list[Candle] = []
+    snapshots = []
+    sources = set()
+    quality = set()
+    if (date.max - body.start).days < body.days - 1:
+        raise ValueError("End date out of range")
+    for offset in range(body.days):
+        day = body.start + timedelta(days=offset)
+        try:
+            snapshot = chart(folder, period, day, body.dataset)
+        except FileNotFoundError:
+            continue
+        if snapshot.time_basis != "UNVERIFIED_DST" or not snapshot.quality:
+            raise ValueError("Invalid provenance")
+        snapshots.append(snapshot.source_sha256)
+        sources.update(snapshot.input_sha256)
+        quality.add(snapshot.quality)
+        series.extend(
+            x
+            for x in snapshot.candles
+            if body.through_label is None or x.time <= body.through_label
+        )
+    if len(series) < 2:
+        raise ValueError("At least two successive observations required")
+    # Preset must be explicitly selected. Its parameters never change a baseline.
+    policy = StructurePolicy(
+        RunPolicy("A", body.run_count, Decimal("0.1"), "immediate_prev", True, None, None, False),
+        "G1",
+        "ignore",
+        "wick",
+        None,
+        None,
+        None,
+    )
+    state = StructureState()
+    past: list[ClosedObservation] = []
+    steps: list[HistoricalStep] = []
+    gaps = interrupted = 0
+    active = False
+    ranges: list[int] = []
+    previous: int | None = None
+    for i, (bar, following) in enumerate(zip(series, series[1:], strict=False)):
+        if following.time - bar.time != PERIODS[period]:
+            # No assumed session calendar or forward fill. Do not trade across holes.
+            gaps += 1
+            interrupted += int(active)
+            active = False
+            state = StructureState()
+            past.clear()
+            ranges.clear()
+            previous = None
+            continue
+        # The core uses ordered instants. Use an internal ordinal clock only.
+        at = datetime(2000, 1, 1, tzinfo=UTC) + timedelta(seconds=i + 1)
+        o, h, low, c = map(price, (bar.open, bar.high, bar.low, bar.close))
+        closed = BarClosed(EventTimes(at, at, at), at - timedelta(seconds=1), o, h, low, c)
+        state, events = step_structure(state, closed, policy, atr_ticks=None)
+        names = [e.kind for e in events]
+        if previous is not None:
+            ranges.append(max(h - low, abs(h - previous), abs(low - previous)))
+        previous = c
+        # Preserve unrounded SMA. Integer-only predicates cannot consume fractional ATR.
+        atr = None
+        if period == "H4" and len(ranges) >= 14:
+            total = sum(ranges[-14:])
+            if total % 14 == 0:
+                atr = total // 14
+        box = state.active
+        row = ClosedObservation(
+            provenance="UNVERIFIED_DST",
+            metrics={
+                "close_ticks": c,
+                "atr_ticks": atr,
+                "spread_ticks": None,
+                "box_height_ticks": box.upper - box.lower if box else None,
+            },
+            structure={
+                "bos": bool({"BOS", "BOS_OPPOSITE"}.intersection(names)),
+                "choch": "CHOCH_WARN" in names,
+                "mitigation": None if "MITIGATION_AMBIGUOUS" in names else "MITIGATION" in names,
+            },
+        )
+        check = evaluate_group(rules.exit if active else rules.entry, row, tuple(past[-64:]))
+        action: Literal["ENTER", "EXIT", "HOLD", "WAIT", "MISSING"]
+        if check.outcome == "MISSING":
+            action = "MISSING"
+        elif check.outcome == "MATCH":
+            action = "EXIT" if active else "ENTER"
+            active = not active
+        else:
+            action = "HOLD" if active else "WAIT"
+        past.append(row)
+        steps.append(
+            HistoricalStep(
+                close_label_s=bar.time + PERIODS[period],
+                next_observed_label_s=following.time,
+                open_ticks=o,
+                high_ticks=h,
+                low_ticks=low,
+                close_ticks=c,
+                lower_ticks=box.lower if box else None,
+                upper_ticks=box.upper if box else None,
+                events=names,
+                action=action,
+                missing=check.missing,
+            )
+        )
+    if not steps:
+        raise ValueError("Missing adjacent labels")
+    report = HistoryReport(
+        strategy=key,
+        request=body,
+        rules=rules,
+        timeframe=period,
+        quality=sorted(quality),
+        snapshots=snapshots,
+        source_hashes=sorted(sources),
+        trace_sha256="",
+        steps=steps,
+        gap_reset_count=gaps,
+        interrupted_positions=interrupted,
+    )
+    report.trace_sha256 = hashlib.sha256(
+        json.dumps(
+            report.model_dump(mode="json", exclude={"trace_sha256"}),
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode()
+    ).hexdigest()
+    return report

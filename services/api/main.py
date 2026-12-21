@@ -60,6 +60,7 @@ MANAGED_READ: dict[str, frozenset[Permission]] = {
     "/v1/research/synthetic-report/json": frozenset({"research"}),
     "/v1/research/synthetic-report/md": frozenset({"research"}),
     "/v1/workspace/signals": frozenset({"scanner"}),
+    "/v1/workspace/ai/registry": frozenset({"ai", "ai_execute"}),
     "/v1/data/chunks": frozenset({"data"}),
     "/v1/research/probability-readiness": frozenset({"research"}),
 }
@@ -85,7 +86,7 @@ def _scoped_research(path: str, method: str) -> bool:
         method == "POST"
         and fullmatch(
             rf"/v1/workspace/(runs/{identifier}/(process|cancel|resume)|"
-            rf"strategies/{identifier}/(restore|evaluate))",
+            rf"strategies/{identifier}/(restore|evaluate|replay))",
             path,
         )
         is not None

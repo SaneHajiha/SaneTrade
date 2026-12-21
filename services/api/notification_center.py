@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import Connection, Engine, text
 
 from services.api.audit import append_event
@@ -15,6 +15,7 @@ router = APIRouter(prefix="/v1/workspace/notifications")
 
 class ChannelPreferences(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    fallback_to_other: bool = False
     mt5_disconnect: bool = False
     recorder_stale: bool = False
     transfer_failure: bool = False
@@ -40,6 +41,13 @@ class NotificationPreferences(BaseModel):
     telegram: ChannelPreferences = Field(default_factory=ChannelPreferences)
     dispatch: Literal["INACTIVE", "ARMED"] = "INACTIVE"
     activation_available: bool = False
+
+    @model_validator(mode="after")
+    def standby(self) -> "NotificationPreferences":
+        for primary, other in ((self.bale, self.telegram), (self.telegram, self.bale)):
+            if primary.fallback_to_other and (not primary.enabled or other.enabled):
+                raise ValueError("Fallback requires one enabled primary and one standby")
+        return self
 
 
 class DeliveryRecord(BaseModel):
@@ -121,7 +129,8 @@ def update_selections(request: Request, body: NotificationPreferences) -> Notifi
             return status(request, current)
         if (
             any(
-                new.enabled and not old.enabled
+                (new.enabled and not old.enabled)
+                or (new.fallback_to_other and not old.fallback_to_other)
                 for new, old in ((body.bale, current.bale), (body.telegram, current.telegram))
             )
             and not request.app.state.settings.notification_activation_enabled

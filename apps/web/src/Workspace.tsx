@@ -1,3 +1,5 @@
+import { HistoryReplay } from "./HistoryReplay"
+import { Builder, Tape } from "./RuleBuilder"
 import { useEffect, useState } from "react"
 import type { FormEvent } from "react"
 import type { components } from "./api-schema"
@@ -37,6 +39,8 @@ async function request<T>(token: string, url: string, payload?: object): Promise
       422: "مقادیر فرم معتبر نیستند.",
       503: "پایگاه داده در دسترس نیست.",
     }
+    if(response.status===503 && (await response.json().catch(()=>({}))).detail==="pilot_unavailable")
+      throw new Error("محیط مجزای Optuna در این سرویس فعال نیست.")
     throw new Error(messages[response.status] || "درخواست انجام نشد.")
   }
   return response.json() as Promise<T>
@@ -46,17 +50,21 @@ function SignedWorkspace({ session }: { session: Session }) {
   const [versions, setVersions] = useState<Version[]>([])
   const [runs, setRuns] = useState<Run[]>([])
   const [audit, setAudit] = useState<Audit[]>([])
+  const [catalog,showModels]=useState<Schemas["ModelCard"][]>([])
   const [council, setCouncil] = useState<Council[]>([])
   const [signals, setSignals] = useState<Signal[]>([])
   const [error, setError] = useState("")
   const [busy, setBusy] = useState(false)
   const [loading, setLoading] = useState(true)
+  const [focus,choose]=useState("all")
+  const [failed,unavailable]=useState<string[]>([])
   const [reload, setReload] = useState(0)
   const [parent, setParent] = useState("")
   const [comparison, setComparison] = useState({ from: "", to: "" })
   const [imported, setImported] = useState<DraftParameters | null>(null)
   const [previousSignal, setPreviousSignal] = useState("")
   const [ruleCheck, setRuleCheck] = useState<Schemas["RuleEvaluation"] | null>(null)
+  const [pilot,pilotMode]=useState(false)
   const [type, setType] = useState<"replay" | "grid">("grid")
   const write = session.role === "owner" || session.role === "researcher"
   const inspectAudit = session.role === "owner" || session.role === "operator"
@@ -81,22 +89,25 @@ function SignedWorkspace({ session }: { session: Session }) {
   useEffect(() => {
     let active = true
     setLoading(true)
-    Promise.all([
-      strategies ? request<Version[]>(token, "/v1/workspace/strategies") : Promise.resolve([]),
-      runRead ? request<Run[]>(token, "/v1/workspace/runs") : Promise.resolve([]),
-      inspectAudit ? request<Audit[]>(token, "/v1/workspace/audit") : Promise.resolve([]),
-      aiRead ? request<Council[]>(token, "/v1/workspace/ai/runs") : Promise.resolve([]),
-      signalRead ? request<Signal[]>(token, "/v1/workspace/signals") : Promise.resolve([]),
-    ]).then(([found, jobs, journal, opinions, observed]) => {
-      if (!active) return
-      setVersions(found)
-      setRuns(jobs)
-      setAudit(journal)
-      setCouncil(opinions)
-      setSignals(observed)
-    }).catch(reason => {
-      if (active) setError(reason instanceof Error ? reason.message : "دریافت اطلاعات ناموفق بود.")
-    }).finally(() => { if (active) setLoading(false) })
+    const blocked:string[]=[]
+    async function readList<T>(allowed:boolean,url:string,label:string,save:(items:T[])=>void){
+      if(!allowed)return
+      try{
+        const items=await request<T[]>(token,"/v1/workspace/"+url)
+        if(!Array.isArray(items))throw new Error()
+        if(active)save(items)
+      }catch{
+        if(active){save([]);blocked.push(label);unavailable([...blocked])}
+      }
+    }
+    unavailable([])
+    void Promise.all([
+      readList<Version>(strategies,"strategies","نسخه‌ها",setVersions),
+      readList<Run>(runRead,"runs","اجراها",setRuns),
+      readList<Audit>(inspectAudit,"audit","ممیزی",setAudit),
+      readList<Council>(aiRead,"ai/runs","شورا",setCouncil),
+      readList<Signal>(signalRead,"signals","سیگنال‌ها",setSignals),
+    ]).finally(()=>{if(active)setLoading(false)})
     return () => { active = false }
   }, [token, strategies, runRead, aiRead, signalRead, inspectAudit, reload])
 
@@ -199,7 +210,7 @@ function SignedWorkspace({ session }: { session: Session }) {
     event.preventDefault()
     const data = new FormData(event.currentTarget)
     void mutate("/v1/workspace/runs", {
-      id: crypto.randomUUID(), mode: selectedMode, strategy_id: data.get("strategy"),
+      id: crypto.randomUUID(), mode: selectedMode, sampler:selectedMode==="grid" && pilot?"optuna_grid":"sequential", strategy_id: data.get("strategy"),
       seed: Number(data.get("seed")), candidates: selectedMode === "replay" ? 1 : Number(data.get("count")),
     })
   }
@@ -208,7 +219,10 @@ function SignedWorkspace({ session }: { session: Session }) {
     event.preventDefault()
     const data = new FormData(event.currentTarget)
     const at = Date.now()
+    const share=event.currentTarget.querySelector<HTMLInputElement>('[name="share_scanner"]')
+    if(share)share.checked=false
     void mutate("/v1/workspace/signals", {
+      share_scanner: data.has("share_scanner"),
       side: data.get("side"), entry_ticks: Number(data.get("entry")), stop_ticks: Number(data.get("stop")),
       target_ticks: Number(data.get("target")), available_at: new Date(at - 1000).toISOString(),
       expires_at: new Date(at + Number(data.get("ttl")) * 60_000).toISOString(),
@@ -217,9 +231,17 @@ function SignedWorkspace({ session }: { session: Session }) {
   }
 
   return <>
+    <div className="lab-switch" role="group" aria-label="نمای فضای پژوهش">
+      {([["all","همه",true],["strategies","نسخه‌ها و قواعد",strategies],["runs","بک‌تست و بهینه‌سازی",runRead],
+        ["signals","سیگنال و سناریو",signalRead],["ai","شورای پژوهش",aiRead],["audit","ممیزی",inspectAudit]] as const)
+        .map(([id,label,allowed])=>allowed&&<button type="button" key={id} aria-pressed={focus===id}
+          onClick={()=>choose(id)}>{label}</button>)}
+    </div>
+    {failed.length>0&&<p role="alert">دریافت این بخش‌ها ناموفق بود. دوباره به‌روزرسانی کنید. {failed.join("، ")}</p>}
     <button className="theme" type="button" onClick={() => { setError(""); setReload(i => i + 1) }}>به‌روزرسانی فهرست</button>
     {error && <p role="alert">{error}</p>}
     {loading && <p role="status">در حال دریافت فضای پژوهش</p>}
+    <div hidden={focus!=="all"&&focus!=="strategies"}>
     {strategies && <><h3>نسخه‌های استراتژی</h3>
     {draftWrite && <>
       <label>نسخهٔ مادر
@@ -240,8 +262,7 @@ function SignedWorkspace({ session }: { session: Session }) {
         <label>هزینهٔ مصنوعی، دهم واحد<input name="fee" type="number" min={0} max={10} defaultValue={initial?.fee_minor} required /></label>
         <label>ATR مصنوعی، Tick<input name="atr" type="number" min={2} max={8} defaultValue={initial?.atr_ticks} required /></label>
         <label>دلیل تغییر<input name="reason" maxLength={500} defaultValue={imported?.change_reason ?? ""} /></label>
-        <label>قواعد پژوهشی ورود و خروج (JSON، اختیاری)<textarea name="rules" maxLength={12000}
-          dir="ltr" rows={5} defaultValue={initial?.rules ? JSON.stringify(initial.rules, null, 2) : ""} /></label>
+        <Builder initial={initial?.rules}/>
         <button type="submit" disabled={busy}>ذخیرهٔ نسخه</button>
       </form>
     </>}
@@ -253,6 +274,10 @@ function SignedWorkspace({ session }: { session: Session }) {
         <td>{versions.find(found => found.id === item.parent_id)?.title ?? "—"}</td>
         <td>{item.change_reason || "—"}</td>
         <td><button type="button" onClick={() => exportDraft(item)}>خروجی JSON</button>
+          {item.rules && backtest && <Tape id={item.id} token={token} sweep={optimize?async data=>{
+            await request(token,"/v1/workspace/runs",data)
+            setReload(i=>i+1)
+          }:undefined}/>}
           {item.rules && <details><summary>ارزیابی قواعد روی یک مشاهده</summary>
             <form onSubmit={event => void checkRules(event, item.id)}>
               <label>مشاهدهٔ کندل بسته (JSON)<textarea required dir="ltr" name="observation" maxLength={6000}
@@ -270,7 +295,9 @@ function SignedWorkspace({ session }: { session: Session }) {
             }}>بازیابی به نسخهٔ تازه</button>}
         </td>
       </tr>)}</tbody>
-    </table></div> : !loading && <p>نسخه‌ای ذخیره نشده است.</p>}</>}
+    </table></div> : !loading && !failed.includes("نسخه‌ها") && <p>نسخه‌ای ذخیره نشده است.</p>}</>}
+    {session.role==="owner" && !delegated && versions.some(v=>v.rules) &&
+      <HistoryReplay versions={versions.filter(v=>v.rules)} token={token}/>}
     {strategies && versions.length > 1 && <details>
       <summary>اختلاف پارامترهای دو نسخه</summary>
       <div className="chart-fields">
@@ -303,6 +330,8 @@ function SignedWorkspace({ session }: { session: Session }) {
       {[...ruleCheck.entry.missing, ...ruleCheck.exit.missing].length > 0 &&
         <> · شاهد غایب <bdi>{[...new Set([...ruleCheck.entry.missing, ...ruleCheck.exit.missing])].join(", ")}</bdi></>}
     </p>}
+    </div>
+    <div hidden={focus!=="all"&&focus!=="runs"}>
     {runRead && <><h3>صف اجرای پژوهش</h3>
     {(backtest || optimize) && versions.some(item => !item.rules) && <form className="chart-fields" onSubmit={submit}>
       <label>نسخهٔ پژوهش<select name="strategy" required>
@@ -312,7 +341,12 @@ function SignedWorkspace({ session }: { session: Session }) {
         {optimize && <option value="grid">جست‌وجوی شبکه‌ای</option>}{backtest && <option value="replay">بک‌تست تک‌نمونه</option>}
       </select></label>
       <label>بذر آزمایش<input name="seed" type="number" min={0} max={2147483647} required /></label>
-      {selectedMode === "grid" && <label>تعداد ترکیب<input name="count" type="number" min={1} max={1000} required /></label>}
+      {selectedMode === "grid" && <>
+        <label>روش جست‌وجو<select value={pilot?"optuna":"sequential"} onChange={e=>pilotMode(e.target.value==="optuna")}>
+          <option value="sequential">ترتیبی</option><option value="optuna">Optuna Grid · پایلوت مصنوعی</option></select></label>
+        <label>تعداد ترکیب<input name="count" type="number" min={1} max={pilot?100:1000} required /></label>
+        {pilot && <p>تا ۱۰۰ ترکیب بدون تکرار. اجرای این روش به محیط پژوهشی جداگانه نیاز دارد.</p>}
+      </>}
       <button type="submit" disabled={busy}>ثبت اجرا</button>
     </form>}
     {runs.length ? <div className="scroll-table"><table>
@@ -320,9 +354,11 @@ function SignedWorkspace({ session }: { session: Session }) {
       <thead><tr><th scope="col">نسخه</th><th scope="col">وضعیت</th><th scope="col">پیشرفت</th><th scope="col">Fixed / ATR</th><th scope="col">کنترل</th></tr></thead>
       <tbody>{runs.map(run => <tr key={run.id}>
         <th scope="row">{versions.find(v => v.id === run.strategy_id)?.title ?? "نسخهٔ پژوهشی"}</th>
-        <td>{labels[run.status]}</td><td><progress aria-label="پیشرفت ترکیب‌ها" max={run.candidates} value={run.position} />
+        <td>{labels[run.status]} {run.sampler==="optuna_grid" && <bdi>Optuna</bdi>} {run.sampler==="optuna_rules" && <bdi>Optuna DSL</bdi>}</td><td><progress aria-label="پیشرفت ترکیب‌ها" max={run.candidates} value={run.position} />
           {" "}{format.format(run.position)} / {format.format(run.candidates)}</td>
         <td><bdi>{run.best?.fixed_net_r ?? "—"} / {run.best?.atr_net_r ?? "—"}</bdi>
+          {run.sampler==="optuna_rules" && <p>{run.best?"ضریب منتخب در نمونه "+run.best.candidate:
+            run.status==="done"?"نامزد با تسویهٔ کامل پیدا نشد":"هنوز نتیجهٔ قابل رتبه‌بندی نداریم"}</p>}
           {(run.best?.fixed || run.best?.atr) && <details>
             <summary>جزئیات سود، هزینه و حرکت قیمت</summary>
             {(["fixed", "atr"] as const).map(portfolio => {
@@ -345,12 +381,14 @@ function SignedWorkspace({ session }: { session: Session }) {
             <button type="button" onClick={() => void exportRun(run.id, "csv")}>گزارش اجرا CSV</button>
             <button type="button" onClick={() => void exportRun(run.id, "json")}>گزارش اجرا JSON</button>
           </>}
-          {run.mode === "grid" && run.position > 0 && <ResearchLandscape run={run.id} token={token} />}
+          {run.mode === "grid" && run.position > 0 && <ResearchLandscape rules={run.sampler==="optuna_rules"} run={run.id} token={token} />}
         </td>
       </tr>)}</tbody>
-    </table></div> : !loading && <p>اجرایی در صف ثبت نشده است.</p>}</>}
-    {signalRead && <section aria-label="سیگنال‌های پژوهشی">
+    </table></div> : !loading && !failed.includes("اجراها") && <p>اجرایی در صف ثبت نشده است.</p>}</>}
+    </div>
+    {signalRead && <section hidden={focus!=="all"&&focus!=="signals"} aria-label="سیگنال‌های پژوهشی">
       <h3>سیگنال‌های پژوهشی</h3>
+      <p>نمونه‌ی نمایشی · اسکن زندهٔ XAUUSD.p فعال نیست. این فهرست فقط سناریوهای مصنوعی ثبت‌شده را نشان می‌دهد.</p>
       {!delegated && write && <form className="chart-fields" onSubmit={signal}>
         <label>جایگزین سیگنال<select value={previousSignal} onChange={event => setPreviousSignal(event.target.value)}>
           <option value="">سیگنال جدید</option>
@@ -362,31 +400,49 @@ function SignedWorkspace({ session }: { session: Session }) {
         <label>حد ضرر، Tick<input name="stop" type="number" min={1} required /></label>
         <label>حد سود، Tick<input name="target" type="number" min={1} required /></label>
         <label>مهلت، دقیقه<input name="ttl" type="number" min={1} max={60} required /></label>
+        {session.role==="owner"&&<label><input name="share_scanner" type="checkbox"/>
+          نمایش همین نمونه برای کاربران دارای مجوز اسکنر</label>}
         <button type="submit" disabled={busy}>ثبت سیگنال مصنوعی</button>
       </form>}
       {signals.length ? <ul>{signals.map(item => <li key={item.id}>
         <SignalReview signal={item} owner={session.role === "owner" && !delegated} token={token} />
-      </li>)}</ul> : !loading && <p>سیگنال پژوهشی ثبت نشده است.</p>}
+      </li>)}</ul> : !loading && !failed.includes("سیگنال‌ها") && <p>سیگنال پژوهشی ثبت نشده است.</p>}
     </section>}
-    {aiRead && <section aria-label="شورای هوش مصنوعی">
+    {aiRead && <section hidden={focus!=="all"&&focus!=="ai"} aria-label="شورای هوش مصنوعی">
       <h3>شورای هوش مصنوعی</h3>
       <p>دفتر ارزیابی با ارائه‌دهندهٔ مصنوعی</p>
+      <button className="theme" type="button" disabled={busy} onClick={async()=>{
+        setBusy(true);setError("")
+        try{showModels(await request<Schemas["ModelCard"][]>(token,"/v1/workspace/ai/registry"))}
+        catch{setError("فهرست مدل‌ها در دسترس نیست.")}
+        finally{setBusy(false)}
+      }}>مدل‌ها و نسخهٔ دستورها</button>
+      {catalog.map(card=><details key={card.digest}>
+        <summary>{card.provider} · {format.format(card.prompts.length)} نقش · بودجه {card.budget}</summary>
+        <p><bdi>{card.model}</bdi> · سقف خروجی {card.output_limit} · مهلت {card.timeout_seconds} ثانیه</p>
+        <code dir="ltr">{card.digest}</code>
+        <ul>{card.prompts.map(pin=><li key={pin.role}><bdi>{pin.version}</bdi> · <code dir="ltr">{pin.sha256}</code></li>)}</ul>
+      </details>)}
       {aiWrite && <div className="chart-fields">
         {!delegated && <button type="button" disabled={busy} onClick={() => void mutate("/v1/workspace/ai/runs", { panel: "live" })}>اجرای شورای بازار روی نمونه</button>}
         <button type="button" disabled={busy} onClick={() => void mutate("/v1/workspace/ai/runs", { panel: "research" })}>اجرای شورای پژوهش روی نمونه</button>
+        <button type="button" className="theme" disabled={busy} onClick={()=>void mutate("/v1/workspace/ai/runs",{panel:"research",scenario:"missing_evidence"})}>آزمون نبود شاهد</button>
       </div>}
       {council.length ? council.map(item => <details key={item.id}>
         <summary>{item.panel === "live" ? "شورای بازار" : "شورای پژوهش"} · {format.format(item.records.length)} پاسخ · {format.format(item.rounds)} دور</summary>
+        {item.decision==="ABSTAIN" && <p>خودداری از صدور سیگنال · نقش غیرفعال {format.format(item.inactive?.length??0)}</p>}
+        <p>وضعیت نظرها {item.agreement==="disagreement"?"اختلاف":item.agreement==="agreement"?"توافق":"شاهد ناکافی"}</p>
         <ul>{item.records.map((record, index) => <li key={record.role + index}>
           <bdi>{record.role}</bdi> · {record.advisory?.statement_fa ?? "شاهد کافی نیست"}
+          <p><bdi>{record.prompt_version}</bdi> · هزینه {record.cost??"نامشخص"} · توکن ورودی و خروجی <bdi>{record.input_tokens??"—"} / {record.output_tokens??"—"}</bdi></p>
         </li>)}</ul>
-      </details>) : !loading && <p>ارزیابی ثبت نشده است.</p>}
+      </details>) : !loading && !failed.includes("شورا") && <p>ارزیابی ثبت نشده است.</p>}
     </section>}
-    {inspectAudit && <section aria-label="دفتر ممیزی">
+    {inspectAudit && <section hidden={focus!=="all"&&focus!=="audit"} aria-label="دفتر ممیزی">
       <h3>دفتر ممیزی</h3>
       {audit.length ? <ul>{audit.map(item => <li key={item.index}>
         <bdi>{item.action}</bdi> · {new Date(item.occurred_at).toLocaleString("fa-IR", { timeZone: "Asia/Tehran" })}
-      </li>)}</ul> : !loading && <p>رویدادی برای فضای پژوهش ثبت نشده است.</p>}
+      </li>)}</ul> : !loading && !failed.includes("ممیزی") && <p>رویدادی برای فضای پژوهش ثبت نشده است.</p>}
     </section>}
   </>
 }
