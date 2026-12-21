@@ -42,6 +42,9 @@ jobs:
           printf '::add-mask::%s\n' "$value"
           export SANETRADE_TEST_DATABASE_URL="postgresql+psycopg://sanetrade:$value@127.0.0.1:55432/sanetrade"
           make ci
+          # Local ephemeral auth, schema and charts. Never upload login or enrollment screens.
+          SANETRADE_REPLAY_SHOTS="$RUNNER_TEMP/sanetrade-replay" uv run --locked python -m tools.verify_workspace_browser
+          SANETRADE_SCREEN_DIR="$RUNNER_TEMP/sanetrade-layout" SANETRADE_CHECK_LAYOUT=1 uv run --locked python -m tools.verify_workspace_browser
       - name: Create manifest
         if: always() && hashFiles('evidence/G0-E/ci-results.json') != ''
         run: make evidence GATE=G0-E

@@ -31,8 +31,20 @@ test("isolated visual inventory", async ({page}) => {
       const heading = page.locator("#"+id+"-title")
       await expect(heading).toBeVisible()
       if (!await go.count()) await heading.evaluate(el=>el.closest("section")?.scrollIntoView())
-      if (process.env.SANETRADE_CHECK_LAYOUT)
+      if (process.env.SANETRADE_CHECK_LAYOUT) {
         expect.soft(await page.evaluate(()=>document.documentElement.scrollWidth), id).toBeLessThanOrEqual(width+1)
+        await expect(page.locator("html")).toHaveAttribute("dir","rtl")
+        await expect(page.locator("html")).toHaveAttribute("lang",/^fa/)
+        const unlabeled=await page.locator("button:visible,select:visible,input:visible,textarea:visible").evaluateAll(nodes=>
+          nodes.filter(node=>{
+            const field=node as HTMLInputElement
+            return !(node.hasAttribute("aria-label") || node.hasAttribute("title") ||
+              node.getAttribute("aria-labelledby")?.split(" ").some(id=>document.getElementById(id)?.textContent?.trim()) ||
+              (node.tagName==="BUTTON" && node.textContent?.trim()) ||
+              (field.labels && Array.from(field.labels).some(l=>l.textContent?.trim())))
+          }).map(n=>n.tagName+"#"+n.id))
+        expect.soft(unlabeled,id).toEqual([])
+      }
       if(id==="price-chart" && width===1440 && await go.count()) {
         await shot("empty-market")
         await page.getByRole("button",{name:"نمایش نمونهٔ مصنوعی"}).click()
