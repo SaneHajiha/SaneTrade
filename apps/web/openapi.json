@@ -691,6 +691,72 @@
         "title": "ChunkSummary",
         "type": "object"
       },
+      "ClosedBar": {
+        "additionalProperties": false,
+        "properties": {
+          "available_at": {
+            "format": "date-time",
+            "title": "Available At",
+            "type": "string"
+          },
+          "closed_at": {
+            "format": "date-time",
+            "title": "Closed At",
+            "type": "string"
+          },
+          "metrics": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/TickCount"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "propertyNames": {
+              "$ref": "#/components/schemas/Metric"
+            },
+            "title": "Metrics",
+            "type": "object"
+          },
+          "provenance": {
+            "enum": [
+              "SYNTHETIC",
+              "UNVERIFIED_DST"
+            ],
+            "title": "Provenance",
+            "type": "string"
+          },
+          "structure": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "propertyNames": {
+              "$ref": "#/components/schemas/StructuralFlag"
+            },
+            "title": "Structure",
+            "type": "object"
+          }
+        },
+        "required": [
+          "provenance",
+          "metrics",
+          "structure",
+          "closed_at",
+          "available_at"
+        ],
+        "title": "ClosedBar",
+        "type": "object"
+      },
       "ClosedObservation": {
         "additionalProperties": false,
         "properties": {
@@ -1544,6 +1610,13 @@
             "const": "numeric",
             "title": "Kind",
             "type": "string"
+          },
+          "lag": {
+            "default": 0,
+            "maximum": 64.0,
+            "minimum": 0.0,
+            "title": "Lag",
+            "type": "integer"
           },
           "metric": {
             "$ref": "#/components/schemas/Metric"
@@ -2889,6 +2962,101 @@
         "title": "RuleGroup",
         "type": "object"
       },
+      "RuleStep": {
+        "properties": {
+          "active": {
+            "title": "Active",
+            "type": "boolean"
+          },
+          "available_at": {
+            "format": "date-time",
+            "title": "Available At",
+            "type": "string"
+          },
+          "event": {
+            "enum": [
+              "ENTER",
+              "EXIT",
+              "WAIT",
+              "HOLD",
+              "MISSING"
+            ],
+            "title": "Event",
+            "type": "string"
+          },
+          "missing": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing",
+            "type": "array"
+          }
+        },
+        "required": [
+          "available_at",
+          "event",
+          "active",
+          "missing"
+        ],
+        "title": "RuleStep",
+        "type": "object"
+      },
+      "RuleTape": {
+        "additionalProperties": false,
+        "properties": {
+          "bars": {
+            "items": {
+              "$ref": "#/components/schemas/ClosedBar"
+            },
+            "maxItems": 512,
+            "minItems": 1,
+            "title": "Bars",
+            "type": "array"
+          },
+          "through": {
+            "format": "date-time",
+            "title": "Through",
+            "type": "string"
+          }
+        },
+        "required": [
+          "through",
+          "bars"
+        ],
+        "title": "RuleTape",
+        "type": "object"
+      },
+      "RuleTapeResult": {
+        "properties": {
+          "provenance": {
+            "enum": [
+              "SYNTHETIC",
+              "UNVERIFIED_DST"
+            ],
+            "title": "Provenance",
+            "type": "string"
+          },
+          "research_only": {
+            "const": true,
+            "default": true,
+            "title": "Research Only",
+            "type": "boolean"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/RuleStep"
+            },
+            "title": "Steps",
+            "type": "array"
+          }
+        },
+        "required": [
+          "provenance",
+          "steps"
+        ],
+        "title": "RuleTapeResult",
+        "type": "object"
+      },
       "Run": {
         "properties": {
           "best": {
@@ -3368,6 +3536,13 @@
             "const": "structure",
             "title": "Kind",
             "type": "string"
+          },
+          "lag": {
+            "default": 0,
+            "maximum": 64.0,
+            "minimum": 0.0,
+            "title": "Lag",
+            "type": "integer"
           }
         },
         "required": [
@@ -5988,6 +6163,56 @@
           }
         },
         "summary": "Evaluate Strategy"
+      }
+    },
+    "/v1/workspace/strategies/{key}/replay": {
+      "post": {
+        "operationId": "replay_strategy_v1_workspace_strategies__key__replay_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RuleTape"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuleTapeResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Replay Strategy"
       }
     },
     "/v1/workspace/strategies/{source}/restore": {

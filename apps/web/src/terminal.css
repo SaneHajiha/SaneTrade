@@ -117,3 +117,5 @@ nav svg,.matches svg{width:20px;flex:none}
   .intro p{width:100%}
   .ohlc{gap:.65rem}
 }
+
+.builder{flex-basis:100%}.builder input[type=number]{width:8rem}.builder .chart-fields{align-items:end}

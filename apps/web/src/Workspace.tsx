@@ -1,3 +1,4 @@
+import { Builder, Tape } from "./RuleBuilder"
 import { useEffect, useState } from "react"
 import type { FormEvent } from "react"
 import type { components } from "./api-schema"
@@ -240,8 +241,7 @@ function SignedWorkspace({ session }: { session: Session }) {
         <label>هزینهٔ مصنوعی، دهم واحد<input name="fee" type="number" min={0} max={10} defaultValue={initial?.fee_minor} required /></label>
         <label>ATR مصنوعی، Tick<input name="atr" type="number" min={2} max={8} defaultValue={initial?.atr_ticks} required /></label>
         <label>دلیل تغییر<input name="reason" maxLength={500} defaultValue={imported?.change_reason ?? ""} /></label>
-        <label>قواعد پژوهشی ورود و خروج (JSON، اختیاری)<textarea name="rules" maxLength={12000}
-          dir="ltr" rows={5} defaultValue={initial?.rules ? JSON.stringify(initial.rules, null, 2) : ""} /></label>
+        <Builder initial={initial?.rules}/>
         <button type="submit" disabled={busy}>ذخیرهٔ نسخه</button>
       </form>
     </>}
@@ -253,6 +253,7 @@ function SignedWorkspace({ session }: { session: Session }) {
         <td>{versions.find(found => found.id === item.parent_id)?.title ?? "—"}</td>
         <td>{item.change_reason || "—"}</td>
         <td><button type="button" onClick={() => exportDraft(item)}>خروجی JSON</button>
+          {item.rules && backtest && <Tape id={item.id} token={token}/>}
           {item.rules && <details><summary>ارزیابی قواعد روی یک مشاهده</summary>
             <form onSubmit={event => void checkRules(event, item.id)}>
               <label>مشاهدهٔ کندل بسته (JSON)<textarea required dir="ltr" name="observation" maxLength={6000}

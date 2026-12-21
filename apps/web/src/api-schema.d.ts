@@ -898,6 +898,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/workspace/strategies/{key}/replay": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Replay Strategy */
+        post: operations["replay_strategy_v1_workspace_strategies__key__replay_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/workspace/strategies/{source}/restore": {
         parameters: {
             query?: never;
@@ -1161,6 +1178,32 @@ export interface components {
             sha256: string;
             /** Tier */
             tier: ("T0" | "T1" | "T2") | null;
+        };
+        /** ClosedBar */
+        ClosedBar: {
+            /**
+             * Available At
+             * Format: date-time
+             */
+            available_at: string;
+            /**
+             * Closed At
+             * Format: date-time
+             */
+            closed_at: string;
+            /** Metrics */
+            metrics: {
+                [key: string]: components["schemas"]["TickCount"] | null;
+            };
+            /**
+             * Provenance
+             * @enum {string}
+             */
+            provenance: "SYNTHETIC" | "UNVERIFIED_DST";
+            /** Structure */
+            structure: {
+                [key: string]: boolean | null;
+            };
         };
         /** ClosedObservation */
         ClosedObservation: {
@@ -1497,6 +1540,11 @@ export interface components {
              * @enum {string}
              */
             kind: "numeric";
+            /**
+             * Lag
+             * @default 0
+             */
+            lag: number;
             metric: components["schemas"]["Metric"];
             /**
              * Op
@@ -1974,6 +2022,49 @@ export interface components {
             /** Conditions */
             conditions: components["schemas"]["Condition"][];
         };
+        /** RuleStep */
+        RuleStep: {
+            /** Active */
+            active: boolean;
+            /**
+             * Available At
+             * Format: date-time
+             */
+            available_at: string;
+            /**
+             * Event
+             * @enum {string}
+             */
+            event: "ENTER" | "EXIT" | "WAIT" | "HOLD" | "MISSING";
+            /** Missing */
+            missing: string[];
+        };
+        /** RuleTape */
+        RuleTape: {
+            /** Bars */
+            bars: components["schemas"]["ClosedBar"][];
+            /**
+             * Through
+             * Format: date-time
+             */
+            through: string;
+        };
+        /** RuleTapeResult */
+        RuleTapeResult: {
+            /**
+             * Provenance
+             * @enum {string}
+             */
+            provenance: "SYNTHETIC" | "UNVERIFIED_DST";
+            /**
+             * Research Only
+             * @default true
+             * @constant
+             */
+            research_only: true;
+            /** Steps */
+            steps: components["schemas"]["RuleStep"][];
+        };
         /** Run */
         Run: {
             best: components["schemas"]["Score"] | null;
@@ -2180,6 +2271,11 @@ export interface components {
              * @enum {string}
              */
             kind: "structure";
+            /**
+             * Lag
+             * @default 0
+             */
+            lag: number;
         };
         /** TestRequest */
         TestRequest: {
@@ -4088,6 +4184,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RuleEvaluation"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    replay_strategy_v1_workspace_strategies__key__replay_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RuleTape"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuleTapeResult"];
                 };
             };
             /** @description Validation Error */

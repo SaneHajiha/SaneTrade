@@ -117,3 +117,44 @@ def test_research_catalog_verifies_hash_before_counting(tmp_path: Path):
     assert (native.valid_snapshots, native.rejected_snapshots, native.candles) == (1, 1, 2)
     assert native.missing_slots_inside_snapshots == 1
     assert native.time_basis == "UNVERIFIED_DST" and derived.candles == 0
+
+
+def test_multi_bar_availability_prefix_and_causality():
+    from packages.strategy_core.research_rules import RuleTape, replay_rules
+
+    condition = {"kind": "numeric", "metric": "close_ticks", "op": "gt", "ticks": 5, "lag": 1}
+    group = {"conditions": [condition], "combine": "all"}
+    rules = ResearchRules.model_validate({"schema_version": 1, "entry": group, "exit": group})
+    bars = [
+        dict(
+            closed_at=f"2026-03-16T0{i}:00:00Z",
+            available_at=f"2026-03-16T0{i}:01:00Z",
+            metrics={"close_ticks": p},
+            structure={},
+            provenance="UNVERIFIED_DST",
+        )
+        for i, p in enumerate([8, 2, 9, 10])
+    ]
+    tape = RuleTape.model_validate(dict(bars=bars, through=bars[3]["available_at"]))
+    full = replay_rules(rules, tape)
+    assert [step.event for step in full.steps] == ["MISSING", "ENTER", "HOLD", "EXIT"]
+    for i in range(len(bars)):
+        cutoff = RuleTape.model_validate(dict(bars=bars, through=bars[i]["closed_at"]))
+        assert replay_rules(rules, cutoff).steps == full.steps[:i]
+    for bad in [
+        bars[::-1],
+        [bars[0]] * 2,
+        [bars[0], dict(bars[1], provenance="SYNTHETIC")],
+        [dict(bars[1], available_at=bars[0]["available_at"])],
+    ]:
+        with pytest.raises(ValidationError):
+            RuleTape.model_validate(dict(bars=bad, through=bars[-1]["available_at"]))
+    for invalid in [-1, 65, True]:
+        with pytest.raises(ValidationError):
+            ResearchRules.model_validate(
+                {
+                    "schema_version": 1,
+                    "entry": dict(group, conditions=[dict(condition, lag=invalid)]),
+                    "exit": group,
+                }
+            )

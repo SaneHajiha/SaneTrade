@@ -20,7 +20,10 @@ from packages.strategy_core.research_rules import (
     ClosedObservation,
     ResearchRules,
     RuleEvaluation,
+    RuleTape,
+    RuleTapeResult,
     evaluate_rules,
+    replay_rules,
 )
 from packages.strategy_core.synthetic_workspace import simulate
 from services.api import research_jobs
@@ -274,7 +277,19 @@ def restore_strategy(request: Request, source: UUID, body: RestoreDraft) -> Vers
 def evaluate_strategy(
     request: Request, key: UUID, observation: ClosedObservation
 ) -> RuleEvaluation:
-    with _engine(request, READERS, {"strategies", "strategy_write"}).connect() as conn:
+    return evaluate_rules(_read_rules(request, key), observation)
+
+
+@router.post("/strategies/{key}/replay", response_model=RuleTapeResult)
+def replay_strategy(request: Request, key: UUID, tape: RuleTape) -> RuleTapeResult:
+    _engine(request, WRITERS, {"backtest_execute"})
+    return replay_rules(_read_rules(request, key), tape)
+
+
+def _read_rules(request: Request, key: UUID) -> ResearchRules:
+    with _engine(
+        request, READERS, {"strategies", "strategy_write", "backtest_execute"}
+    ).connect() as conn:
         value = conn.scalar(
             text(
                 "SELECT spec FROM workspace_scoped_strategies WHERE id=:id "
@@ -287,7 +302,7 @@ def evaluate_strategy(
     rules = Draft.model_validate(value).rules
     if rules is None:
         raise HTTPException(409, "research_rules_missing")
-    return evaluate_rules(rules, observation)
+    return rules
 
 
 def _runs(
