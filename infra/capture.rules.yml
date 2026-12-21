@@ -3,18 +3,20 @@ groups:
   - name: sanetrade_capture
     interval: 60s
     rules:
-      - record: sanetrade:projection_success:ratio1h
+      - record: sanetrade:scrape_success:ratio1h
         expr: avg_over_time(up{job="sanetrade-private"}[1h])
+      - record: sanetrade:projection_success:ratio1h
+        expr: sum_over_time(sanetrade_capture_projection_available{job="sanetrade-private"}[1h]) / count_over_time(up{job="sanetrade-private"}[1h])
       - alert: SaneTradeScrapeUnavailable
         expr: absent(up{job="sanetrade-private"}) or up{job="sanetrade-private"} == 0
         for: 2m
         labels: {severity: critical}
       - alert: SaneTradeProjectionUnavailable
-        expr: absent(sanetrade_capture_projection_available{job="sanetrade-private"}) or sanetrade_capture_projection_available{job="sanetrade-private"} == 0
+        expr: up{job="sanetrade-private"} == 1 unless sanetrade_capture_projection_available{job="sanetrade-private"} == 1
         for: 2m
         labels: {severity: critical}
       - alert: SaneTradeCaptureIncident
-        expr: sanetrade_capture_heartbeat_stale{job="sanetrade-private"} == 1 or sanetrade_capture_active{job="sanetrade-private"} == 0
+        expr: sanetrade_capture_heartbeat_stale{job="sanetrade-private"} == 1 or sanetrade_collector_disconnected{job="sanetrade-private"} == 1
         for: 1m
         labels: {severity: critical}
       - alert: SaneTradeTransferStale

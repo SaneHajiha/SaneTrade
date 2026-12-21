@@ -287,6 +287,11 @@ def test_workspace_versions_resume_checkpoint_and_access(database, tmp_path, mon
 
         assert client.get("/v1/workspace/runs").status_code == 403
         owner, viewer = auth("owner"), auth("viewer")
+        assert client.get("/metrics", headers=viewer).status_code == 403
+        scraped = client.get("/metrics", headers=owner)
+        assert scraped.status_code == 200 and "sanetrade_queue_due " in scraped.text
+        assert "sanetrade_collector_disconnected " in scraped.text
+        assert unknown not in scraped.text and "owner" not in scraped.text
         base = dict(title="نسخه آزمایشی", spread_ticks=2, fee_minor=1, atr_ticks=4)
         address = "/v1/workspace/strategies"
         assert client.post(address, json=base, headers=viewer).status_code == 403

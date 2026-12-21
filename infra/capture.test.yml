@@ -1,0 +1,108 @@
+rule_files:
+  - capture.rules.yml
+evaluation_interval: 1m
+tests:
+  - name: private collector outage must persist through hold
+    interval: 1m
+    input_series:
+      - series: 'up{job="sanetrade-private"}'
+        values: '1 0 0 0 1'
+      - series: 'sanetrade_capture_projection_available{job="sanetrade-private"}'
+        values: '1 0 0 0 0'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: SaneTradeScrapeUnavailable
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: SaneTradeScrapeUnavailable
+        exp_alerts:
+          - exp_labels: {job: sanetrade-private, severity: critical}
+      - eval_time: 3m
+        alertname: SaneTradeProjectionUnavailable
+        exp_alerts: []
+      - eval_time: 4m
+        alertname: SaneTradeScrapeUnavailable
+        exp_alerts: []
+    promql_expr_test:
+      - eval_time: 4m
+        expr: sanetrade:scrape_success:ratio1h
+        exp_samples:
+          - labels: 'sanetrade:scrape_success:ratio1h{job="sanetrade-private"}'
+            value: 0.4
+  - name: market closure and open-market quiet are different
+    interval: 1m
+    input_series:
+      - series: 'sanetrade_market_quiet{job="sanetrade-private"}'
+        values: '0x6 1x6 0'
+      - series: 'sanetrade_capture_heartbeat_stale{job="sanetrade-private"}'
+        values: '1 1 0'
+      - series: 'sanetrade_capture_active{job="sanetrade-private"}'
+        values: '0 0 1'
+      - series: 'sanetrade_replication_heartbeat_stale{job="sanetrade-private"}'
+        values: '1 1 0'
+      - series: 'sanetrade_tick_label_divergence{job="sanetrade-private"}'
+        values: '1x2 0'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: SaneTradeOpenMarketQuiet
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: SaneTradeOpenMarketQuiet
+        exp_alerts:
+          - exp_labels: {job: sanetrade-private, severity: warning}
+      - eval_time: 1m
+        alertname: SaneTradeCaptureIncident
+        exp_alerts:
+          - exp_labels: {job: sanetrade-private, severity: critical}
+      - eval_time: 1m
+        alertname: SaneTradeTransferStale
+        exp_alerts:
+          - exp_labels: {job: sanetrade-private, severity: critical}
+      - eval_time: 2m
+        alertname: SaneTradeTickLabelDivergence
+        exp_alerts:
+          - exp_labels: {job: sanetrade-private, severity: warning}
+  - name: distinguish absent and low capacity
+    interval: 1m
+    input_series:
+      - series: 'sanetrade_storage_free_bytes{job="sanetrade-private",node="core"}'
+        values: '4294967296 4294967295 4294967295 4294967295'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: SaneTradeLowSpace
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: SaneTradeLowSpace
+        exp_alerts:
+          - exp_labels: {job: sanetrade-private, severity: warning, node: core}
+      - eval_time: 3m
+        alertname: SaneTradeSpaceUnknown
+        exp_alerts:
+          - exp_labels: {job: sanetrade-private, severity: warning, node: windows}
+
+  - name: projection outage alone is not a scrape or collector failure
+    interval: 1m
+    input_series:
+      - series: 'up{job="sanetrade-private"}'
+        values: '1x5'
+      - series: 'sanetrade_capture_projection_available{job="sanetrade-private"}'
+        values: '1 0 0 0 1'
+      - series: 'sanetrade_capture_active{job="sanetrade-private"}'
+        values: '0x4'
+    promql_expr_test:
+      - eval_time: 4m
+        expr: sanetrade:projection_success:ratio1h
+        exp_samples:
+          - labels: 'sanetrade:projection_success:ratio1h{job="sanetrade-private"}'
+            value: 0.4
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: SaneTradeProjectionUnavailable
+        exp_alerts:
+          - exp_labels: {job: sanetrade-private, severity: critical}
+      - eval_time: 3m
+        alertname: SaneTradeCaptureIncident
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: SaneTradeScrapeUnavailable
+        exp_alerts: []
