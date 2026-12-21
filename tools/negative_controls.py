@@ -60,14 +60,22 @@ def family(seed, experiments, paths, horizon):
     )
 
 
-def latency():
+def latency(
+    *,
+    delays=(0, 1, 2, 4),
+    windows=(1, 3),
+    path=((0, 100), (1, 104), (2, 101), (3, 95), (4, 160), (5, 50)),
+):
+    """Explicit second offsets. The default experiment stays pinned to ADR-024."""
+    if not path or max(windows) > path[-1][0]:
+        raise ValueError("Missing quote horizon for expiry")
+
     now = datetime(2026, 3, 16, tzinfo=UTC)
     for side, delay, ttl, spread, margin, cap in product(
-        ("LONG", "SHORT"), (0, 1, 2, 4), (1, 3), (2, 15, 25), (0, 100), (3, 50)
+        ("LONG", "SHORT"), delays, windows, (2, 15, 25), (0, 100), (3, 50)
     ):
         quotes = tuple(
-            ObservedQuote(now + timedelta(seconds=i), bid, bid + spread)
-            for i, bid in enumerate([100, 104, 101, 95, 160, 50])
+            ObservedQuote(now + timedelta(seconds=i), bid, bid + spread) for i, bid in path
         )
         signal = Signal("test", now, side, 1, "trend", D(100), D(120))
         venue = SimulatedVenue(D(".01"), D(10), D(".01"), D(100), D(margin), 1)
