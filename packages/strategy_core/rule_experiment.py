@@ -2,14 +2,14 @@
 
 import hashlib
 import json
-from datetime import timedelta
+from datetime import UTC, timedelta
 from decimal import Decimal
 from typing import Literal
 from uuid import UUID
 
 from pydantic import Field
 
-from packages.strategy_core.backtest import ReplayTrade, ResearchAccount, tick_backtest
+from packages.strategy_core.backtest import Portfolio, ReplayTrade, ResearchAccount, tick_backtest
 from packages.strategy_core.costs import ObservedQuote, Scenario
 from packages.strategy_core.research_rules import ResearchRules, RuleTape, StrictModel, replay_rules
 from packages.strategy_core.signals import Side, Signal
@@ -24,7 +24,45 @@ class RuleExperiment(StrictModel):
     reward_atr: int = Field(strict=True, ge=1, le=20)
 
 
+class Journal(StrictModel):
+    portfolio: Portfolio
+    settled: int
+    not_settled: int
+    cumulative_cash: list[Decimal]
+    drawdown_cash: Decimal | None
+    expectancy_cash: Decimal | None
+    profit_factor: Decimal | None
+    missing_reason: Literal["NO_SETTLEMENT", "NO_LOSS"] | None
+
+
+def journal(portfolio: Portfolio, trades: tuple[ReplayTrade, ...]) -> Journal:
+    attempts = [t for t in trades if t.portfolio == portfolio]
+    settled = [t.net_cash for t in attempts if t.net_cash is not None]
+    curve = [Decimal(0)]
+    peak = drawdown = Decimal(0)
+    for result in settled:
+        curve.append(curve[-1] + result)
+        peak = max(peak, curve[-1])
+        drawdown = max(drawdown, peak - curve[-1])
+    gain = sum((x for x in settled if x > 0), Decimal(0))
+    loss = -sum((x for x in settled if x < 0), Decimal(0))
+    return Journal(
+        portfolio=portfolio,
+        settled=len(settled),
+        not_settled=len(attempts) - len(settled),
+        cumulative_cash=curve if settled else [],
+        drawdown_cash=drawdown if settled else None,
+        expectancy_cash=curve[-1] / len(settled) if settled else None,
+        profit_factor=gain / loss if loss else None,
+        missing_reason=None if loss else "NO_LOSS" if settled else "NO_SETTLEMENT",
+    )
+
+
 class RuleReport(StrictModel):
+    engine: Literal["rule-next-v1"] = "rule-next-v1"
+    ledgers: list[Journal]
+    parameters: RuleExperiment
+    rules: ResearchRules
     provenance: Literal["SYNTHETIC"] = "SYNTHETIC"
     strategy: UUID
     fingerprint: str
@@ -40,7 +78,8 @@ def run_experiment(key: UUID, rules: ResearchRules, body: RuleExperiment) -> Rul
     if (
         not bars
         or bars[0].provenance != "SYNTHETIC"
-        or bars[0].available_at.date() != bars[-1].available_at.date()
+        or bars[0].available_at.astimezone(UTC).date()
+        != bars[-1].available_at.astimezone(UTC).date()
     ):
         raise ValueError("Single-day synthetic tapes only")
     quotes: list[ObservedQuote] = []
@@ -94,6 +133,9 @@ def run_experiment(key: UUID, rules: ResearchRules, body: RuleExperiment) -> Rul
         ).encode()
     ).hexdigest()
     return RuleReport(
+        ledgers=[journal("FIXED", trades), journal("ATR", trades)],
+        parameters=RuleExperiment.model_validate(scope),
+        rules=rules,
         strategy=key,
         fingerprint=fingerprint,
         trades=list(trades),

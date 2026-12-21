@@ -50,6 +50,12 @@ def test_synthetic_dsl_executes_both_legs_on_next_quote_and_accounts_cost(side, 
     for t in result.trades:
         assert t.entry_at.minute == 1 and t.exit_at.minute == 3 and t.reason == "OTHER_EXIT"
         assert t.total_cost_cash == 4.5 and t.net_cash == 2.5
+        assert t.mfe_ticks == 3 and t.mae_ticks == 4
+    for ledger in result.ledgers:
+        assert ledger.cumulative_cash == [0, 2.5] and ledger.drawdown_cash == 0
+        assert ledger.profit_factor is None and ledger.missing_reason == "NO_LOSS"
+        assert ledger.expectancy_cash == 2.5 and ledger.settled == 1
+    assert run_experiment(result.strategy, result.rules, result.parameters) == result
     assert bundle(tape, side=side, through=0).pending_entries == 1
     assert bundle(tape, side=side, through=2).awaiting_exit_quotes == 1
     assert all(t.reason == "OPEN" for t in bundle(tape, side=side, through=2).trades)
@@ -60,3 +66,26 @@ def test_synthetic_dsl_protective_stop_precedes_exit_and_refuses_unverified():
     assert all(t.rejection == "ENTRY_DEVIATION" for t in bundle([100, 120, 121, 122]).trades)
     with pytest.raises(ValueError):
         bundle([100, 100, 100, 100], provenance="UNVERIFIED_DST")
+
+
+def test_separate_journal_keeps_open_and_rejected_attempts_out_of_settled_metrics():
+    from decimal import Decimal
+
+    from packages.strategy_core.backtest import ReplayTrade
+    from packages.strategy_core.rule_experiment import journal
+
+    items = (
+        ReplayTrade("a", "ATR", "OPEN"),
+        ReplayTrade("b", "FIXED", "UNFILLED"),
+        ReplayTrade("c", "FIXED", "TARGET", net_cash=Decimal(10)),
+        ReplayTrade("d", "FIXED", "STOP", net_cash=Decimal(-15)),
+        ReplayTrade("e", "FIXED", "TARGET", net_cash=Decimal(20)),
+    )
+    left, right = journal("FIXED", items), journal("ATR", items)
+    assert left.cumulative_cash == [0, 10, -5, 15] and left.drawdown_cash == 15
+    assert left.expectancy_cash == 5 and left.profit_factor == 2 and left.not_settled == 1
+    assert (
+        right.cumulative_cash == []
+        and right.expectancy_cash is None
+        and right.missing_reason == "NO_SETTLEMENT"
+    )

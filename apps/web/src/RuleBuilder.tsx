@@ -111,6 +111,25 @@ export function Tape({token,id}:{token:string;id:string}){
       {report && <div>
         <p dir="ltr">SYNTHETIC · {report.fingerprint.slice(0,16)}</p>
         <p>قواعد فاقد داده {report.missing_rules} · ورود منتظر قیمت {report.pending_entries} · خروج منتظر قیمت {report.awaiting_exit_quotes}</p>
+        <p>خالص تجمعی بر حسب تعداد خروج‌ها، به واحد فرضی. افت از قله فقط برای معاملات بسته محاسبه می‌شود.</p>
+        <div className="lab-charts">
+        {report.ledgers.map(l=>{
+          const values=l.cumulative_cash.map(Number)
+          const min=Math.min(...values,0),max=Math.max(...values,0)
+          const y=(v:number)=>84-74*(v-min)/(max-min||1)
+          const fmt=(v:string|null)=>v==null?"—":new Intl.NumberFormat("fa-IR",{maximumFractionDigits:3}).format(Number(v))
+          return <section key={l.portfolio} aria-label={"خالص تجمعی "+l.portfolio}>
+            <strong>{l.portfolio} · {fmt(l.cumulative_cash[l.cumulative_cash.length-1]??null)}</strong>
+            <p>بسته {l.settled} · تسویه‌نشده {l.not_settled}</p>
+            {values.length>0&&<svg viewBox="0 0 300 94" role="img" aria-label={"نمودار خالص "+l.portfolio}>
+              <path d={"M4 "+y(0)+"H296"} stroke="var(--line)" strokeWidth="2"/>
+              <polyline fill="none" stroke="var(--accent)" strokeWidth="2" points={values.map((v,i)=>[4+i*292/(values.length-1),y(v)].join(",")).join(" ")}/>
+            </svg>}
+            <p>افت {fmt(l.drawdown_cash)} · امید ریاضی {fmt(l.expectancy_cash)} · ضریب سود {fmt(l.profit_factor)}</p>
+            {l.missing_reason&&<small>{l.missing_reason==="NO_SETTLEMENT"?"خروج تسویه‌شده وجود ندارد.":"بدون زیان تسویه‌شده، ضریب سود تعریف نمی‌شود."}</small>}
+          </section>
+        })}
+        </div>
         {report.trades.length?<div className="scroll-table"><table aria-label="نتیجهٔ بک‌تست قواعد"><thead><tr>
           {["قاعده","پرتفوی","نتیجه","ورود","خروج","هزینه","خالص","MFE","MAE"].map(c=><th key={c}>{c}</th>)}
         </tr></thead><tbody>{report.trades.map(t=><tr key={t.breakout_id+t.portfolio}>

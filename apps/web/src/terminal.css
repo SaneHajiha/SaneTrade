@@ -125,3 +125,9 @@ nav svg,.matches svg{width:20px;flex:none}
 .lab-switch button:hover{border-color:var(--line);color:var(--ink)}
 .lab-switch button[aria-pressed=true]{color:var(--accent);background:var(--hover);border-color:var(--line)}
 .terminal [hidden]{display:none!important}
+
+.lab-charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:.8rem;margin-block:1rem}
+.lab-charts section{padding:1rem;border:1px solid var(--line);border-radius:8px;white-space:normal}
+.lab-charts svg{display:block;width:100%;max-height:140px}
+.lab-charts small{color:var(--muted)}
+.lab-warning{border-inline-start:3px solid var(--alert);padding-inline-start:.6rem}

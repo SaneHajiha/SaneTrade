@@ -1473,6 +1473,24 @@ export interface components {
             /** Token */
             token: string;
         };
+        /** Journal */
+        Journal: {
+            /** Cumulative Cash */
+            cumulative_cash: string[];
+            /** Drawdown Cash */
+            drawdown_cash: string | null;
+            /** Expectancy Cash */
+            expectancy_cash: string | null;
+            /** Missing Reason */
+            missing_reason: ("NO_SETTLEMENT" | "NO_LOSS") | null;
+            /** Not Settled */
+            not_settled: number;
+            portfolio: components["schemas"]["Portfolio"];
+            /** Profit Factor */
+            profit_factor: string | null;
+            /** Settled */
+            settled: number;
+        };
         /** Landscape */
         Landscape: {
             /** Expected */
@@ -2170,10 +2188,19 @@ export interface components {
         RuleReport: {
             /** Awaiting Exit Quotes */
             awaiting_exit_quotes: number;
+            /**
+             * Engine
+             * @default rule-next-v1
+             * @constant
+             */
+            engine: "rule-next-v1";
             /** Fingerprint */
             fingerprint: string;
+            /** Ledgers */
+            ledgers: components["schemas"]["Journal"][];
             /** Missing Rules */
             missing_rules: number;
+            parameters: components["schemas"]["RuleExperiment"];
             /** Pending Entries */
             pending_entries: number;
             /**
@@ -2182,6 +2209,7 @@ export interface components {
              * @constant
              */
             provenance: "SYNTHETIC";
+            rules: components["schemas"]["ResearchRules"];
             /**
              * Strategy
              * Format: uuid

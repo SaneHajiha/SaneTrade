@@ -1405,6 +1405,89 @@
         "title": "IssuedResearchProof",
         "type": "object"
       },
+      "Journal": {
+        "additionalProperties": false,
+        "properties": {
+          "cumulative_cash": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Cumulative Cash",
+            "type": "array"
+          },
+          "drawdown_cash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Drawdown Cash"
+          },
+          "expectancy_cash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expectancy Cash"
+          },
+          "missing_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "NO_SETTLEMENT",
+                  "NO_LOSS"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Missing Reason"
+          },
+          "not_settled": {
+            "title": "Not Settled",
+            "type": "integer"
+          },
+          "portfolio": {
+            "$ref": "#/components/schemas/Portfolio"
+          },
+          "profit_factor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profit Factor"
+          },
+          "settled": {
+            "title": "Settled",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "portfolio",
+          "settled",
+          "not_settled",
+          "cumulative_cash",
+          "drawdown_cash",
+          "expectancy_cash",
+          "profit_factor",
+          "missing_reason"
+        ],
+        "title": "Journal",
+        "type": "object"
+      },
       "Landscape": {
         "properties": {
           "expected": {
@@ -3357,13 +3440,29 @@
             "title": "Awaiting Exit Quotes",
             "type": "integer"
           },
+          "engine": {
+            "const": "rule-next-v1",
+            "default": "rule-next-v1",
+            "title": "Engine",
+            "type": "string"
+          },
           "fingerprint": {
             "title": "Fingerprint",
             "type": "string"
           },
+          "ledgers": {
+            "items": {
+              "$ref": "#/components/schemas/Journal"
+            },
+            "title": "Ledgers",
+            "type": "array"
+          },
           "missing_rules": {
             "title": "Missing Rules",
             "type": "integer"
+          },
+          "parameters": {
+            "$ref": "#/components/schemas/RuleExperiment"
           },
           "pending_entries": {
             "title": "Pending Entries",
@@ -3374,6 +3473,9 @@
             "default": "SYNTHETIC",
             "title": "Provenance",
             "type": "string"
+          },
+          "rules": {
+            "$ref": "#/components/schemas/ResearchRules"
           },
           "strategy": {
             "format": "uuid",
@@ -3389,6 +3491,9 @@
           }
         },
         "required": [
+          "ledgers",
+          "parameters",
+          "rules",
           "strategy",
           "fingerprint",
           "trades",
