@@ -24,7 +24,7 @@ KINDS = set(
 )
 
 
-def compare(seed=247, tapes=72, bars=70, compiled=None):
+def compare(seed=247, tapes=72, bars=70, compiled=None, *, end_digest=False):
     rng = Random(seed)  # noqa: S311 - reproducible synthetic candles
     counts = Counter()
     trail = hashlib.sha256()
@@ -65,14 +65,20 @@ def compare(seed=247, tapes=72, bars=70, compiled=None):
             params = {"atr_ticks": rng.choice([None, Decimal(7)]), "prior_range": history}
             slow, events = reference(slow, bar, policy, **params)
             engine, actual = step_structure(engine, bar, policy, **params)
+            # For large pure-vs-reference campaigns compare every dataclass field
+            # and event (including prior_state_hash), sealing the final state per tape.
+            if slow != engine or events != actual:
+                raise AssertionError((seed, i, j, events, actual, slow, engine))
+            counts.update(e.kind for e in actual)
+            if end_digest and not compiled and j != bars:
+                continue
             canonical = wire(asdict(engine))
-            if encode(slow) != canonical or events != actual:
+            if encode(slow) != canonical:
                 raise AssertionError((seed, i, j, events, actual, slow, engine))
             if compiled:
                 fast, out = step_structure(fast, bar, policy, kernel=compiled, **params)
                 if wire(asdict(fast)) != canonical or out != actual:
                     raise AssertionError(("compiled boundary", seed, i, j))
-            counts.update(e.kind for e in actual)
             trail.update(hashlib.sha256(canonical).digest())
     return dict(
         seed=seed,
