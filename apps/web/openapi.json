@@ -1367,6 +1367,230 @@
         "title": "HistoricalFrequency",
         "type": "object"
       },
+      "HistoricalStep": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "ENTER",
+              "EXIT",
+              "HOLD",
+              "WAIT",
+              "MISSING"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "close_label_s": {
+            "title": "Close Label S",
+            "type": "integer"
+          },
+          "close_ticks": {
+            "title": "Close Ticks",
+            "type": "integer"
+          },
+          "events": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "lower_ticks": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lower Ticks"
+          },
+          "missing": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
+          "next_observed_label_s": {
+            "title": "Next Observed Label S",
+            "type": "integer"
+          },
+          "upper_ticks": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Upper Ticks"
+          }
+        },
+        "required": [
+          "close_label_s",
+          "next_observed_label_s",
+          "close_ticks",
+          "lower_ticks",
+          "upper_ticks",
+          "events",
+          "action",
+          "missing"
+        ],
+        "title": "HistoricalStep",
+        "type": "object"
+      },
+      "HistoryReport": {
+        "additionalProperties": false,
+        "properties": {
+          "clock": {
+            "const": "SERVER_LABEL_ONLY",
+            "default": "SERVER_LABEL_ONLY",
+            "title": "Clock",
+            "type": "string"
+          },
+          "data_status": {
+            "const": "UNVERIFIED_DST",
+            "default": "UNVERIFIED_DST",
+            "title": "Data Status",
+            "type": "string"
+          },
+          "gap_reset_count": {
+            "title": "Gap Reset Count",
+            "type": "integer"
+          },
+          "interrupted_positions": {
+            "title": "Interrupted Positions",
+            "type": "integer"
+          },
+          "quality": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Quality",
+            "type": "array"
+          },
+          "request": {
+            "$ref": "#/components/schemas/HistoryRequest"
+          },
+          "research_only": {
+            "const": true,
+            "default": true,
+            "title": "Research Only",
+            "type": "boolean"
+          },
+          "rules": {
+            "$ref": "#/components/schemas/ResearchRules"
+          },
+          "snapshots": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Snapshots",
+            "type": "array"
+          },
+          "source_hashes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Source Hashes",
+            "type": "array"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/HistoricalStep"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
+          "strategy": {
+            "format": "uuid",
+            "title": "Strategy",
+            "type": "string"
+          },
+          "timeframe": {
+            "$ref": "#/components/schemas/services__api__owner_chart__Frame"
+          },
+          "trace_sha256": {
+            "title": "Trace Sha256",
+            "type": "string"
+          }
+        },
+        "required": [
+          "strategy",
+          "request",
+          "rules",
+          "timeframe",
+          "quality",
+          "snapshots",
+          "source_hashes",
+          "trace_sha256",
+          "steps",
+          "gap_reset_count",
+          "interrupted_positions"
+        ],
+        "title": "HistoryReport",
+        "type": "object"
+      },
+      "HistoryRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "dataset": {
+            "enum": [
+              "xchief-h4-native",
+              "xchief-m1-derived"
+            ],
+            "title": "Dataset",
+            "type": "string"
+          },
+          "days": {
+            "maximum": 32.0,
+            "minimum": 1.0,
+            "title": "Days",
+            "type": "integer"
+          },
+          "preset": {
+            "const": "A_G1_RESEARCH",
+            "title": "Preset",
+            "type": "string"
+          },
+          "run_count": {
+            "maximum": 15.0,
+            "minimum": 2.0,
+            "title": "Run Count",
+            "type": "integer"
+          },
+          "start": {
+            "format": "date",
+            "title": "Start",
+            "type": "string"
+          },
+          "through_label": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Through Label"
+          }
+        },
+        "required": [
+          "dataset",
+          "start",
+          "days",
+          "preset",
+          "run_count"
+        ],
+        "title": "HistoryRequest",
+        "type": "object"
+      },
       "Invitation": {
         "properties": {
           "command": {
@@ -6812,6 +7036,56 @@
           }
         },
         "summary": "Strategy Experiment"
+      }
+    },
+    "/v1/workspace/strategies/{key}/history": {
+      "post": {
+        "operationId": "strategy_history_v1_workspace_strategies__key__history_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HistoryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HistoryReport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Strategy History"
       }
     },
     "/v1/workspace/strategies/{key}/replay": {

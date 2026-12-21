@@ -31,6 +31,7 @@ from packages.strategy_core.synthetic_workspace import simulate
 from services.api import optuna_pilot, research_jobs
 from services.api.audit import append_event
 from services.api.auth import Auth
+from services.api.history_replay import HistoryReport, HistoryRequest, history
 from services.api.managed_auth import Permission
 from services.api.owner_chart import ChartSnapshot, Dataset, Frame, chart
 from services.api.owner_fixtures import OwnerFixture, ReviewedFixture, list_fixtures, save_fixture
@@ -292,6 +293,22 @@ def evaluate_strategy(
 def replay_strategy(request: Request, key: UUID, tape: RuleTape) -> RuleTapeResult:
     _engine(request, WRITERS, {"backtest_execute"})
     return replay_rules(_read_rules(request, key), tape)
+
+
+@router.post("/strategies/{key}/history", response_model=HistoryReport)
+def strategy_history(request: Request, key: UUID, body: HistoryRequest) -> HistoryReport:
+    if getattr(request.state, "verified_role", None) != "owner" or _owner(request) is not None:
+        raise HTTPException(403, "workspace_forbidden")
+    _engine(request, {"owner"}, {"backtest_execute"})
+    settings: Settings = request.app.state.settings
+    root = settings.owner_research_chart_root
+    if not root:
+        raise HTTPException(503, "research_chart_unconfigured")
+    rules = _read_rules(request, key)
+    try:
+        return history(root, key, rules, body)
+    except (ValueError, TypeError, OverflowError, OSError) as exc:
+        raise HTTPException(422, "research_history_invalid") from exc
 
 
 @router.post("/strategies/{key}/experiment", response_model=RuleReport)

@@ -88,6 +88,21 @@ def _browser(url: str, folder: Path, static: Path) -> int:
         }
     ).encode()
     (chart_day / (hashlib.sha256(sample_data).hexdigest() + ".json")).write_bytes(sample_data)
+    next_day = chart_day.with_name("2026-03-17")
+    next_day.mkdir()
+    more = json.loads(sample_data)
+    more["candles"] = [
+        {
+            "time": 1773705600 + i * 14400,
+            "open": 9 + i,
+            "high": 12 + i,
+            "low": 8 + i,
+            "close": 10 + i,
+        }
+        for i in range(6)
+    ]
+    content = json.dumps(more).encode()
+    (next_day / (hashlib.sha256(content).hexdigest() + ".json")).write_bytes(content)
     app = make_app(
         Settings(
             database_url=url,

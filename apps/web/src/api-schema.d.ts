@@ -932,6 +932,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/workspace/strategies/{key}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Strategy History */
+        post: operations["strategy_history_v1_workspace_strategies__key__history_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/workspace/strategies/{key}/replay": {
         parameters: {
             query?: never;
@@ -1452,6 +1469,95 @@ export interface components {
             sample_size: number;
             /** Upper */
             upper: number;
+        };
+        /** HistoricalStep */
+        HistoricalStep: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "ENTER" | "EXIT" | "HOLD" | "WAIT" | "MISSING";
+            /** Close Label S */
+            close_label_s: number;
+            /** Close Ticks */
+            close_ticks: number;
+            /** Events */
+            events: string[];
+            /** Lower Ticks */
+            lower_ticks: number | null;
+            /** Missing */
+            missing: string[];
+            /** Next Observed Label S */
+            next_observed_label_s: number;
+            /** Upper Ticks */
+            upper_ticks: number | null;
+        };
+        /** HistoryReport */
+        HistoryReport: {
+            /**
+             * Clock
+             * @default SERVER_LABEL_ONLY
+             * @constant
+             */
+            clock: "SERVER_LABEL_ONLY";
+            /**
+             * Data Status
+             * @default UNVERIFIED_DST
+             * @constant
+             */
+            data_status: "UNVERIFIED_DST";
+            /** Gap Reset Count */
+            gap_reset_count: number;
+            /** Interrupted Positions */
+            interrupted_positions: number;
+            /** Quality */
+            quality: string[];
+            request: components["schemas"]["HistoryRequest"];
+            /**
+             * Research Only
+             * @default true
+             * @constant
+             */
+            research_only: true;
+            rules: components["schemas"]["ResearchRules"];
+            /** Snapshots */
+            snapshots: string[];
+            /** Source Hashes */
+            source_hashes: string[];
+            /** Steps */
+            steps: components["schemas"]["HistoricalStep"][];
+            /**
+             * Strategy
+             * Format: uuid
+             */
+            strategy: string;
+            timeframe: components["schemas"]["services__api__owner_chart__Frame"];
+            /** Trace Sha256 */
+            trace_sha256: string;
+        };
+        /** HistoryRequest */
+        HistoryRequest: {
+            /**
+             * Dataset
+             * @enum {string}
+             */
+            dataset: "xchief-h4-native" | "xchief-m1-derived";
+            /** Days */
+            days: number;
+            /**
+             * Preset
+             * @constant
+             */
+            preset: "A_G1_RESEARCH";
+            /** Run Count */
+            run_count: number;
+            /**
+             * Start
+             * Format: date
+             */
+            start: string;
+            /** Through Label */
+            through_label?: number | null;
         };
         /** Invitation */
         Invitation: {
@@ -4459,6 +4565,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RuleReport"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    strategy_history_v1_workspace_strategies__key__history_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HistoryRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryReport"];
                 };
             };
             /** @description Validation Error */

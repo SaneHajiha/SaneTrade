@@ -1,3 +1,4 @@
+import { HistoryReplay } from "./HistoryReplay"
 import { Builder, Tape } from "./RuleBuilder"
 import { useEffect, useState } from "react"
 import type { FormEvent } from "react"
@@ -292,6 +293,8 @@ function SignedWorkspace({ session }: { session: Session }) {
         </td>
       </tr>)}</tbody>
     </table></div> : !loading && !failed.includes("نسخه‌ها") && <p>نسخه‌ای ذخیره نشده است.</p>}</>}
+    {session.role==="owner" && !delegated && versions.some(v=>v.rules) &&
+      <HistoryReplay versions={versions.filter(v=>v.rules)} token={token}/>}
     {strategies && versions.length > 1 && <details>
       <summary>اختلاف پارامترهای دو نسخه</summary>
       <div className="chart-fields">
