@@ -320,7 +320,7 @@ def test_workspace_versions_resume_checkpoint_and_access(database, tmp_path, mon
         with engine.connect() as conn:
             assert first_invalid_index(conn) is None
 
-        pilot = {**body, "id": str(uuid4()), "sampler": "optuna_grid"}
+        pilot = {**body, "id": str(uuid4()), "sampler": "optuna_grid", "candidates": 100}
         from services.api import optuna_pilot
 
         assert client.post(route, json=pilot, headers=viewer).status_code == 403
@@ -342,10 +342,12 @@ def test_workspace_versions_resume_checkpoint_and_access(database, tmp_path, mon
             assert client.post(url + "/cancel", headers=owner).json()["status"] == "cancelled"
             assert not work_step(engine)
             assert client.post(url + "/resume", headers=owner).json()["position"] == 25
-            assert work_step(engine)
-            complete = client.get(url + "/landscape", headers=owner).json()["points"]
-            assert complete[:25] == partial
-            assert len({p["index"] for p in complete}) == 26
+            for expected in (50, 75, 100):
+                assert work_step(engine)
+                complete = client.get(url + "/landscape", headers=owner).json()["points"]
+                assert complete[:25] == partial
+                assert len(complete) == len({p["index"] for p in complete}) == expected
+            assert not work_step(engine)
             assert client.post(route, json=pilot, headers=owner).json()["status"] == "done"
         else:
             assert client.post(route, json=pilot, headers=owner).status_code == 503

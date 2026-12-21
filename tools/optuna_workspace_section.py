@@ -19,12 +19,16 @@ def section(plan):
     end = plan["end"]
     if not 0 <= len(history) < end <= min(100, len(history) + 25):
         raise ValueError("Invalid pilot budget")
-    sampler = optuna.samplers.GridSampler({"candidate": list(range(1000))}, seed=plan["seed"])
+    # Same lexicographic product and seeded permutation as [0..999].
+    # GridSampler compares all prior search spaces after each trial. Store 30
+    # digit values instead of copying and comparing 1,000 values per trial.
+    digits = ("a", "b", "c")
+    sampler = optuna.samplers.GridSampler({k: list(range(10)) for k in digits}, seed=plan["seed"])
     study = optuna.create_study(sampler=sampler, direction="maximize")
     results = []
 
     def objective(trial):
-        index = trial.suggest_int("candidate", 0, 999)
+        index = sum(trial.suggest_int(k, 0, 9) * 10 ** (2 - i) for i, k in enumerate(digits))
         if trial.number < len(history):
             point = history[trial.number]
             if point["index"] != index:
