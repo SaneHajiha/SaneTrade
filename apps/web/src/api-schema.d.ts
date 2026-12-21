@@ -880,6 +880,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/workspace/signals/{key}/paper": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Paper History */
+        get: operations["paper_history_v1_workspace_signals__key__paper_get"];
+        put?: never;
+        /** Paper Step */
+        post: operations["paper_step_v1_workspace_signals__key__paper_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/workspace/strategies": {
         parameters: {
             query?: never;
@@ -1871,6 +1889,64 @@ export interface components {
         };
         /** @enum {string} */
         Panel: "live" | "research";
+        /** PaperInput */
+        PaperInput: {
+            /** Ask */
+            ask: number;
+            /** Bid */
+            bid: number;
+            /** Prior Position */
+            prior_position: number;
+            /**
+             * Provenance
+             * @constant
+             */
+            provenance: "SYNTHETIC";
+            /**
+             * Request Id
+             * Format: uuid
+             */
+            request_id: string;
+            terms?: components["schemas"]["Terms"] | null;
+        };
+        /** PaperRecord */
+        PaperRecord: {
+            /** Ask */
+            ask: number;
+            /** Bid */
+            bid: number;
+            /** Closed */
+            closed: boolean;
+            /** Fingerprint */
+            fingerprint: string;
+            /**
+             * Model
+             * @default fill-relative-v1
+             * @constant
+             */
+            model: "fill-relative-v1";
+            /**
+             * Observed At
+             * Format: date-time
+             */
+            observed_at: string;
+            /** Position */
+            position: number;
+            /**
+             * Provenance
+             * @default SYNTHETIC
+             * @constant
+             */
+            provenance: "SYNTHETIC";
+            /**
+             * Signal Id
+             * Format: uuid
+             */
+            signal_id: string;
+            terms: components["schemas"]["Terms"];
+            /** Trades */
+            trades: components["schemas"]["ReplayTrade"][];
+        };
         /** Format: password */
         Password: string;
         /** @enum {string} */
@@ -2615,6 +2691,22 @@ export interface components {
              * @default 0
              */
             lag: number;
+        };
+        /** Terms */
+        Terms: {
+            /** Atr Ticks */
+            atr_ticks: number;
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "TRACK" | "REJECT" | "IGNORE";
+            /** Fee Hundredths */
+            fee_hundredths: number;
+            /** Max Deviation */
+            max_deviation: number;
+            /** Slip Ticks */
+            slip_ticks: number;
         };
         /** TestRequest */
         TestRequest: {
@@ -4455,6 +4547,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SignalRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    paper_history_v1_workspace_signals__key__paper_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaperRecord"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    paper_step_v1_workspace_signals__key__paper_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PaperInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaperRecord"];
                 };
             };
             /** @description Validation Error */

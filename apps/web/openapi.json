@@ -2450,6 +2450,128 @@
         ],
         "type": "string"
       },
+      "PaperInput": {
+        "additionalProperties": false,
+        "properties": {
+          "ask": {
+            "maximum": 1000000000.0,
+            "minimum": 1.0,
+            "title": "Ask",
+            "type": "integer"
+          },
+          "bid": {
+            "maximum": 1000000000.0,
+            "minimum": 1.0,
+            "title": "Bid",
+            "type": "integer"
+          },
+          "prior_position": {
+            "maximum": 511.0,
+            "minimum": 0.0,
+            "title": "Prior Position",
+            "type": "integer"
+          },
+          "provenance": {
+            "const": "SYNTHETIC",
+            "title": "Provenance",
+            "type": "string"
+          },
+          "request_id": {
+            "format": "uuid",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "terms": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Terms"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "provenance",
+          "request_id",
+          "prior_position",
+          "bid",
+          "ask"
+        ],
+        "title": "PaperInput",
+        "type": "object"
+      },
+      "PaperRecord": {
+        "additionalProperties": false,
+        "properties": {
+          "ask": {
+            "title": "Ask",
+            "type": "integer"
+          },
+          "bid": {
+            "title": "Bid",
+            "type": "integer"
+          },
+          "closed": {
+            "title": "Closed",
+            "type": "boolean"
+          },
+          "fingerprint": {
+            "title": "Fingerprint",
+            "type": "string"
+          },
+          "model": {
+            "const": "fill-relative-v1",
+            "default": "fill-relative-v1",
+            "title": "Model",
+            "type": "string"
+          },
+          "observed_at": {
+            "format": "date-time",
+            "title": "Observed At",
+            "type": "string"
+          },
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          },
+          "provenance": {
+            "const": "SYNTHETIC",
+            "default": "SYNTHETIC",
+            "title": "Provenance",
+            "type": "string"
+          },
+          "signal_id": {
+            "format": "uuid",
+            "title": "Signal Id",
+            "type": "string"
+          },
+          "terms": {
+            "$ref": "#/components/schemas/Terms"
+          },
+          "trades": {
+            "items": {
+              "$ref": "#/components/schemas/ReplayTrade"
+            },
+            "title": "Trades",
+            "type": "array"
+          }
+        },
+        "required": [
+          "signal_id",
+          "position",
+          "observed_at",
+          "terms",
+          "bid",
+          "ask",
+          "trades",
+          "closed",
+          "fingerprint"
+        ],
+        "title": "PaperRecord",
+        "type": "object"
+      },
       "Password": {
         "format": "password",
         "maxLength": 128,
@@ -4418,6 +4540,53 @@
           "expected"
         ],
         "title": "StructureCondition",
+        "type": "object"
+      },
+      "Terms": {
+        "additionalProperties": false,
+        "properties": {
+          "atr_ticks": {
+            "maximum": 1000000.0,
+            "minimum": 1.0,
+            "title": "Atr Ticks",
+            "type": "integer"
+          },
+          "decision": {
+            "enum": [
+              "TRACK",
+              "REJECT",
+              "IGNORE"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "fee_hundredths": {
+            "maximum": 100000.0,
+            "minimum": 0.0,
+            "title": "Fee Hundredths",
+            "type": "integer"
+          },
+          "max_deviation": {
+            "maximum": 1000000.0,
+            "minimum": 0.0,
+            "title": "Max Deviation",
+            "type": "integer"
+          },
+          "slip_ticks": {
+            "maximum": 10000.0,
+            "minimum": 0.0,
+            "title": "Slip Ticks",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "decision",
+          "atr_ticks",
+          "max_deviation",
+          "slip_ticks",
+          "fee_hundredths"
+        ],
+        "title": "Terms",
         "type": "object"
       },
       "TestRequest": {
@@ -6944,6 +7113,98 @@
           }
         },
         "summary": "Create Signal"
+      }
+    },
+    "/v1/workspace/signals/{key}/paper": {
+      "get": {
+        "operationId": "paper_history_v1_workspace_signals__key__paper_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PaperRecord"
+                  },
+                  "title": "Response Paper History V1 Workspace Signals  Key  Paper Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Paper History"
+      },
+      "post": {
+        "operationId": "paper_step_v1_workspace_signals__key__paper_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PaperInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaperRecord"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Paper Step"
       }
     },
     "/v1/workspace/strategies": {

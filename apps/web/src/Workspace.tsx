@@ -1,3 +1,4 @@
+import { PaperBook } from "./PaperBook"
 import { HistoryReplay } from "./HistoryReplay"
 import { Builder, Tape } from "./RuleBuilder"
 import { useEffect, useState } from "react"
@@ -46,7 +47,7 @@ async function request<T>(token: string, url: string, payload?: object): Promise
   return response.json() as Promise<T>
 }
 
-function SignedWorkspace({ session }: { session: Session }) {
+function SignedWorkspace({ session, preview }: { session: Session; preview:boolean }) {
   const [versions, setVersions] = useState<Version[]>([])
   const [runs, setRuns] = useState<Run[]>([])
   const [audit, setAudit] = useState<Audit[]>([])
@@ -406,6 +407,7 @@ function SignedWorkspace({ session }: { session: Session }) {
       </form>}
       {signals.length ? <ul>{signals.map(item => <li key={item.id}>
         <SignalReview signal={item} owner={session.role === "owner" && !delegated} token={token} />
+        {session.role==="owner"&&!delegated && preview && <PaperBook token={token} id={item.id} active={item.status==="ACTIVE"}/> }
       </li>)}</ul> : !loading && !failed.includes("سیگنال‌ها") && <p>سیگنال پژوهشی ثبت نشده است.</p>}
     </section>}
     {aiRead && <section hidden={focus!=="all"&&focus!=="ai"} aria-label="شورای هوش مصنوعی">
@@ -447,11 +449,11 @@ function SignedWorkspace({ session }: { session: Session }) {
   </>
 }
 
-export function Workspace({ session }: { session: Session | null }) {
+export function Workspace({ session,preview=false }: { session: Session | null;preview?:boolean }) {
   return <section className="chart" aria-labelledby="workspace-title">
     <h2 id="workspace-title">فضای اجرای پژوهش</h2>
     <p>نسخه‌های آزمایشی، بک‌تست روی دادهٔ مصنوعی و صف پردازش دسته‌ای</p>
-    {session ? <SignedWorkspace key={session.access_token} session={session} /> :
+    {session ? <SignedWorkspace preview={preview} key={session.access_token} session={session} /> :
       <p>برای ذخیرهٔ نسخه و اجرای پژوهش، ورود دومرحله‌ای لازم است.</p>}
   </section>
 }
