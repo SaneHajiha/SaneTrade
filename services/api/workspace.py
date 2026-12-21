@@ -28,7 +28,7 @@ from packages.strategy_core.research_rules import (
 )
 from packages.strategy_core.rule_experiment import RuleExperiment, RuleReport, run_experiment
 from packages.strategy_core.synthetic_workspace import simulate
-from services.api import optuna_pilot, research_jobs
+from services.api import optuna_pilot, paper, research_jobs
 from services.api.audit import append_event
 from services.api.auth import Auth
 from services.api.history_replay import HistoryReport, HistoryRequest, history
@@ -829,6 +829,27 @@ def create_signal(request: Request, body: SignalDocument) -> SignalRecord:
             return publish(conn, body, datetime.now(UTC))
         except SignalConflict:
             raise HTTPException(409, "signal_conflict") from None
+
+
+def _paper_owner(request: Request) -> Engine:
+    if _member(request) is not None or request.app.state.settings.production_sessions:
+        raise HTTPException(403, "paper_not_enabled")
+    return _engine(request, {"owner"})
+
+
+@router.get("/signals/{key}/paper", response_model=list[paper.PaperRecord])
+def paper_history(request: Request, key: UUID) -> list[paper.PaperRecord]:
+    with _paper_owner(request).connect() as conn:
+        return paper.recent(conn, key)
+
+
+@router.post("/signals/{key}/paper", response_model=paper.PaperRecord)
+def paper_step(request: Request, key: UUID, body: paper.PaperInput) -> paper.PaperRecord:
+    with _paper_owner(request).begin() as conn:
+        try:
+            return paper.advance(conn, key, body)
+        except paper.PaperConflict:
+            raise HTTPException(409, "paper_state_conflict") from None
 
 
 @router.get("/owner-fixtures", response_model=list[ReviewedFixture])

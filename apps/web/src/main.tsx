@@ -171,7 +171,7 @@ function App() {
       views={{
         capture: !access?status:access.includes("dashboard")&&<ManagedDashboard session={session} theme={theme}/>,
         "price-chart": !access && <PriceChart theme={theme} session={session}/>,
-        workspace: (!access||access.some(v=>!["dashboard","data","research"].includes(v))) && <Workspace session={session}/>,
+        workspace: (!access||access.some(v=>!["dashboard","data","research"].includes(v))) && <Workspace session={session} preview={production===false}/>,
         research: (!access||access.includes("research"))&&<ResearchPanel theme={theme} token={session.access_token}/>,
         data: (!access||access.includes("data"))&&<DataCenter token={session.access_token} owner={owner}/>,
         accounts: managed && owner && <UserManagement token={session.access_token}/>,

@@ -855,6 +855,65 @@ def test_member_research_tenants_and_write_permissions(database, monkeypatch, tm
             },
         )
         assert observation.status_code == 201
+        book = base + "/signals/" + observation.json()["id"] + "/paper"
+        quote = {
+            "request_id": str(uuid4()),
+            "prior_position": 0,
+            "bid": 119,
+            "ask": 120,
+            "provenance": "SYNTHETIC",
+            "terms": {
+                "decision": "REJECT",
+                "atr_ticks": 4,
+                "max_deviation": 0,
+                "slip_ticks": 0,
+                "fee_hundredths": 1,
+            },
+        }
+        assert client.get(book, headers=first).status_code == 403
+        assert client.post(book, headers=second, json=quote).status_code == 403
+        start = client.post(book, headers=owner, json=quote)
+        assert start.status_code == 200
+        assert client.post(book, headers=owner, json=quote).json() == start.json()
+        assert client.post(book, headers=owner, json={**quote, "bid": 118}).status_code == 409
+        assert (
+            client.post(book, headers=owner, json={**quote, "request_id": str(uuid4())}).status_code
+            == 409
+        )
+        assert (
+            client.post(
+                book, headers=owner, json={**quote, "provenance": "UNVERIFIED_DST"}
+            ).status_code
+            == 422
+        )
+
+        def step(position, bid):
+            return client.post(
+                book,
+                headers=owner,
+                json=dict(
+                    request_id=str(uuid4()),
+                    prior_position=position,
+                    bid=bid,
+                    ask=bid + 1,
+                    provenance="SYNTHETIC",
+                ),
+            )
+
+        second_step = step(1, 130).json()
+        assert {t["portfolio"]: t["reason"] for t in second_step["trades"]} == {
+            "FIXED": "OPEN",
+            "ATR": "TARGET",
+        }
+        final = step(2, 98).json()
+        assert final["closed"] and final["position"] == 3
+        assert [t["reason"] for t in final["trades"]] == ["STOP", "TARGET"]
+        assert step(3, 105).status_code == 409
+        recovered = client.get(book, headers=owner).json()
+        assert recovered == [final, second_step, start.json()]
+        with pytest.raises(DBAPIError, match="Paper ledger exists"):
+            database[2]("base")
+        assert client.get(book, headers=owner).json() == recovered
         proof_url = "/v1/auth/research-proofs"
         issue = {
             "signal_id": observation.json()["id"],
@@ -916,6 +975,45 @@ def test_member_research_tenants_and_write_permissions(database, monkeypatch, tm
             ).status_code
             == 404
         )
+        predicate = {
+            "combine": "all",
+            "conditions": [{"kind": "structure", "flag": "bos", "expected": True}],
+        }
+        with_rules = {
+            **draft,
+            "rules": {"schema_version": 1, "entry": predicate, "exit": predicate},
+        }
+        private = client.post(base + "/strategies", json=with_rules, headers=first).json()
+        endpoint = base + "/strategies/" + private["id"] + "/experiment"
+        at = "2026-03-16T00:00:00Z"
+        check = dict(
+            tape={
+                "through": at,
+                "bars": [
+                    dict(
+                        provenance="SYNTHETIC",
+                        closed_at=at,
+                        available_at=at,
+                        structure={"bos": True},
+                        metrics={"close_ticks": 100, "spread_ticks": 2, "atr_ticks": 4},
+                    )
+                ],
+            },
+            side="LONG",
+            max_deviation=2,
+            slip_each=0,
+            fee_hundredths_each=1,
+            reward_atr=2,
+        )
+        assert client.post(endpoint, json=check, headers=first).status_code == 200
+        assert client.post(endpoint, json=check, headers=second).status_code == 404
+        assert client.post(endpoint, json=check, headers=viewer).status_code == 403
+        assert (
+            client.post(
+                endpoint.replace("/experiment", "/history"), json={}, headers=first
+            ).status_code
+            == 403
+        )
         payload = {
             "id": str(uuid4()),
             "strategy_id": key,
@@ -976,9 +1074,7 @@ def test_0011_rollback_refuses_member_data_and_keeps_scope(database):
     with pytest.raises(DBAPIError, match="Member research exists"):
         migrate("base")
     with engine.connect() as conn:
-        assert (
-            conn.scalar(text("SELECT version_num FROM alembic_version")) == "0011_member_workspace"
-        )
+        assert conn.scalar(text("SELECT version_num FROM alembic_version")) == "0012_paper"
         assert (
             conn.scalar(
                 text(
