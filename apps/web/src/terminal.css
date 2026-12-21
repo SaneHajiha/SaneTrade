@@ -119,3 +119,9 @@ nav svg,.matches svg{width:20px;flex:none}
 }
 
 .builder{flex-basis:100%}.builder input[type=number]{width:8rem}.builder .chart-fields{align-items:end}
+
+.lab-switch{display:flex;flex-wrap:wrap;gap:.32rem;border-bottom:1px solid var(--line);margin:1rem 0;padding-bottom:.7rem}
+.lab-switch button{background:transparent;color:var(--muted);font-size:.92rem;border:1px solid transparent}
+.lab-switch button:hover{border-color:var(--line);color:var(--ink)}
+.lab-switch button[aria-pressed=true]{color:var(--accent);background:var(--hover);border-color:var(--line)}
+.terminal [hidden]{display:none!important}
