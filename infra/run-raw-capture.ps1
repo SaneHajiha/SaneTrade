@@ -4,12 +4,24 @@ param(
     [Parameter(Mandatory)][string]$Terminal
 )
 $ErrorActionPreference = 'Stop'
-$current = (Get-Process -Id $PID).SessionId
-if ($current -eq 0 -or -not (Get-Process terminal64 -ErrorAction SilentlyContinue | Where-Object {
-    $_.SessionId -eq $current -and $_.Path -eq $Terminal
-})) {
-    exit 3
+function Test-CaptureTerminal([int]$Session, [string]$Expected, [object[]]$Candidates) {
+    if ($Session -le 0 -or -not $Expected) { return $false }
+    foreach ($candidate in $Candidates) {
+        if ($candidate.SessionId -eq $Session -and $candidate.Path -eq $Expected) { return $true }
+    }
+    return $false
 }
+
+function Get-CaptureDeadline([DateTimeOffset]$Last, [DateTimeOffset]$Now, $Observed) {
+    if ($null -ne $Observed -and $Observed -gt $Last -and $Observed -le $Now) {
+        $Last = $Observed
+    }
+    return @{Last=$Last; Expired=(($Now - $Last).TotalSeconds -gt 90)}
+}
+
+$current = (Get-Process -Id $PID).SessionId
+$terminals = @(Get-Process terminal64 -ErrorAction SilentlyContinue)
+if (-not (Test-CaptureTerminal $current $Terminal $terminals)) { exit 3 }
 $spool = Join-Path $PrivateRoot 'capture-private'
 $statusPath = Join-Path $spool 'xchief-demo.heartbeat'
 $arguments = '"{0}\launch_raw_capture.py" --terminal "{1}" --session {2} --spool "{3}\xchief-demo.sqlite3" --vendor "{4}\vendor"' -f $Release, $Terminal, $current, $spool, $PrivateRoot
@@ -18,15 +30,15 @@ $child = Start-Process -FilePath "$PrivateRoot\python\python.exe" -ArgumentList 
 $lastHeartbeat = [DateTimeOffset]::UtcNow
 try {
     while (-not $child.WaitForExit(5000)) {
+        $observed = $null
         try {
             $observed = [DateTimeOffset](Get-Item -LiteralPath $statusPath).LastWriteTimeUtc
-            if ($observed -gt $lastHeartbeat -and $observed -le [DateTimeOffset]::UtcNow) {
-                $lastHeartbeat = $observed
-            }
         } catch {
             # A missing or unreadable status file cannot reset the watchdog.
         }
-        if ([DateTimeOffset]::UtcNow - $lastHeartbeat -gt (New-TimeSpan -Seconds 90)) {
+        $deadline = Get-CaptureDeadline $lastHeartbeat ([DateTimeOffset]::UtcNow) $observed
+        $lastHeartbeat = $deadline.Last
+        if ($deadline.Expired) {
             Stop-Process -InputObject $child -ErrorAction SilentlyContinue
             exit 4
         }

@@ -1,0 +1,35 @@
+# Candidate private scrape job. No Alertmanager routes or recipients.
+groups:
+  - name: sanetrade_capture
+    interval: 60s
+    rules:
+      - record: sanetrade:projection_success:ratio1h
+        expr: avg_over_time(up{job="sanetrade-private"}[1h])
+      - alert: SaneTradeScrapeUnavailable
+        expr: absent(up{job="sanetrade-private"}) or up{job="sanetrade-private"} == 0
+        for: 2m
+        labels: {severity: critical}
+      - alert: SaneTradeProjectionUnavailable
+        expr: absent(sanetrade_capture_projection_available{job="sanetrade-private"}) or sanetrade_capture_projection_available{job="sanetrade-private"} == 0
+        for: 2m
+        labels: {severity: critical}
+      - alert: SaneTradeCaptureIncident
+        expr: sanetrade_capture_heartbeat_stale{job="sanetrade-private"} == 1 or sanetrade_capture_active{job="sanetrade-private"} == 0
+        for: 1m
+        labels: {severity: critical}
+      - alert: SaneTradeTransferStale
+        expr: sanetrade_replication_heartbeat_stale{job="sanetrade-private"} == 1
+        for: 1m
+        labels: {severity: critical}
+      - alert: SaneTradeOpenMarketQuiet
+        expr: sanetrade_market_quiet{job="sanetrade-private"} == 1
+        for: 5m
+        labels: {severity: warning}
+      - alert: SaneTradeLowSpace
+        expr: sanetrade_storage_free_bytes{job="sanetrade-private"} < 4294967296
+        for: 2m
+        labels: {severity: warning}
+      - alert: SaneTradeSpaceUnknown
+        expr: absent(sanetrade_storage_free_bytes{job="sanetrade-private",node="core"}) or absent(sanetrade_storage_free_bytes{job="sanetrade-private",node="windows"})
+        for: 3m
+        labels: {severity: warning}
