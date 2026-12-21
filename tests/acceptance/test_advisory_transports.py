@@ -127,3 +127,23 @@ def test_bale_sends_typed_mock_and_polls_only_allowlisted_chat():
     assert len(captured) == 2 and len(captured[0][1]["text"]) <= 4096
     with pytest.raises(ValueError, match="expired"):
         driver.send(incident, "CAPTURE_STALE", created=NOW, now=NOW + timedelta(minutes=6))
+
+
+def test_synthetic_local_context_limit_precedes_transport(monkeypatch):
+    def forbidden(*args, **kwargs):
+        pytest.fail("No network calls for oversized inputs")
+
+    monkeypatch.setattr(providers, "_exchange", forbidden)
+    request = Request(
+        "fixture",
+        "b" * 64,
+        "v1",
+        "a" * 1800,
+        (Evidence("one", NOW, "data", "SYNTHETIC"),),
+        "bear",
+        256,
+        monotonic() + 1,
+        Decimal(0),
+    )
+    with pytest.raises(OSError, match="budget"):
+        providers.Ollama()(request)

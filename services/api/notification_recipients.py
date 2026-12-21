@@ -13,8 +13,9 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import Connection, text
 
+from packages.data.content_policy import private_content
 from services.api.audit import append_event
-from services.api.bot_delivery import Channel, private_content
+from services.api.bot_delivery import Channel
 from services.api.notification_center import DeliveryHistory, DeliveryRecord, WeeklyHealth, _owner
 from services.api.notifications import Incident
 

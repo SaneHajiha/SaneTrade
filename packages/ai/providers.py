@@ -93,6 +93,13 @@ class Ollama:
         def local() -> http.client.HTTPConnection:
             return http.client.HTTPConnection("127.0.0.1", 11434, timeout=_timeout(request))
 
+        messages = _messages(request)
+        # Conservative UTF-8 envelope plus chat-template allowance for the pinned 2k context.
+        if (
+            sum(len(item["content"].encode()) for item in messages) + request.max_output + 128
+            > 2048
+        ):
+            raise OSError("Local context budget exceeded")
         tags = _exchange(local(), "GET", "/api/tags")
         installed = tags.get("models")
         if not isinstance(installed, list) or not any(
@@ -108,7 +115,7 @@ class Ollama:
             "/api/chat",
             payload={
                 "model": request.model,
-                "messages": _messages(request),
+                "messages": messages,
                 "stream": False,
                 "think": False,
                 "format": Advisory.model_json_schema(),
@@ -123,6 +130,13 @@ class Ollama:
         counts = (reply.get("prompt_eval_count"), reply.get("eval_count"))
         if any(value is not None and (type(value) is not int or value < 0) for value in counts):
             raise OSError("Invalid local token accounting")
+        if (
+            counts[0] is None
+            or counts[1] is None
+            or counts[1] > request.max_output
+            or counts[0] + counts[1] > 2048
+        ):
+            raise OSError("Incomplete or excessive local usage")
         return Completion(_text(message), request.model_digest, Decimal(0), *counts)
 
 
