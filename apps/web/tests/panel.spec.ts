@@ -64,3 +64,20 @@ for (const state of ["empty", "loading", "error", "degraded", "stale"] as const)
     await expect(region).toHaveAttribute("data-state", state)
   })
 }
+
+
+test("degraded capture and recovery remain separate from API readiness",async({page})=>{
+  await page.clock.install()
+  await page.route("**/v1/panel-readiness",r=>r.fulfill({json:{status:"ready",database:"reachable"}}))
+  let recovered=false
+  await page.route("**/v1/capture-status",r=>r.fulfill({json:recovered?
+    {status:"active",market:"CLOSED",tick_flow:"EXPECTED_PAUSE",reasons:[]}:
+    {status:"degraded",market:"UNKNOWN",tick_flow:"UNKNOWN",reasons:["tick_label_divergence","disk_headroom_low"]}}))
+  await page.goto("/")
+  await expect(page.getByText(/تاریخ تیک با زمان دریافت/)).toBeVisible()
+  await expect(page.getByText(/فضای ذخیره کم است/)).toBeVisible()
+  recovered=true
+  await page.clock.fastForward(16000)
+  await expect(page.getByText(/بازهٔ تعطیلی مستند بازار/)).toBeVisible()
+  await expect(page.getByText(/تاریخ تیک با زمان دریافت/)).toHaveCount(0)
+})

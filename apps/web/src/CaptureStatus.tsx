@@ -44,7 +44,14 @@ export function CaptureStatus({ live, token, queueAllowed, onChange }: {
   }
   useEffect(() => {
     let active = true
+    let generation=0
+    let received=-Infinity
+    function validate(value:Capture){
+      if(!value || !Object.prototype.hasOwnProperty.call(labels,value.status) || !Array.isArray(value.reasons)) throw new Error("capture format")
+      return value
+    }
     async function refresh() {
+      const current=++generation
       try {
         const reply = await fetch("/v1/capture-status", {
           headers: token ? { Authorization: "Bearer " + token } : {},
@@ -52,27 +59,32 @@ export function CaptureStatus({ live, token, queueAllowed, onChange }: {
         })
         if (!reply.ok) throw new Error("capture status")
         const value: Capture = await reply.json()
-        if (active) setCapture(value)
+        if (active && generation===current) setCapture(validate(value))
       } catch {
-        if (active) setCapture({ status: "unavailable", reasons: [], tick_flow:"UNKNOWN",market:"UNKNOWN" })
+        if (active && generation===current) setCapture({ status: "unavailable", reasons: [], tick_flow:"UNKNOWN",market:"UNKNOWN" })
       }
     }
     void refresh()
-    let timer: ReturnType<typeof setInterval> | undefined = setInterval(refresh, 15000)
+    // A connected socket can fall silent without a close frame.
+    const timer=setInterval(()=>{if(performance.now()-received>=20000)void refresh()},15000)
     const socket = live && location.protocol === "https:"
       ? new WebSocket(`wss://${location.host}/v1/live/capture-status`) : null
     if (socket) {
       socket.onmessage = event => {
         if (!active) return
-        clearInterval(timer)
-        timer = undefined
-        setCapture(JSON.parse(event.data) as Capture)
+        try{
+          const next=validate(JSON.parse(event.data))
+          received=performance.now()
+          generation++
+          setCapture(next)
+        }catch{
+          received=-Infinity
+          socket.close()
+        }
       }
       socket.onclose = () => {
-        if (active && timer === undefined) {
-          void refresh()
-          timer = setInterval(refresh, 15000)
-        }
+        received=-Infinity
+        if(active)void refresh()
       }
     }
     return () => { active = false; clearInterval(timer); socket?.close() }
