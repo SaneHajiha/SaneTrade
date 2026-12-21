@@ -72,8 +72,14 @@ export function NotificationCenter({ token }: { token: string }) {
         <legend>{channels[channel]}</legend>
         {values.activation_available && <label>
           <input type="checkbox" checked={values[channel]?.enabled ?? false} onChange={event => {
-            change(channel, { enabled: event.target.checked })
+            change(channel, { enabled: event.target.checked, fallback_to_other:false })
           }} /> مجوز ارسال عملیاتی
+        </label>}
+        {values.activation_available && values[channel]?.enabled && <label>
+          <input type="checkbox" checked={values[channel]?.fallback_to_other??false}
+            disabled={values[channel==="telegram"?"bale":"telegram"]?.enabled}
+            onChange={event=>change(channel,{fallback_to_other:event.target.checked})}/>
+          پس از رد قطعی، هشدار مالک را به مقصد خصوصی پیام‌رسان دیگر بفرست. ارسال مستقل آن باید غیرفعال باشد.
         </label>}
         {(Object.keys(kinds) as (keyof typeof kinds)[]).map(kind => <label key={kind}>
           <input type="checkbox" checked={values[channel]?.[kind] ?? false}

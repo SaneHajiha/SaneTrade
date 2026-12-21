@@ -55,3 +55,46 @@ def test_schedules_use_tehran_and_stable_keys():
     assert {key for _, key in due}.isdisjoint(
         key for _, key in scheduled(prefs, now + timedelta(days=1))
     )
+
+
+def test_standby_only_drains_rejected_primary_and_never_ambiguous(tmp_path):
+    import secrets
+    from uuid import uuid4
+
+    import pytest
+    from pydantic import ValidationError
+
+    from services.api.bot_delivery import ProviderRejected, enqueue
+    from services.api.notification_center import NotificationPreferences
+
+    calls = []
+
+    def reject(*_):
+        raise ProviderRejected(403)
+
+    def timeout(*_):
+        raise TimeoutError
+
+    def accept(host, path, body):
+        calls.append(body["text"])
+        return {"ok": True, "result": {"message_id": 1}}
+
+    value = SecretStr("123456:" + secrets.token_urlsafe(27))
+    primary = Bot("telegram", value, 17, reject)
+    standby = Bot("bale", value, 19, accept)
+    prefs = ChannelPreferences(enabled=True, recorder_stale=True, fallback_to_other=True)
+    with pytest.raises(ValidationError):
+        NotificationPreferences(telegram=prefs, bale=ChannelPreferences(enabled=True))
+    stale = CaptureStatus(status="stale", reasons=("capture_stale",))
+    now = datetime(2026, 3, 16, tzinfo=UTC)
+    for index, bot in enumerate([primary, Bot("telegram", value, 17, timeout)]):
+        with closing(open_queue(tmp_path / str(index))) as db:
+            enqueue(db, standby, uuid4(), "DAILY_HEALTH")
+            assert tick(db, bot, prefs, stale, now, standby) == (
+                "failed" if not index else "unknown"
+            )
+            assert tick(db, bot, prefs, stale, now, standby) == "idle"
+            assert len(calls) == 1
+            assert db.execute(
+                "SELECT state FROM notification_delivery WHERE kind='DAILY_HEALTH'"
+            ).fetchone() == ("queued",)

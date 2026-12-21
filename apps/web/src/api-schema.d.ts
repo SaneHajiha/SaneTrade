@@ -1092,6 +1092,11 @@ export interface components {
              */
             enabled: boolean;
             /**
+             * Fallback To Other
+             * @default false
+             */
+            fallback_to_other: boolean;
+            /**
              * Mt5 Disconnect
              * @default false
              */

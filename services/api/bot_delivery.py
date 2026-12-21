@@ -252,11 +252,21 @@ def enqueue(
             )
 
 
-def dispatch_one(conn: sqlite3.Connection, bot: Bot, *, fallback: Bot | None = None) -> str:
+def dispatch_one(
+    conn: sqlite3.Connection,
+    bot: Bot,
+    *,
+    fallback: Bot | None = None,
+    standby_for: Bot | None = None,
+) -> str:
     if bot.approved_chat is None:
         raise ValueError("No approved delivery destination")
     if fallback is not None and (fallback.channel == bot.channel or fallback.approved_chat is None):
         raise ValueError("Fallback requires a different, explicitly approved channel")
+    if standby_for and (
+        fallback or standby_for.channel == bot.channel or not standby_for.approved_chat
+    ):
+        raise ValueError("Invalid standby")
     now = time()
     with conn:
         conn.execute("BEGIN IMMEDIATE")
@@ -290,10 +300,23 @@ def dispatch_one(conn: sqlite3.Connection, bot: Bot, *, fallback: Bot | None = N
             """
             UPDATE notification_delivery SET state='sending', attempts=attempts+1, ready_at=?
             WHERE rowid=(SELECT rowid FROM notification_delivery WHERE channel=? AND chat=?
-            AND state='queued' AND ready_at <= ? ORDER BY ready_at,id LIMIT 1)
+            AND state='queued' AND ready_at <= ?
+            AND (? IS NULL OR EXISTS(
+                SELECT 1 FROM notification_delivery AS origin
+                WHERE origin.id=notification_delivery.id AND origin.channel=? AND origin.chat=?
+                AND origin.state='failed' AND origin.kind=notification_delivery.kind
+            )) ORDER BY ready_at,id LIMIT 1)
             RETURNING id,kind,attempts,expires_at
         """,
-            (now, bot.channel, bot.approved_chat, now),
+            (
+                now,
+                bot.channel,
+                bot.approved_chat,
+                now,
+                standby_for.channel if standby_for else None,
+                standby_for.channel if standby_for else None,
+                standby_for.approved_chat if standby_for else None,
+            ),
         ).fetchone()
     if row is None:
         return "idle"

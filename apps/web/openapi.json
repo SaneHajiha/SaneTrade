@@ -448,6 +448,11 @@
             "title": "Enabled",
             "type": "boolean"
           },
+          "fallback_to_other": {
+            "default": false,
+            "title": "Fallback To Other",
+            "type": "boolean"
+          },
           "mt5_disconnect": {
             "default": false,
             "title": "Mt5 Disconnect",
