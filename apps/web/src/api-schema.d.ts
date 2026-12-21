@@ -516,6 +516,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/workspace/ai/registry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Model Registry */
+        get: operations["model_registry_v1_workspace_ai_registry_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/workspace/ai/runs": {
         parameters: {
             query?: never;
@@ -1252,6 +1269,12 @@ export interface components {
         /** CouncilRequest */
         CouncilRequest: {
             panel: components["schemas"]["Panel"];
+            /**
+             * Scenario
+             * @default standard
+             * @enum {string}
+             */
+            scenario: "standard" | "missing_evidence";
         };
         /** CouncilResult */
         CouncilResult: {
@@ -1265,11 +1288,15 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            /** Decision */
+            decision?: "ABSTAIN" | null;
             /**
              * Id
              * Format: uuid
              */
             id: string;
+            /** Inactive */
+            inactive?: components["schemas"]["AdvisoryRole"][] | null;
             /** Model Digest */
             model_digest: string;
             panel: components["schemas"]["Panel"];
@@ -1277,6 +1304,8 @@ export interface components {
             records: components["schemas"]["AdvisoryRecord"][];
             /** Rounds */
             rounds: number;
+            /** Scenario */
+            scenario?: ("standard" | "missing_evidence") | null;
             /**
              * Source
              * @default SYNTHETIC
@@ -1482,6 +1511,26 @@ export interface components {
         };
         /** @enum {string} */
         Metric: "close_ticks" | "atr_ticks" | "box_height_ticks" | "spread_ticks";
+        /** ModelCard */
+        ModelCard: {
+            /** Budget */
+            budget: string;
+            /** Digest */
+            digest: string;
+            /** Model */
+            model: string;
+            /** Output Limit */
+            output_limit: number;
+            /** Prompts */
+            prompts: components["schemas"]["PromptPin"][];
+            /**
+             * Provider
+             * @constant
+             */
+            provider: "MOCK";
+            /** Timeout Seconds */
+            timeout_seconds: number;
+        };
         /** ModelProbability */
         ModelProbability: {
             /** Calibration Sha256 */
@@ -1692,6 +1741,15 @@ export interface components {
              * Format: uuid
              */
             correlation_id: string;
+        };
+        /** PromptPin */
+        PromptPin: {
+            panel: components["schemas"]["Panel"];
+            role: components["schemas"]["AdvisoryRole"];
+            /** Sha256 */
+            sha256: string;
+            /** Version */
+            version: string;
         };
         /** Publication */
         Publication: {
@@ -3362,6 +3420,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    model_registry_v1_workspace_ai_registry_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelCard"][];
                 };
             };
         };

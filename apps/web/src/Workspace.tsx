@@ -49,6 +49,7 @@ function SignedWorkspace({ session }: { session: Session }) {
   const [versions, setVersions] = useState<Version[]>([])
   const [runs, setRuns] = useState<Run[]>([])
   const [audit, setAudit] = useState<Audit[]>([])
+  const [catalog,showModels]=useState<Schemas["ModelCard"][]>([])
   const [council, setCouncil] = useState<Council[]>([])
   const [signals, setSignals] = useState<Signal[]>([])
   const [error, setError] = useState("")
@@ -381,14 +382,30 @@ function SignedWorkspace({ session }: { session: Session }) {
     {aiRead && <section aria-label="شورای هوش مصنوعی">
       <h3>شورای هوش مصنوعی</h3>
       <p>دفتر ارزیابی با ارائه‌دهندهٔ مصنوعی</p>
+      <button className="theme" type="button" disabled={busy} onClick={async()=>{
+        setBusy(true);setError("")
+        try{showModels(await request<Schemas["ModelCard"][]>(token,"/v1/workspace/ai/registry"))}
+        catch{setError("فهرست مدل‌ها در دسترس نیست.")}
+        finally{setBusy(false)}
+      }}>مدل‌ها و نسخهٔ دستورها</button>
+      {catalog.map(card=><details key={card.digest}>
+        <summary>{card.provider} · {format.format(card.prompts.length)} نقش · بودجه {card.budget}</summary>
+        <p><bdi>{card.model}</bdi> · سقف خروجی {card.output_limit} · مهلت {card.timeout_seconds} ثانیه</p>
+        <code dir="ltr">{card.digest}</code>
+        <ul>{card.prompts.map(pin=><li key={pin.role}><bdi>{pin.version}</bdi> · <code dir="ltr">{pin.sha256}</code></li>)}</ul>
+      </details>)}
       {aiWrite && <div className="chart-fields">
         {!delegated && <button type="button" disabled={busy} onClick={() => void mutate("/v1/workspace/ai/runs", { panel: "live" })}>اجرای شورای بازار روی نمونه</button>}
         <button type="button" disabled={busy} onClick={() => void mutate("/v1/workspace/ai/runs", { panel: "research" })}>اجرای شورای پژوهش روی نمونه</button>
+        <button type="button" className="theme" disabled={busy} onClick={()=>void mutate("/v1/workspace/ai/runs",{panel:"research",scenario:"missing_evidence"})}>آزمون نبود شاهد</button>
       </div>}
       {council.length ? council.map(item => <details key={item.id}>
         <summary>{item.panel === "live" ? "شورای بازار" : "شورای پژوهش"} · {format.format(item.records.length)} پاسخ · {format.format(item.rounds)} دور</summary>
+        {item.decision==="ABSTAIN" && <p>خودداری از صدور سیگنال · نقش غیرفعال {format.format(item.inactive?.length??0)}</p>}
+        <p>وضعیت نظرها {item.agreement==="disagreement"?"اختلاف":item.agreement==="agreement"?"توافق":"شاهد ناکافی"}</p>
         <ul>{item.records.map((record, index) => <li key={record.role + index}>
           <bdi>{record.role}</bdi> · {record.advisory?.statement_fa ?? "شاهد کافی نیست"}
+          <p><bdi>{record.prompt_version}</bdi> · هزینه {record.cost??"نامشخص"} · توکن ورودی و خروجی <bdi>{record.input_tokens??"—"} / {record.output_tokens??"—"}</bdi></p>
         </li>)}</ul>
       </details>) : !loading && <p>ارزیابی ثبت نشده است.</p>}
     </section>}

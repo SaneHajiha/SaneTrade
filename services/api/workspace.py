@@ -37,6 +37,8 @@ from services.api.settings import Settings
 from services.api.workspace_advisory import (
     CouncilRequest,
     CouncilResult,
+    ModelCard,
+    cards,
     council_history,
     run_council,
 )
@@ -653,6 +655,12 @@ def audit(request: Request) -> list[AuditRow]:
         ]
 
 
+@router.get("/ai/registry", response_model=list[ModelCard])
+def model_registry(request: Request) -> list[ModelCard]:
+    _engine(request, READERS, {"ai", "ai_execute"})
+    return cards()
+
+
 @router.get("/ai/runs", response_model=list[CouncilResult])
 def ai_runs(request: Request) -> list[CouncilResult]:
     with _engine(request, READERS, {"ai", "ai_execute"}).connect() as conn:
@@ -665,7 +673,7 @@ def ai_run(request: Request, body: CouncilRequest) -> CouncilResult:
     with _engine(request, WRITERS, {"ai_execute"}).begin() as conn:
         if owner is not None and body.panel != "research":
             raise HTTPException(403, "workspace_forbidden")
-        return run_council(conn, body.panel, owner=owner)
+        return run_council(conn, body.panel, owner=owner, scenario=body.scenario)
 
 
 @router.get("/signals", response_model=list[SignalRecord])

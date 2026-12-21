@@ -60,6 +60,7 @@ MANAGED_READ: dict[str, frozenset[Permission]] = {
     "/v1/research/synthetic-report/json": frozenset({"research"}),
     "/v1/research/synthetic-report/md": frozenset({"research"}),
     "/v1/workspace/signals": frozenset({"scanner"}),
+    "/v1/workspace/ai/registry": frozenset({"ai", "ai_execute"}),
     "/v1/data/chunks": frozenset({"data"}),
     "/v1/research/probability-readiness": frozenset({"research"}),
 }

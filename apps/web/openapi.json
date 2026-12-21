@@ -885,6 +885,15 @@
         "properties": {
           "panel": {
             "$ref": "#/components/schemas/Panel"
+          },
+          "scenario": {
+            "default": "standard",
+            "enum": [
+              "standard",
+              "missing_evidence"
+            ],
+            "title": "Scenario",
+            "type": "string"
           }
         },
         "required": [
@@ -909,10 +918,36 @@
             "title": "Created At",
             "type": "string"
           },
+          "decision": {
+            "anyOf": [
+              {
+                "const": "ABSTAIN",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "inactive": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/AdvisoryRole"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inactive"
           },
           "model_digest": {
             "title": "Model Digest",
@@ -931,6 +966,21 @@
           "rounds": {
             "title": "Rounds",
             "type": "integer"
+          },
+          "scenario": {
+            "anyOf": [
+              {
+                "enum": [
+                  "standard",
+                  "missing_evidence"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scenario"
           },
           "source": {
             "const": "SYNTHETIC",
@@ -1481,6 +1531,53 @@
           "spread_ticks"
         ],
         "type": "string"
+      },
+      "ModelCard": {
+        "properties": {
+          "budget": {
+            "title": "Budget",
+            "type": "string"
+          },
+          "digest": {
+            "title": "Digest",
+            "type": "string"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "output_limit": {
+            "title": "Output Limit",
+            "type": "integer"
+          },
+          "prompts": {
+            "items": {
+              "$ref": "#/components/schemas/PromptPin"
+            },
+            "title": "Prompts",
+            "type": "array"
+          },
+          "provider": {
+            "const": "MOCK",
+            "title": "Provider",
+            "type": "string"
+          },
+          "timeout_seconds": {
+            "title": "Timeout Seconds",
+            "type": "number"
+          }
+        },
+        "required": [
+          "provider",
+          "model",
+          "digest",
+          "budget",
+          "output_limit",
+          "timeout_seconds",
+          "prompts"
+        ],
+        "title": "ModelCard",
+        "type": "object"
       },
       "ModelProbability": {
         "additionalProperties": false,
@@ -2093,6 +2190,32 @@
           "correlation_id"
         ],
         "title": "Problem",
+        "type": "object"
+      },
+      "PromptPin": {
+        "properties": {
+          "panel": {
+            "$ref": "#/components/schemas/Panel"
+          },
+          "role": {
+            "$ref": "#/components/schemas/AdvisoryRole"
+          },
+          "sha256": {
+            "title": "Sha256",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role",
+          "panel",
+          "version",
+          "sha256"
+        ],
+        "title": "PromptPin",
         "type": "object"
       },
       "Publication": {
@@ -5097,6 +5220,28 @@
           }
         },
         "summary": "Research Export"
+      }
+    },
+    "/v1/workspace/ai/registry": {
+      "get": {
+        "operationId": "model_registry_v1_workspace_ai_registry_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ModelCard"
+                  },
+                  "title": "Response Model Registry V1 Workspace Ai Registry Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Model Registry"
       }
     },
     "/v1/workspace/ai/runs": {

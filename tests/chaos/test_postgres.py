@@ -366,6 +366,26 @@ def test_workspace_versions_resume_checkpoint_and_access(database, tmp_path, mon
         assert len({record["role"] for item in (live, lab) for record in item["records"]}) == 16
         assert len(client.get("/v1/workspace/ai/runs", headers=viewer).json()) == 2
 
+        catalog = client.get("/v1/workspace/ai/registry", headers=owner).json()
+        assert len(catalog) == 1 and catalog[0]["provider"] == "MOCK"
+        assert len({p["role"] for p in catalog[0]["prompts"]}) == 16
+        assert {p["sha256"] for p in catalog[0]["prompts"]} == {
+            r["prompt_digest"] for x in (live, lab) for r in x["records"]
+        }
+        abstain = client.post(
+            "/v1/workspace/ai/runs",
+            json={"panel": "research", "scenario": "missing_evidence"},
+            headers=owner,
+        ).json()
+        assert abstain["decision"] == "ABSTAIN" and not abstain["records"] and abstain["inactive"]
+        assert (
+            client.post(
+                "/v1/workspace/ai/runs",
+                json={"panel": "research", "provider": "external"},
+                headers=owner,
+            ).status_code
+            == 422
+        )
         now = datetime.now(UTC)
         contract = dict(
             side="LONG",
