@@ -56,6 +56,7 @@ test("workspace round trip with real API and PostgreSQL", async ({ page, browser
   await workspace.getByLabel("ATR مصنوعی، Tick").fill("4")
   await workspace.getByRole("button", { name: "ذخیرهٔ نسخه" }).click()
   await workspace.getByLabel("بذر آزمایش").fill("247")
+  if (process.env.SANETRADE_RESEARCH_PYTHON) await workspace.getByLabel("روش جست‌وجو").selectOption("optuna")
   await workspace.getByLabel("تعداد ترکیب").fill("26")
   await workspace.getByRole("button", { name: "ثبت اجرا" }).click()
   const progress = workspace.getByRole("progressbar")

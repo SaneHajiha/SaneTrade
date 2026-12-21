@@ -38,6 +38,8 @@ async function request<T>(token: string, url: string, payload?: object): Promise
       422: "مقادیر فرم معتبر نیستند.",
       503: "پایگاه داده در دسترس نیست.",
     }
+    if(response.status===503 && (await response.json().catch(()=>({}))).detail==="pilot_unavailable")
+      throw new Error("محیط مجزای Optuna در این سرویس فعال نیست.")
     throw new Error(messages[response.status] || "درخواست انجام نشد.")
   }
   return response.json() as Promise<T>
@@ -58,6 +60,7 @@ function SignedWorkspace({ session }: { session: Session }) {
   const [imported, setImported] = useState<DraftParameters | null>(null)
   const [previousSignal, setPreviousSignal] = useState("")
   const [ruleCheck, setRuleCheck] = useState<Schemas["RuleEvaluation"] | null>(null)
+  const [pilot,pilotMode]=useState(false)
   const [type, setType] = useState<"replay" | "grid">("grid")
   const write = session.role === "owner" || session.role === "researcher"
   const inspectAudit = session.role === "owner" || session.role === "operator"
@@ -200,7 +203,7 @@ function SignedWorkspace({ session }: { session: Session }) {
     event.preventDefault()
     const data = new FormData(event.currentTarget)
     void mutate("/v1/workspace/runs", {
-      id: crypto.randomUUID(), mode: selectedMode, strategy_id: data.get("strategy"),
+      id: crypto.randomUUID(), mode: selectedMode, sampler:selectedMode==="grid" && pilot?"optuna_grid":"sequential", strategy_id: data.get("strategy"),
       seed: Number(data.get("seed")), candidates: selectedMode === "replay" ? 1 : Number(data.get("count")),
     })
   }
@@ -313,7 +316,12 @@ function SignedWorkspace({ session }: { session: Session }) {
         {optimize && <option value="grid">جست‌وجوی شبکه‌ای</option>}{backtest && <option value="replay">بک‌تست تک‌نمونه</option>}
       </select></label>
       <label>بذر آزمایش<input name="seed" type="number" min={0} max={2147483647} required /></label>
-      {selectedMode === "grid" && <label>تعداد ترکیب<input name="count" type="number" min={1} max={1000} required /></label>}
+      {selectedMode === "grid" && <>
+        <label>روش جست‌وجو<select value={pilot?"optuna":"sequential"} onChange={e=>pilotMode(e.target.value==="optuna")}>
+          <option value="sequential">ترتیبی</option><option value="optuna">Optuna Grid · پایلوت مصنوعی</option></select></label>
+        <label>تعداد ترکیب<input name="count" type="number" min={1} max={pilot?100:1000} required /></label>
+        {pilot && <p>تا ۱۰۰ ترکیب بدون تکرار. اجرای این روش به محیط پژوهشی جداگانه نیاز دارد.</p>}
+      </>}
       <button type="submit" disabled={busy}>ثبت اجرا</button>
     </form>}
     {runs.length ? <div className="scroll-table"><table>
@@ -321,7 +329,7 @@ function SignedWorkspace({ session }: { session: Session }) {
       <thead><tr><th scope="col">نسخه</th><th scope="col">وضعیت</th><th scope="col">پیشرفت</th><th scope="col">Fixed / ATR</th><th scope="col">کنترل</th></tr></thead>
       <tbody>{runs.map(run => <tr key={run.id}>
         <th scope="row">{versions.find(v => v.id === run.strategy_id)?.title ?? "نسخهٔ پژوهشی"}</th>
-        <td>{labels[run.status]}</td><td><progress aria-label="پیشرفت ترکیب‌ها" max={run.candidates} value={run.position} />
+        <td>{labels[run.status]} {run.sampler==="optuna_grid" && <bdi>Optuna</bdi>}</td><td><progress aria-label="پیشرفت ترکیب‌ها" max={run.candidates} value={run.position} />
           {" "}{format.format(run.position)} / {format.format(run.candidates)}</td>
         <td><bdi>{run.best?.fixed_net_r ?? "—"} / {run.best?.atr_net_r ?? "—"}</bdi>
           {(run.best?.fixed || run.best?.atr) && <details>

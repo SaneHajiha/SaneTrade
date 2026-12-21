@@ -320,6 +320,36 @@ def test_workspace_versions_resume_checkpoint_and_access(database, tmp_path, mon
         with engine.connect() as conn:
             assert first_invalid_index(conn) is None
 
+        pilot = {**body, "id": str(uuid4()), "sampler": "optuna_grid"}
+        from services.api import optuna_pilot
+
+        assert client.post(route, json=pilot, headers=viewer).status_code == 403
+        assert (
+            client.post(route, json={**pilot, "candidates": 101}, headers=owner).status_code == 422
+        )
+        if optuna_pilot.runtime():
+            assert client.post(route, json=pilot, headers=owner).status_code == 201
+            assert (
+                client.post(
+                    route, json={**pilot, "sampler": "sequential"}, headers=owner
+                ).status_code
+                == 409
+            )
+            url = route + "/" + pilot["id"]
+            assert work_step(engine)
+            partial = client.get(url + "/landscape", headers=owner).json()["points"]
+            assert len(partial) == 25
+            assert client.post(url + "/cancel", headers=owner).json()["status"] == "cancelled"
+            assert not work_step(engine)
+            assert client.post(url + "/resume", headers=owner).json()["position"] == 25
+            assert work_step(engine)
+            complete = client.get(url + "/landscape", headers=owner).json()["points"]
+            assert complete[:25] == partial
+            assert len({p["index"] for p in complete}) == 26
+            assert client.post(route, json=pilot, headers=owner).json()["status"] == "done"
+        else:
+            assert client.post(route, json=pilot, headers=owner).status_code == 503
+
         queued = {**body, "id": str(uuid4()), "candidates": 51}
         assert client.post(route, json=queued, headers=owner).status_code == 201
         assert [work_step(engine) for _ in range(4)] == [True, True, True, False]

@@ -2088,6 +2088,12 @@ export interface components {
              * @constant
              */
             provenance: "SYNTHETIC";
+            /**
+             * Sampler
+             * @default sequential
+             * @enum {string}
+             */
+            sampler: "sequential" | "optuna_grid";
             /** Seed */
             seed: number;
             /**
@@ -2115,6 +2121,12 @@ export interface components {
              * @enum {string}
              */
             mode: "replay" | "grid";
+            /**
+             * Sampler
+             * @default sequential
+             * @enum {string}
+             */
+            sampler: "sequential" | "optuna_grid";
             /** Seed */
             seed: number;
             /**

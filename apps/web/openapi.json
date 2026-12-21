@@ -3096,6 +3096,15 @@
             "title": "Provenance",
             "type": "string"
           },
+          "sampler": {
+            "default": "sequential",
+            "enum": [
+              "sequential",
+              "optuna_grid"
+            ],
+            "title": "Sampler",
+            "type": "string"
+          },
           "seed": {
             "title": "Seed",
             "type": "integer"
@@ -3150,6 +3159,15 @@
               "grid"
             ],
             "title": "Mode",
+            "type": "string"
+          },
+          "sampler": {
+            "default": "sequential",
+            "enum": [
+              "sequential",
+              "optuna_grid"
+            ],
+            "title": "Sampler",
             "type": "string"
           },
           "seed": {

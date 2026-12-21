@@ -4,6 +4,7 @@ import csv
 import hashlib
 import io
 import json
+import subprocess
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Literal, cast
@@ -26,7 +27,7 @@ from packages.strategy_core.research_rules import (
     replay_rules,
 )
 from packages.strategy_core.synthetic_workspace import simulate
-from services.api import research_jobs
+from services.api import optuna_pilot, research_jobs
 from services.api.audit import append_event
 from services.api.auth import Auth
 from services.api.managed_auth import Permission
@@ -86,11 +87,14 @@ class RunRequest(BaseModel):
     id: UUID
     strategy_id: UUID
     mode: Literal["replay", "grid"]
+    sampler: Literal["sequential", "optuna_grid"] = "sequential"
     seed: int = Field(ge=0, le=2**31 - 1)
     candidates: int = Field(ge=1, le=1000)
 
     @model_validator(mode="after")
     def replay_size(self) -> "RunRequest":
+        if self.sampler == "optuna_grid" and (self.mode != "grid" or self.candidates > 100):
+            raise ValueError("Bounded Optuna pilot requires 1..100 grid candidates")
         if self.mode == "replay" and self.candidates != 1:
             raise ValueError("A replay has exactly one candidate")
         return self
@@ -133,6 +137,7 @@ class Run(BaseModel):
     id: UUID
     strategy_id: UUID
     mode: Literal["replay", "grid"]
+    sampler: Literal["sequential", "optuna_grid"] = "sequential"
     status: Literal["queued", "running", "cancelled", "failed", "done"]
     seed: int
     position: int
@@ -314,7 +319,9 @@ def _runs(
 ) -> list[Run]:
     rows = conn.execute(
         text("""
-            SELECT r.id,r.strategy_id,r.mode,r.candidates,j.status,j.seed,j.position,j.checkpoint
+            SELECT r.id,r.strategy_id,r.mode,r.candidates,j.status,j.seed,j.position,
+              j.checkpoint->'best' AS best,
+              COALESCE(j.checkpoint->>'sampler','sequential') AS sampler
             FROM workspace_scoped_runs r JOIN research_jobs j ON j.id=r.id
             WHERE (CAST(:id AS uuid) IS NULL OR r.id=:id)
               AND r.owner_login IS NOT DISTINCT FROM :owner AND r.mode=ANY(:modes)
@@ -322,7 +329,7 @@ def _runs(
         """),
         {"id": key, "owner": owner, "modes": list(modes)},
     ).mappings()
-    return [Run(**row, best=row["checkpoint"].get("best")) for row in rows]
+    return [Run(**row) for row in rows]
 
 
 def _find(conn: Connection, key: UUID, *, owner: str | None = None) -> Run:
@@ -454,6 +461,10 @@ def submit_run(request: Request, run: RunRequest) -> Run:
             raise HTTPException(404, "strategy_missing")
         if Draft.model_validate(spec).rules is not None:
             raise HTTPException(409, "rule_draft_requires_policy_runner")
+        if run.sampler == "optuna_grid" and (
+            request.app.state.settings.production_sessions or optuna_pilot.runtime() is None
+        ):
+            raise HTTPException(503, "pilot_unavailable")
         queued = conn.execute(
             text("""
             SELECT count(*) total,count(*) FILTER (WHERE r.owner_login=:owner) own
@@ -487,6 +498,11 @@ def submit_run(request: Request, run: RunRequest) -> Run:
             ),
             {**run.model_dump(exclude={"seed"}), "owner": owner},
         )
+        if run.sampler == "optuna_grid":
+            conn.execute(
+                text("UPDATE research_jobs SET checkpoint=CAST(:data AS jsonb) WHERE id=:id"),
+                {"data": json.dumps({"sampler": run.sampler}), "id": run.id},
+            )
         append_event(conn, "workspace.run.submit", {"id": str(run.id), "actor": owner})
         return _find(conn, run.id, owner=owner)
 
@@ -528,7 +544,43 @@ def _process(engine: Engine, key: UUID, *, owner: str | None = None) -> Run:
     surfaces = TypeAdapter(list[CandidatePoint]).validate_python(
         lease.checkpoint.get("surface", [])
     )
-    for candidate in range(lease.position, end):
+    indices = list(range(lease.position, end))
+    if run.sampler == "optuna_grid":
+        try:
+            if len(surfaces) != lease.position:
+                raise ValueError("Inconsistent pilot checkpoint")
+            batch = TypeAdapter(list[CandidatePoint]).validate_json(
+                optuna_pilot.pilot_section(
+                    {
+                        "seed": run.seed,
+                        "end": end,
+                        "history": lease.checkpoint.get("surface", []),
+                        "costs": draft.model_dump(
+                            include={"spread_ticks", "fee_minor", "atr_ticks"}
+                        ),
+                    }
+                )
+            )
+            indices = [point.index for point in batch]
+            if (
+                len(indices) != end - lease.position
+                or len({p.index for p in surfaces + batch}) != end
+            ):
+                raise ValueError("Repeated or incomplete trial batch")
+            for point in batch:
+                reference = _score(draft, run.seed, point.index)
+                if (reference.atr_net_r, reference.fixed_net_r) != (
+                    point.atr_net_r,
+                    point.fixed_net_r,
+                ):
+                    raise ValueError("Objective mismatch")
+        except (OSError, ValueError, subprocess.SubprocessError):
+            with engine.begin() as conn:
+                if not research_jobs.finish(conn, lease, {"reason": "pilot_failed"}, "failed"):
+                    raise HTTPException(409, "run_lease_expired") from None
+                append_event(conn, "workspace.run.pilot_failed", {"id": str(key)})
+                return _find(conn, key, owner=owner)
+    for candidate in indices:
         score = _score(draft, run.seed, candidate)
         if run.mode == "grid":
             surfaces.append(
@@ -542,6 +594,7 @@ def _process(engine: Engine, key: UUID, *, owner: str | None = None) -> Run:
             best = score
     payload: dict[str, object] = {
         "best": json.loads(best.model_dump_json()) if best is not None else None,
+        "sampler": run.sampler,
         "surface": [point.model_dump(mode="json") for point in surfaces],
     }
     with engine.begin() as conn:
