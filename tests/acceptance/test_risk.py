@@ -73,3 +73,23 @@ def test_synthetic_risk_rechecks_grid_and_economics() -> None:
         assess(replace(CANDIDATE, target=Decimal("100.7")), STATE, CONTRACT, LIMITS).reason
         == "NET_RR"
     )
+
+
+def test_unverified_calendar_cannot_authorize_even_numeric_loss_controls() -> None:
+    from packages.strategy_core.loss_windows import Equity, LossWindows, losses
+
+    point = Equity(NOW, Decimal(10000))
+    utc_control = losses(current=point, opening_equity=(point,), provenance="UNVERIFIED_DST")
+    assert utc_control.daily == utc_control.weekly == 0
+    for invalid in (
+        utc_control,
+        LossWindows(Decimal(0), Decimal(0), "SYNTHETIC", "CLOSED_SESSION"),
+    ):
+        decision = assess(CANDIDATE, STATE.with_loss_windows(invalid), CONTRACT, LIMITS)
+        assert not decision.allowed and decision.reason == "UNKNOWN_OR_UNAVAILABLE"
+    assert assess(
+        CANDIDATE,
+        STATE.with_loss_windows(replace(utc_control, provenance="SYNTHETIC")),
+        CONTRACT,
+        LIMITS,
+    ).allowed

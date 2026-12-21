@@ -45,6 +45,9 @@ class RiskState:
     cooldown: bool | None
 
     def with_loss_windows(self, losses: LossWindows) -> "RiskState":
+        # UTC research controls cannot stand in for validated venue loss windows.
+        if losses.provenance not in ("SYNTHETIC", "VERIFIED_REAL") or losses.reason is not None:
+            return replace(self, daily_loss_fraction=None, weekly_loss_fraction=None)
         return replace(self, daily_loss_fraction=losses.daily, weekly_loss_fraction=losses.weekly)
 
 
