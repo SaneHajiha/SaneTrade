@@ -100,3 +100,55 @@ def test_isolated_restore_survives_partial_transfer_and_does_not_report_old_as_l
     with pytest.raises(sqlite3.IntegrityError):
         restored.execute("DELETE FROM batches")
     restored.close()
+
+
+def test_synthetic_parallel_lanes_and_legacy_strict_reader(tmp_path):
+    from datetime import datetime
+
+    from infra.audit_raw_windows import audit
+    from infra.raw_replication import MT5_DTYPE, MT5_TICK, write_status
+    from services.api.capture_status import read_capture_status
+
+    db = sqlite3.connect(tmp_path / "replica.db")
+    initialize(db)
+    stamp = int(datetime.fromisoformat(NOW).timestamp())
+
+    def frame(seq, lane, label):
+        raw = MT5_TICK.pack(label, 10, 11, 0, 0, label * 1000, 3, 0)
+        data = synthetic_row(seq, raw * 2)
+        doc = json.loads(data["manifest"])
+        doc["source"].update(lane=lane, quote_label_ms=stamp * 1000, capture_started_utc=NOW)
+        doc.update(
+            dtype=MT5_DTYPE,
+            quality_status="CAPTURED",
+            from_server_label_s=label,
+            through_server_label_s=label,
+            cursor=None if lane == "recent" else label,
+        )
+        data["manifest"] = json.dumps(doc)
+        data["checksum"] = digest(data["manifest"].encode() + b"\0" + raw * 2)
+        return data
+
+    send(
+        db, frame(1, "recent", stamp), frame(2, "recent", stamp), frame(3, "backfill", stamp - 500)
+    )
+    path = tmp_path / "status.json"
+    write_status(path, db, 5 * 1024**3, [-5, 8])
+    legacy = json.loads(path.read_text())
+    assert not {"windows_minus_core_ms", "observation_lane", "capture_started_utc"}.intersection(
+        legacy
+    )
+    assert legacy["last_tick_server_msc"] == stamp * 1000
+    now = datetime.fromisoformat(NOW)
+    result = read_capture_status(path, now)
+    assert result.observation.observation_lane == "recent"
+    assert result.observation.windows_minus_core_ms == (-5, 8)
+    legacy["replicated_batches"] += 1
+    path.write_text(json.dumps(legacy))
+    assert read_capture_status(path, now).observation.observation_lane is None
+    data = audit(db)
+    assert data["rows_in_window"] == 6 and data["overlapping_copies_estimate"] == 2
+    assert data["within_batch_repeats_retained"] == 3
+    assert data["contiguous_cursor"] == stamp - 500
+    assert data["canonical"] is False
+    db.close()

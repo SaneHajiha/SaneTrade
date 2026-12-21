@@ -10,6 +10,9 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationErro
 class Observation(BaseModel):
     model_config = ConfigDict(extra="forbid")
     windows_minus_core_ms: tuple[int, int] | None = None
+    observation_lane: Literal["recent", "contiguous"] | None = None
+    capture_started_utc: AwareDatetime | None = None
+    terminal_quote_label_ms: int | None = Field(default=None, ge=0)
     replicated_batches: int = Field(ge=0)
     observed_rows_with_overlap: int = Field(ge=0)
     unverified_windows: int = Field(ge=0)
@@ -70,6 +73,13 @@ def read_capture_status(path: Path | None, now: datetime | None = None) -> Captu
         observed = Observation.model_validate_json(data)
     except (OSError, ValidationError):
         return CaptureStatus(status="unavailable", reasons=("projection_unavailable",))
+    try:
+        with path.with_suffix(".detail.json").open("rb") as stream:
+            detail = Observation.model_validate_json(stream.read(8193))
+        if all(getattr(observed, k) == getattr(detail, k) for k in observed.model_fields_set):
+            observed = detail
+    except (OSError, ValidationError):
+        pass
     current = now or datetime.now(UTC)
     reasons = []
     for label, stamp, threshold in (

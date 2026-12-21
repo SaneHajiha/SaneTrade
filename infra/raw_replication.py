@@ -153,18 +153,42 @@ def write_status(
     path: Path | None, db: sqlite3.Connection, free_bytes: int, clock: object = None
 ) -> None:
     if path:
-        temporary = path.with_suffix(".tmp")
         status = public_status(db, free_bytes)
+        # Keep the original file byte-schema compatible with strict readers.
+        # A separate generation-bound extension is optional on either side.
+        fields = {}
         if (
             isinstance(clock, list)
             and len(clock) == 2
             and all(type(v) is int and abs(v) <= 86400000 for v in clock)
             and 0 <= clock[1] - clock[0] <= 10002
         ):
-            status["windows_minus_core_ms"] = clock
-        temporary.write_text(json.dumps(status), encoding="utf-8")
-        temporary.chmod(0o644)
-        temporary.replace(path)
+            fields["windows_minus_core_ms"] = clock
+        recent = db.execute("""
+            SELECT manifest FROM batches WHERE json_extract(manifest,'$.rows') > 0
+            AND json_extract(manifest,'$.quality_status') = 'CAPTURED'
+            AND COALESCE(json_extract(manifest,'$.source.lane'),'legacy') <> 'backfill'
+            ORDER BY id DESC LIMIT 1
+        """).fetchone()
+        if recent:
+            meta = json.loads(recent[0])
+            src = meta["source"]
+            if meta["received_at_utc"] == status["last_tick_batch_receipt_utc"] and src.get(
+                "lane"
+            ) in ("recent", "contiguous"):
+                fields["observation_lane"] = src["lane"]
+                if isinstance(src.get("capture_started_utc"), str):
+                    fields["capture_started_utc"] = src["capture_started_utc"]
+                if type(src.get("quote_label_ms")) is int:
+                    fields["terminal_quote_label_ms"] = src["quote_label_ms"]
+        for target, document in (
+            (path.with_suffix(".detail.json"), {**status, **fields}),
+            (path, status),
+        ):
+            temporary = target.with_suffix(".tmp")
+            temporary.write_text(json.dumps(document), encoding="utf-8")
+            temporary.chmod(0o644)
+            temporary.replace(target)
 
 
 def ingest(

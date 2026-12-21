@@ -1766,6 +1766,8 @@ export interface components {
         };
         /** Observation */
         Observation: {
+            /** Capture Started Utc */
+            capture_started_utc?: string | null;
             /**
              * Capture State
              * @enum {string}
@@ -1784,10 +1786,14 @@ export interface components {
             last_tick_batch_receipt_utc: string | null;
             /** Last Tick Server Msc */
             last_tick_server_msc: number | null;
+            /** Observation Lane */
+            observation_lane?: ("recent" | "contiguous") | null;
             /** Observed Rows With Overlap */
             observed_rows_with_overlap: number;
             /** Replicated Batches */
             replicated_batches: number;
+            /** Terminal Quote Label Ms */
+            terminal_quote_label_ms?: number | null;
             /** Transfer Utc */
             transfer_utc: string | null;
             /** Unverified Windows */

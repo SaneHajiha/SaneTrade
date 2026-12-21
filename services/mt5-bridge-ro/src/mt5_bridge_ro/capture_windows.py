@@ -55,6 +55,7 @@ def read_window(
     cursor: int | None,
     terminal_path: Path,
 ) -> bool:
+    source = {**source, "capture_started_utc": datetime.now(UTC).isoformat()}
     ticks = mt5.copy_ticks_range(
         SYMBOL,
         datetime.fromtimestamp(window.start, UTC),
@@ -130,6 +131,7 @@ def capture(mt5: Any, args: argparse.Namespace, spool: Spool) -> None:
                 raise ConnectionError("No current quote in terminal")
             cursor = spool.cursor()
             latest = int(quote.time)
+            source["quote_label_ms"] = getattr(quote, "time_msc", None)
             window = next_window(cursor, latest, overlap=10, limit=120)
             behind = window.stop < latest - 1
             if behind and recent != latest - 1:
@@ -142,8 +144,15 @@ def capture(mt5: Any, args: argparse.Namespace, spool: Spool) -> None:
                     ):
                         recent = fresh.stop
                 except ConnectionError:
-                    window = fresh
-                    raise
+                    # An unavailable recent window must not starve the recovery lane.
+                    # Permission errors are not caught here. Recheck before any next read.
+                    authorize(mt5, args.terminal)
+                    spool.append(
+                        source={**source, "lane": "recent"},
+                        received_utc=datetime.now(UTC).isoformat(),
+                        status="SOURCE_ERROR",
+                        window=fresh,
+                    )
             if not behind:
                 recent = None
             if window.stop != cursor:

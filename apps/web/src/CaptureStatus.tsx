@@ -104,6 +104,9 @@ export function CaptureStatus({ live, token, queueAllowed, onChange }: {
       {observed && (
         <dl className="facts">
           <div><dt>ردیف خام با همپوشانی</dt><dd><bdi>{observed.observed_rows_with_overlap}</bdi></dd></div>
+          <div><dt>مسیر آخرین مشاهده</dt><dd>{observed.observation_lane==="recent"?"دریافت اخیر هم‌زمان با جبران تاریخچه":observed.observation_lane==="contiguous"?"دریافت پیوسته":"نامشخص"}</dd></div>
+          <div><dt>زمان آخرین مظنه در ترمینال، برچسب بروکر</dt><dd><bdi dir="ltr">{observed.terminal_quote_label_ms && observed.terminal_quote_label_ms<8.64e15?new Date(observed.terminal_quote_label_ms).toISOString().slice(0,-1).replace("T"," "):"—"}</bdi></dd></div>
+          <div><dt>شروع درخواست ضبط (UTC)</dt><dd><bdi>{observed.capture_started_utc ?? "—"}</bdi></dd></div>
           <div><dt>آخرین تیک، برچسب خام سرور (ms)</dt><dd><bdi>{observed.last_tick_server_msc ?? "—"}</bdi></dd></div>
           <div><dt>پنجره‌های نیازمند بررسی</dt><dd><bdi>{observed.unverified_windows}</bdi></dd></div>
           <div><dt>آخرین دریافت دستهٔ تیک</dt><dd><bdi>{observed.last_tick_batch_receipt_utc ?? "—"}</bdi></dd></div>

@@ -2100,6 +2100,18 @@
       "Observation": {
         "additionalProperties": false,
         "properties": {
+          "capture_started_utc": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Capture Started Utc"
+          },
           "capture_state": {
             "enum": [
               "CONNECTED",
@@ -2155,6 +2167,21 @@
             ],
             "title": "Last Tick Server Msc"
           },
+          "observation_lane": {
+            "anyOf": [
+              {
+                "enum": [
+                  "recent",
+                  "contiguous"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observation Lane"
+          },
           "observed_rows_with_overlap": {
             "minimum": 0.0,
             "title": "Observed Rows With Overlap",
@@ -2164,6 +2191,18 @@
             "minimum": 0.0,
             "title": "Replicated Batches",
             "type": "integer"
+          },
+          "terminal_quote_label_ms": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Terminal Quote Label Ms"
           },
           "transfer_utc": {
             "anyOf": [
