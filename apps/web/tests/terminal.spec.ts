@@ -37,6 +37,7 @@ test("isolated visual inventory", async ({page}) => {
         await shot("empty-market")
         await page.getByRole("button",{name:"نمایش نمونهٔ مصنوعی"}).click()
         await expect(page.getByText("SYNTHETIC",{exact:true})).toBeVisible()
+        await expect(page.locator(".ohlc")).toContainText(/C [0-9]+\.[0-9]{2}$/)
       }
       if(id==="research" && width===1440 && await go.count()){
         await page.getByRole("button",{name:"اجرای نمونهٔ پژوهشی"}).click()

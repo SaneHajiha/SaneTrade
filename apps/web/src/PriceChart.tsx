@@ -195,6 +195,7 @@ export function PriceChart({ theme, session }: {
   }
 
   const shown=bars[(replay??bars.length)-1]
+  const displayPrice=(value:number)=>source.synthetic?value.toFixed(2):String(value)
   return (
     <section ref={section} className="chart price-chart" aria-labelledby="price-chart-title">
       <div className="chart-heading">
@@ -256,8 +257,8 @@ export function PriceChart({ theme, session }: {
       </div>
       {session && !bars.length && <button className="theme" type="button" onClick={()=>setSource(syntheticChart)}>نمایش نمونهٔ مصنوعی</button>}
       {shown && <div dir="ltr" className="ohlc"><strong>{source.synthetic?"SYNTHETIC":coreSource?"XAUUSD.p":"LOCAL"}</strong>
-        <span>{period}</span><span>O {shown.open}</span><span>H {shown.high}</span>
-        <span>L {shown.low}</span><span>C {shown.close}</span>
+        <span>{period}</span><span>O {displayPrice(shown.open)}</span><span>H {displayPrice(shown.high)}</span>
+        <span>L {displayPrice(shown.low)}</span><span>C {displayPrice(shown.close)}</span>
       </div>}
       <div ref={container} className="chart-surface" dir="ltr" data-testid="candlestick-chart" />
       <p data-testid="candle-summary">تعداد کندل‌ها <bdi dir="ltr">{bars.length}</bdi></p>

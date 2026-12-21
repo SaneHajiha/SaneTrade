@@ -1,6 +1,9 @@
 import { expect, test } from "@playwright/test"
 
 test("Persian research preview displays only the selected replay prefix", async ({ page }) => {
+  await page.route("**/v1/panel-readiness", route=>route.fulfill({ json:{
+    status:"ready",database:"reachable"
+  } }))
   await page.route("**/v1/capture-status", route=>route.fulfill({ json:{
     status:"unavailable", reasons:["projection_unavailable"], market:"UNKNOWN", tick_flow:"UNKNOWN"
   } }))
