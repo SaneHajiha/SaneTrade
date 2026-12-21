@@ -110,6 +110,8 @@ def public_status(db: sqlite3.Connection, free_bytes: int) -> dict[str, Any]:
     """).fetchone()
     quote = db.execute("""
         SELECT manifest,payload FROM batches WHERE json_extract(manifest,'$.rows') > 0
+        AND COALESCE(json_extract(manifest,'$.source.lane'),'legacy') <> 'backfill'
+        AND COALESCE(json_extract(manifest,'$.quality_status'),'CAPTURED') = 'CAPTURED'
         ORDER BY id DESC LIMIT 1
     """).fetchone()
     tick_label = quote_receipt = None
@@ -117,7 +119,7 @@ def public_status(db: sqlite3.Connection, free_bytes: int) -> dict[str, Any]:
         manifest, payload = quote
         metadata = json.loads(manifest)
         quote_receipt = metadata["received_at_utc"]
-        if metadata["dtype"] == MT5_DTYPE and len(payload) == metadata["rows"] * MT5_TICK.size:
+        if metadata.get("dtype") == MT5_DTYPE and len(payload) == metadata["rows"] * MT5_TICK.size:
             tick_label = MT5_TICK.unpack_from(payload, len(payload) - MT5_TICK.size)[5]
     return {
         "replicated_batches": batches,

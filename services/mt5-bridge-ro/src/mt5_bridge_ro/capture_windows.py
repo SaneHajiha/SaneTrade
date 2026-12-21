@@ -54,7 +54,7 @@ def read_window(
     window: Window,
     cursor: int | None,
     terminal_path: Path,
-) -> None:
+) -> bool:
     ticks = mt5.copy_ticks_range(
         SYMBOL,
         datetime.fromtimestamp(window.start, UTC),
@@ -90,8 +90,11 @@ def read_window(
         row_count=len(ticks),
         dtype=repr(ticks.dtype.descr),
         flags=flags,
-        cursor=window.stop if api_status == 1 else None,
+        cursor=window.stop
+        if api_status == 1 and source.get("lane") != "recent" and status != "CLOCK_REGRESSION"
+        else None,
     )
+    return api_status == 1
 
 
 @contextmanager
@@ -112,6 +115,7 @@ def capture(mt5: Any, args: argparse.Namespace, spool: Spool) -> None:
     attached = False
     terminal_build: int | None = None
     source: dict[str, object] = {"broker": "xChief", "mode": "demo", "symbol": SYMBOL}
+    recent: int | None = None
     while True:
         window = None
         try:
@@ -125,9 +129,26 @@ def capture(mt5: Any, args: argparse.Namespace, spool: Spool) -> None:
             if quote is None:
                 raise ConnectionError("No current quote in terminal")
             cursor = spool.cursor()
-            window = next_window(cursor, int(quote.time), overlap=10, limit=120)
+            latest = int(quote.time)
+            window = next_window(cursor, latest, overlap=10, limit=120)
+            behind = window.stop < latest - 1
+            if behind and recent != latest - 1:
+                # A bounded second observation preserves fresh ticks without ever
+                # moving the contiguous recovery cursor. Overlap remains raw.
+                fresh = Window(latest - 60, latest - 1)
+                try:
+                    if read_window(
+                        mt5, spool, {**source, "lane": "recent"}, fresh, None, args.terminal
+                    ):
+                        recent = fresh.stop
+                except ConnectionError:
+                    window = fresh
+                    raise
+            if not behind:
+                recent = None
             if window.stop != cursor:
-                read_window(mt5, spool, source, window, cursor, args.terminal)
+                lane = "backfill" if behind else "contiguous"
+                read_window(mt5, spool, {**source, "lane": lane}, window, cursor, args.terminal)
             spool.heartbeat("CONNECTED", datetime.now(UTC).isoformat(), terminal_build)
         except ConnectionError:
             spool.append(
