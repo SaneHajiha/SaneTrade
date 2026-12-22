@@ -426,6 +426,16 @@ def test_workspace_versions_resume_checkpoint_and_access(database, tmp_path, mon
         assert [work_step(engine) for _ in range(4)] == [True, True, True, False]
         completed = client.get(route, headers=owner).json()
         assert next(row for row in completed if row["id"] == queued["id"])["position"] == 51
+        with engine.connect() as conn:
+            checkpoints = conn.scalars(
+                text("""
+                SELECT payload FROM audit_events WHERE action='workspace.run.checkpoint'
+                  AND payload->>'id'=:id ORDER BY chain_index
+                """),
+                {"id": queued["id"]},
+            ).all()
+            assert [i for row in checkpoints for i in row["tested_indices"]] == list(range(51))
+            assert len({row["input_sha256"] for row in checkpoints}) == 1
 
         assert (
             client.post("/v1/workspace/ai/runs", json={"panel": "live"}, headers=viewer).status_code
@@ -1005,9 +1015,18 @@ def test_member_research_tenants_and_write_permissions(database, monkeypatch, tm
             fee_hundredths_each=1,
             reward_atr=2,
         )
-        assert client.post(endpoint, json=check, headers=first).status_code == 200
+        manual = client.post(endpoint, json=check, headers=first)
+        assert manual.status_code == 200
         assert client.post(endpoint, json=check, headers=second).status_code == 404
         assert client.post(endpoint, json=check, headers=viewer).status_code == 403
+        with engine.connect() as conn:
+            manual_events = conn.scalars(
+                text("SELECT payload FROM audit_events WHERE action='workspace.trial.manual'")
+            ).all()
+            assert [e["fingerprint"] for e in manual_events] == [manual.json()["fingerprint"]]
+            assert manual_events[0]["strategy"] == private["id"]
+            assert manual_events[0]["provenance"] == "SYNTHETIC"
+            assert manual_events[0]["researcher"]
         assert (
             client.post(
                 endpoint.replace("/experiment", "/history"), json={}, headers=first

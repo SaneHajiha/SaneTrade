@@ -5,8 +5,13 @@ import type { components } from "./api-schema"
 
 type Signal = components["schemas"]["SignalRecord"]
 type Proof = components["schemas"]["IssuedResearchProof"]
+export const signalStatus = { ACTIVE: "فعال", EXPIRED: "منقضی", SUPERSEDED: "جایگزین‌شده" } as const
 const date = new Intl.DateTimeFormat("fa-IR", { dateStyle: "short", timeStyle: "short", timeZone: "Asia/Tehran" })
 const decimal = new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 2 })
+
+export function signalStateAt(signal: Signal, clock: number): Signal["status"] {
+  return signal.status === "ACTIVE" && Date.parse(signal.expires_at) <= clock ? "EXPIRED" : signal.status
+}
 
 export function SignalReview({ signal, owner, token }: { signal: Signal; owner: boolean; token: string }) {
   const [proof, setProof] = useState<Proof | null>(null)
@@ -26,8 +31,9 @@ export function SignalReview({ signal, owner, token }: { signal: Signal; owner: 
     },Math.max(0,delay+1))
     return ()=>clearTimeout(timer)
   },[cutoff,proofUntil])
-  const active = signal.status === "ACTIVE" && cutoff > clock
-  const state = active ? "فعال" : signal.status === "SUPERSEDED" ? "جایگزین‌شده" : "منقضی"
+  const liveState = signalStateAt(signal, clock)
+  const active = liveState === "ACTIVE"
+  const state = signalStatus[liveState]
   const reward = Math.abs(signal.target_ticks - signal.entry_ticks)
   const risk = Math.abs(signal.entry_ticks - signal.stop_ticks)
   const ratio = risk ? decimal.format(reward / risk) : "—"
@@ -71,6 +77,7 @@ export function SignalReview({ signal, owner, token }: { signal: Signal; owner: 
       <div><dt>زمان مشاهده</dt><dd>{date.format(new Date(signal.available_at))}</dd></div>
       <div><dt>دسترسی کاربران مدیریت‌شده</dt><dd>{signal.share_scanner?"دارندگان مجوز اسکنر":"غیرفعال"}</dd></div>
       <div><dt>شناسهٔ شاهد</dt><dd><bdi>{signal.id}</bdi> · <bdi>{signal.provenance}</bdi></dd></div>
+      {signal.supersedes && <div><dt>نسخهٔ قبلی</dt><dd><bdi>{signal.supersedes}</bdi></dd></div>}
     </dl>
     <p>{active ? "ورود در قیمت مرجع برای این سناریو ثبت شده است. امکان انتظار برای قیمت تازه یا صرف‌نظر از ورود هم وجود دارد."
       : "برای بررسی دوباره، مشاهدهٔ تازه ثبت کنید."}</p>

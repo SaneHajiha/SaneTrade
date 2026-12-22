@@ -50,18 +50,46 @@ test("workspace round trip with real API and PostgreSQL", async ({ page, browser
   await page.getByRole("button", { name: "ورود", exact: true }).click()
   await page.locator('[data-page="workspace"]').click()
   const workspace = page.getByRole("region", { name: "فضای اجرای پژوهش" })
+  const draft = { schema: "sanetrade-research-draft-v2", provenance: "SYNTHETIC",
+    title: "پیش‌نویس فایل", spread_ticks: 2, fee_minor: 1, atr_ticks: 4 }
+  async function importDraft(rules: unknown) {
+    const [chooser] = await Promise.all([
+      page.waitForEvent("filechooser"),
+      workspace.getByRole("button", { name: "ورود پیش‌نویس از فایل JSON" }).click(),
+    ])
+    await chooser.setFiles({
+      name: "synthetic-draft.json", mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify({ ...draft, rules })),
+    })
+  }
+  await importDraft({ schema_version: 1, entry: null })
+  await expect(workspace.getByText("فایل پیش‌نویس پژوهشی معتبر نیست.")).toBeVisible()
+  await importDraft(null)
+  await expect(workspace.getByLabel("عنوان")).toHaveValue("پیش‌نویس فایل")
   await workspace.getByLabel("عنوان").fill("نسخه مرورگر")
   await workspace.getByLabel("اسپرد مصنوعی، Tick").fill("2")
   await workspace.getByLabel("هزینهٔ مصنوعی، دهم واحد").fill("1")
   await workspace.getByLabel("ATR مصنوعی، Tick").fill("4")
   await workspace.getByRole("button", { name: "ذخیرهٔ نسخه" }).click()
   await workspace.getByLabel("بذر آزمایش").fill("247")
-  if (process.env.SANETRADE_RESEARCH_PYTHON) await workspace.getByLabel("روش جست‌وجو").selectOption("optuna")
+  const sampler = workspace.getByLabel("روش جست‌وجو")
+  if (process.env.SANETRADE_RESEARCH_PYTHON) {
+    await expect(sampler.locator('option[value="optuna"]')).toHaveJSProperty("disabled", false)
+    await sampler.selectOption("optuna")
+  } else {
+    await expect(workspace.getByText("اجرای Optuna برای این نشست در دسترس نیست.")).toBeVisible()
+    await expect(sampler.locator('option[value="optuna"]')).toHaveJSProperty("disabled", true)
+  }
   await workspace.getByLabel("تعداد ترکیب").fill("26")
   await workspace.getByRole("button", { name: "ثبت اجرا" }).click()
   const progress = workspace.locator('progress[max="26"]')
   await expect(progress).toHaveAttribute("value", "0")
-  await workspace.getByRole("button", { name: "پردازش دسته" }).click()
+  const [processed] = await Promise.all([
+    page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/process")),
+    workspace.getByRole("button", { name: "پردازش دسته" }).click(),
+  ])
+  expect(processed.status()).toBe(200)
+  expect(await processed.json()).toMatchObject({position: 25, status: "queued"})
   await expect(progress).toHaveAttribute("value", "25")
   await workspace.getByRole("button", { name: "توقف" }).click()
   await workspace.getByRole("button", { name: "ادامه" }).click()
@@ -182,7 +210,22 @@ test("workspace round trip with real API and PostgreSQL", async ({ page, browser
   await expect(signals.getByText(/گام 1 · در حال مشاهده/)).toBeVisible()
   await signals.getByLabel("Bid مصنوعی").fill("145")
   await signals.getByLabel("Ask مصنوعی").fill("146")
+  const paperRoute = "**/v1/workspace/signals/*/paper"
+  let committedRequest: string | null = null
+  await page.route(paperRoute, async route => {
+    committedRequest = route.request().postDataJSON().request_id
+    const response = await route.fetch()
+    expect(response.ok()).toBe(true)
+    await route.abort()
+  }, { times: 1 })
   await signals.getByRole("button",{name:"ثبت گام مصنوعی"}).click()
+  const retry = signals.getByRole("button",{name:"تلاش دوباره برای همان گام"})
+  await expect(retry).toBeVisible()
+  const [retried] = await Promise.all([
+    page.waitForRequest(request => request.method() === "POST" && request.url().endsWith("/paper")),
+    retry.click(),
+  ])
+  expect(retried.postDataJSON().request_id).toBe(committedRequest)
   await expect(signals.getByText(/گام 2 · پایان آزمایش/)).toBeVisible()
   await signals.getByRole("button",{name:"بازخوانی دفتر"}).click()
   await expect(signals.getByText("TARGET",{exact:true})).toHaveCount(2)
@@ -194,6 +237,20 @@ test("workspace round trip with real API and PostgreSQL", async ({ page, browser
   await signals.getByLabel("اسپرد",{exact:true}).fill("35")
   await expect(signals.getByText(/رد پژوهشی، هزینه/)).toBeVisible()
   await expect(signals.getByRole("button",{name:"درخواست تأیید پژوهشی"})).toBeVisible()
+  await signals.getByLabel("وضعیت سیگنال‌های پژوهشی").selectOption("EXPIRED")
+  await expect(signals.getByText("سیگنالی با این وضعیت پیدا نشد.")).toBeVisible()
+  await signals.getByLabel("وضعیت سیگنال‌های پژوهشی").selectOption("ALL")
+  await signals.getByLabel("جایگزین سیگنال").selectOption({ index: 1 })
+  await signals.getByLabel("ورود، Tick").fill("101")
+  await signals.getByLabel("حد ضرر، Tick").fill("85")
+  await signals.getByLabel("حد سود، Tick").fill("143")
+  await signals.getByLabel("مهلت، دقیقه").fill("15")
+  await signals.getByRole("button",{name:"ثبت سیگنال مصنوعی"}).click()
+  await expect(signals.getByText(/خرید پژوهشی · جایگزین‌شده/)).toBeVisible()
+  await signals.getByLabel("وضعیت سیگنال‌های پژوهشی").selectOption("ACTIVE")
+  await expect(signals.getByText(/خرید پژوهشی · جایگزین‌شده/)).toHaveCount(0)
+  await signals.getByText(/خرید پژوهشی · فعال/).click()
+  await expect(signals.getByText("نسخهٔ قبلی",{exact:true})).toBeVisible()
   await page.locator('[data-page="price-chart"]').click()
   await page.getByRole("button",{name:"نمایش نمونهٔ مصنوعی"}).click()
   await page.getByRole("button", { name: "شروع بازپخش فایل" }).click()

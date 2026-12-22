@@ -163,6 +163,11 @@ class Run(BaseModel):
     provenance: Literal["SYNTHETIC"] = "SYNTHETIC"
 
 
+class PilotAvailability(BaseModel):
+    grid: bool
+    rules: bool
+
+
 class AuditRow(BaseModel):
     index: int
     action: str
@@ -326,12 +331,28 @@ def strategy_history(request: Request, key: UUID, body: HistoryRequest) -> Histo
 
 @router.post("/strategies/{key}/experiment", response_model=RuleReport)
 def strategy_experiment(request: Request, key: UUID, body: RuleExperiment) -> RuleReport:
-    _engine(request, WRITERS, {"backtest_execute"})
+    engine = _engine(request, WRITERS, {"backtest_execute"})
     rules = _read_rules(request, key)
     try:
-        return run_experiment(key, rules, body)
+        report = run_experiment(key, rules, body)
     except ValueError as exc:
         raise HTTPException(422, "invalid_rule_experiment") from exc
+    try:
+        with engine.begin() as conn:
+            append_event(
+                conn,
+                "workspace.trial.manual",
+                {
+                    "strategy": str(key),
+                    "fingerprint": report.fingerprint,
+                    "researcher": _owner(request) or request.state.verified_role,
+                    "engine": report.engine,
+                    "provenance": report.provenance,
+                },
+            )
+    except SQLAlchemyError:
+        raise HTTPException(503, "workspace_db_unavailable") from None
+    return report
 
 
 def _read_rules(request: Request, key: UUID) -> ResearchRules:
@@ -431,6 +452,23 @@ def runs(request: Request) -> list[Run]:
     )
     with _engine(request, READERS, {*MODE_READ.values(), *MODE_EXECUTE.values()}).connect() as conn:
         return _runs(conn, owner=_owner(request), modes=modes)
+
+
+def _pilot_enabled(request: Request) -> bool:
+    return not request.app.state.settings.production_sessions and optuna_pilot.runtime() is not None
+
+
+@router.get("/runs/pilot", response_model=PilotAvailability)
+def pilot_availability(request: Request) -> PilotAvailability:
+    _engine(request, READERS, {*MODE_READ.values(), *MODE_EXECUTE.values()})
+    principal = _member(request)
+    if principal is not None:
+        grid = "optimization_execute" in principal[2]
+        rules = grid and "backtest_execute" in principal[2]
+    else:
+        grid = rules = getattr(request.state, "verified_role", None) in WRITERS
+    available = grid and _pilot_enabled(request)
+    return PilotAvailability(grid=available, rules=available and rules)
 
 
 @router.get("/runs/{key}/report/{kind}", response_class=Response)
@@ -551,9 +589,7 @@ def submit_run(request: Request, run: RunRequest) -> Run:
             raise HTTPException(404, "strategy_missing")
         if Draft.model_validate(spec).rules is not None and not rule_hash:
             raise HTTPException(409, "rule_draft_requires_policy_runner")
-        if run.sampler != "sequential" and (
-            request.app.state.settings.production_sessions or optuna_pilot.runtime() is None
-        ):
+        if run.sampler != "sequential" and not _pilot_enabled(request):
             raise HTTPException(503, "pilot_unavailable")
         queued = conn.execute(
             text("""
@@ -748,7 +784,19 @@ def _process(engine: Engine, key: UUID, *, owner: str | None = None) -> Run:
                 ),
                 {"id": key, "lease": lease.lease_id},
             )
-        append_event(conn, "workspace.run.checkpoint", {"id": str(key), "position": end})
+        append_event(
+            conn,
+            "workspace.run.checkpoint",
+            {
+                "id": str(key),
+                "position": end,
+                "input_sha256": lease.input_sha256,
+                "sampler": run.sampler,
+                "researcher": owner,
+                "tested_indices": indices,
+                "provenance": run.provenance,
+            },
+        )
         return _find(conn, key, owner=owner)
 
 

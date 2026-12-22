@@ -7,6 +7,54 @@ type Rules=Schema["ResearchRules"]
 type Rule=Schema["Condition"]
 const fields={close_ticks:"پایانی",atr_ticks:"ATR",spread_ticks:"اسپرد",box_height_ticks:"ارتفاع باکس",
   bos:"BOS",choch:"CHoCH",mitigation:"Mitigation"}
+
+function object(value: unknown, keys: string[]): Record<string, unknown> {
+  if (!value || typeof value !== "object" || Array.isArray(value) ||
+      Object.keys(value).some(key => !keys.includes(key))) throw new Error("Invalid rule fields")
+  return value as Record<string, unknown>
+}
+
+function oneOf<const T extends readonly string[]>(value: unknown, options: T): T[number] {
+  if (typeof value !== "string" || !options.includes(value)) throw new Error("Invalid rule option")
+  return value
+}
+
+function integer(value: unknown, max: number): number {
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 0 || value > max)
+    throw new Error("Invalid rule threshold or lag")
+  return value
+}
+
+export function decodeDraftRules(value: unknown): Rules | null {
+  if (value === undefined || value === null) return null
+  const rules = object(value, ["schema_version", "entry", "exit"])
+  if (rules.schema_version !== 1) throw new Error("Invalid DSL version")
+  function group(raw: unknown): Rules["entry"] {
+    const data = object(raw, ["combine", "conditions"])
+    if (!Array.isArray(data.conditions) || data.conditions.length < 1 || data.conditions.length > 12)
+      throw new Error("Invalid rule group")
+    const conditions = data.conditions.map((rawRule: unknown): Rule => {
+      const rule = object(rawRule, ["kind", "lag", "metric", "op", "ticks", "flag", "expected"])
+      const lag = integer(rule.lag === undefined ? 0 : rule.lag, 64)
+      if (rule.kind === "numeric") {
+        object(rule, ["kind", "lag", "metric", "op", "ticks"])
+        return {
+          kind: "numeric", lag, ticks: integer(rule.ticks, 1e12),
+          metric: oneOf(rule.metric, ["close_ticks", "atr_ticks", "box_height_ticks", "spread_ticks"]),
+          op: oneOf(rule.op, ["eq", "ge", "gt", "le", "lt"]),
+        }
+      }
+      object(rule, ["kind", "lag", "flag", "expected"])
+      if (rule.kind !== "structure" || typeof rule.expected !== "boolean")
+        throw new Error("Invalid structural rule")
+      return { kind: "structure", lag, flag: oneOf(rule.flag, ["bos", "choch", "mitigation"]),
+        expected: rule.expected }
+    })
+    return { combine: oneOf(data.combine, ["all", "any"]), conditions }
+  }
+  return { schema_version: 1, entry: group(rules.entry), exit: group(rules.exit) }
+}
+
 function condition(key:string,lag=0):Rule{
   return key==="bos"||key==="choch"||key==="mitigation"
     ? {kind:"structure",flag:key,expected:true,lag}

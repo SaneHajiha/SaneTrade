@@ -2596,6 +2596,24 @@
         ],
         "type": "string"
       },
+      "PilotAvailability": {
+        "properties": {
+          "grid": {
+            "title": "Grid",
+            "type": "boolean"
+          },
+          "rules": {
+            "title": "Rules",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "grid",
+          "rules"
+        ],
+        "title": "PilotAvailability",
+        "type": "object"
+      },
       "Portfolio": {
         "enum": [
           "FIXED",
@@ -6915,6 +6933,24 @@
           }
         },
         "summary": "Submit Run"
+      }
+    },
+    "/v1/workspace/runs/pilot": {
+      "get": {
+        "operationId": "pilot_availability_v1_workspace_runs_pilot_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PilotAvailability"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Pilot Availability"
       }
     },
     "/v1/workspace/runs/{key}/landscape": {

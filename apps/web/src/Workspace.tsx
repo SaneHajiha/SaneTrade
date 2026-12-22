@@ -1,11 +1,11 @@
 import { PaperBook } from "./PaperBook"
 import { HistoryReplay } from "./HistoryReplay"
-import { Builder, Tape } from "./RuleBuilder"
-import { useEffect, useState } from "react"
+import { Builder, decodeDraftRules, Tape } from "./RuleBuilder"
+import { useEffect, useRef, useState } from "react"
 import type { FormEvent } from "react"
 import type { components } from "./api-schema"
 import type { Session } from "./accountClient"
-import { SignalReview } from "./SignalReview"
+import { SignalReview, signalStateAt, signalStatus } from "./SignalReview"
 import { ResearchLandscape } from "./ResearchLandscape"
 
 type Schemas = components["schemas"]
@@ -54,6 +54,8 @@ function SignedWorkspace({ session, preview }: { session: Session; preview:boole
   const [catalog,showModels]=useState<Schemas["ModelCard"][]>([])
   const [council, setCouncil] = useState<Council[]>([])
   const [signals, setSignals] = useState<Signal[]>([])
+  const [signalFilter, setSignalFilter] = useState<Signal["status"] | "ALL">("ALL")
+  const [signalClock, setSignalClock] = useState(Date.now)
   const [error, setError] = useState("")
   const [busy, setBusy] = useState(false)
   const [loading, setLoading] = useState(true)
@@ -63,9 +65,11 @@ function SignedWorkspace({ session, preview }: { session: Session; preview:boole
   const [parent, setParent] = useState("")
   const [comparison, setComparison] = useState({ from: "", to: "" })
   const [imported, setImported] = useState<DraftParameters | null>(null)
+  const draftFile = useRef<HTMLInputElement>(null)
   const [previousSignal, setPreviousSignal] = useState("")
   const [ruleCheck, setRuleCheck] = useState<Schemas["RuleEvaluation"] | null>(null)
   const [pilot,pilotMode]=useState(false)
+  const [pilotAvailability, setPilotAvailability] = useState<Schemas["PilotAvailability"] | null>(null)
   const [type, setType] = useState<"replay" | "grid">("grid")
   const write = session.role === "owner" || session.role === "researcher"
   const inspectAudit = session.role === "owner" || session.role === "operator"
@@ -86,6 +90,52 @@ function SignedWorkspace({ session, preview }: { session: Session; preview:boole
   const initial = imported ?? previous
   const comparisonFrom = versions.find(item => item.id === comparison.from)
   const comparisonTo = versions.find(item => item.id === comparison.to)
+  const selectedPilot = pilot && pilotAvailability?.grid === true
+  const activeRuns = runRead && !busy && !loading && runs.some(run => run.status === "queued" || run.status === "running")
+  const displayedSignals = signals.filter(item =>
+    signalFilter === "ALL" || signalStateAt(item, signalClock) === signalFilter
+  )
+
+  useEffect(() => {
+    const now = Date.now()
+    const deadlines = signals
+      .filter(item => item.status === "ACTIVE")
+      .map(item => Date.parse(item.expires_at))
+      .filter(at => at > now)
+    if (deadlines.length === 0) return
+    const timer = setTimeout(() => setSignalClock(Date.now()), Math.min(...deadlines) - now + 5)
+    return () => clearTimeout(timer)
+  }, [signals, signalClock])
+
+  useEffect(() => {
+    let active = true
+    pilotMode(false)
+    setPilotAvailability(null)
+    if (runRead && optimize) {
+      void request<Schemas["PilotAvailability"]>(token, "/v1/workspace/runs/pilot")
+        .then(result => { if (active) setPilotAvailability(result) })
+        .catch(() => { if (active) setPilotAvailability(null) })
+    }
+    return () => { active = false }
+  }, [token, runRead, optimize])
+
+  useEffect(() => {
+    if (!activeRuns) return
+    let active = true
+    let timer: ReturnType<typeof setTimeout>
+    const refresh = async () => {
+      try {
+        if (document.visibilityState === "visible") {
+          const current = await request<Run[]>(token, "/v1/workspace/runs")
+          if (active && Array.isArray(current)) setRuns(current)
+        }
+      } finally {
+        if (active) timer = setTimeout(() => void refresh().catch(() => undefined), 5000)
+      }
+    }
+    timer = setTimeout(() => void refresh().catch(() => undefined), 5000)
+    return () => { active = false; clearTimeout(timer) }
+  }, [activeRuns, token])
 
   useEffect(() => {
     let active = true
@@ -107,7 +157,10 @@ function SignedWorkspace({ session, preview }: { session: Session; preview:boole
       readList<Run>(runRead,"runs","اجراها",setRuns),
       readList<Audit>(inspectAudit,"audit","ممیزی",setAudit),
       readList<Council>(aiRead,"ai/runs","شورا",setCouncil),
-      readList<Signal>(signalRead,"signals","سیگنال‌ها",setSignals),
+      readList<Signal>(signalRead,"signals","سیگنال‌ها",items => {
+        setSignals(items)
+        setSignalClock(Date.now())
+      }),
     ]).finally(()=>{if(active)setLoading(false)})
     return () => { active = false }
   }, [token, strategies, runRead, aiRead, signalRead, inspectAudit, reload])
@@ -170,7 +223,7 @@ function SignedWorkspace({ session, preview }: { session: Session; preview:boole
       setImported({ title: body.title, spread_ticks: fromNumber("spread_ticks", 0, 6),
         fee_minor: fromNumber("fee_minor", 0, 10), atr_ticks: fromNumber("atr_ticks", 2, 8),
         change_reason: typeof body.change_reason === "string" ? body.change_reason.slice(0, 500) : null,
-        rules: body.schema === "sanetrade-research-draft-v2" ? body.rules as Draft["rules"] : null })
+        rules: body.schema === "sanetrade-research-draft-v2" ? decodeDraftRules(body.rules) : null })
       setParent("")
       setError("")
     } catch { setError("فایل پیش‌نویس پژوهشی معتبر نیست.") }
@@ -211,7 +264,7 @@ function SignedWorkspace({ session, preview }: { session: Session; preview:boole
     event.preventDefault()
     const data = new FormData(event.currentTarget)
     void mutate("/v1/workspace/runs", {
-      id: crypto.randomUUID(), mode: selectedMode, sampler:selectedMode==="grid" && pilot?"optuna_grid":"sequential", strategy_id: data.get("strategy"),
+      id: crypto.randomUUID(), mode: selectedMode, sampler:selectedMode==="grid" && selectedPilot?"optuna_grid":"sequential", strategy_id: data.get("strategy"),
       seed: Number(data.get("seed")), candidates: selectedMode === "replay" ? 1 : Number(data.get("count")),
     })
   }
@@ -245,18 +298,23 @@ function SignedWorkspace({ session, preview }: { session: Session; preview:boole
     <div hidden={focus!=="all"&&focus!=="strategies"}>
     {strategies && <><h3>نسخه‌های استراتژی</h3>
     {draftWrite && <>
-      <label>نسخهٔ مادر
-        <select value={parent} onChange={event => { setImported(null); setParent(event.target.value) }}>
-          <option value="">نسخهٔ مستقل</option>
-          {versions.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
-        </select>
-      </label>
-      <label>ورود JSON پیش‌نویس پژوهشی<input type="file" accept=".json,application/json"
-        onChange={event => {
-          const file = event.target.files?.[0]
-          event.target.value = ""
-          if (file) void importDraft(file)
-        }} /></label>
+      <div className="chart-fields">
+        <label>نسخهٔ مادر
+          <select value={parent} onChange={event => { setImported(null); setParent(event.target.value) }}>
+            <option value="">نسخهٔ مستقل</option>
+            {versions.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
+          </select>
+        </label>
+        <button type="button" disabled={busy} onClick={() => draftFile.current?.click()}>
+          ورود پیش‌نویس از فایل JSON
+        </button>
+        <input ref={draftFile} hidden type="file" accept=".json,application/json"
+          onChange={event => {
+            const file = event.target.files?.[0]
+            event.target.value = ""
+            if (file) void importDraft(file)
+          }} />
+      </div>
       <form className="chart-fields" onSubmit={draft} key={parent + JSON.stringify(imported)}>
         <label>عنوان<input name="title" required maxLength={60} defaultValue={imported?.title} /></label>
         <label>اسپرد مصنوعی، Tick<input name="spread" type="number" min={0} max={6} defaultValue={initial?.spread_ticks} required /></label>
@@ -275,7 +333,7 @@ function SignedWorkspace({ session, preview }: { session: Session; preview:boole
         <td>{versions.find(found => found.id === item.parent_id)?.title ?? "—"}</td>
         <td>{item.change_reason || "—"}</td>
         <td><button type="button" onClick={() => exportDraft(item)}>خروجی JSON</button>
-          {item.rules && backtest && <Tape id={item.id} token={token} sweep={optimize?async data=>{
+          {item.rules && backtest && <Tape id={item.id} token={token} sweep={optimize&&pilotAvailability?.rules?async data=>{
             await request(token,"/v1/workspace/runs",data)
             setReload(i=>i+1)
           }:undefined}/>}
@@ -343,10 +401,13 @@ function SignedWorkspace({ session, preview }: { session: Session; preview:boole
       </select></label>
       <label>بذر آزمایش<input name="seed" type="number" min={0} max={2147483647} required /></label>
       {selectedMode === "grid" && <>
-        <label>روش جست‌وجو<select value={pilot?"optuna":"sequential"} onChange={e=>pilotMode(e.target.value==="optuna")}>
-          <option value="sequential">ترتیبی</option><option value="optuna">Optuna Grid · پایلوت مصنوعی</option></select></label>
-        <label>تعداد ترکیب<input name="count" type="number" min={1} max={pilot?100:1000} required /></label>
-        {pilot && <p>تا ۱۰۰ ترکیب بدون تکرار. اجرای این روش به محیط پژوهشی جداگانه نیاز دارد.</p>}
+        <label>روش جست‌وجو<select value={selectedPilot?"optuna":"sequential"} onChange={e=>pilotMode(e.target.value==="optuna")}>
+          <option value="sequential">ترتیبی</option>
+          <option value="optuna" disabled={!pilotAvailability?.grid}>Optuna Grid · پایلوت مصنوعی</option>
+        </select></label>
+        <label>تعداد ترکیب<input name="count" type="number" min={1} max={selectedPilot?100:1000} required /></label>
+        {selectedPilot && <p>تا ۱۰۰ ترکیب بدون تکرار.</p>}
+        {pilotAvailability?.grid === false && <p>اجرای Optuna برای این نشست در دسترس نیست.</p>}
       </>}
       <button type="submit" disabled={busy}>ثبت اجرا</button>
     </form>}
@@ -405,10 +466,17 @@ function SignedWorkspace({ session, preview }: { session: Session; preview:boole
           نمایش همین نمونه برای کاربران دارای مجوز اسکنر</label>}
         <button type="submit" disabled={busy}>ثبت سیگنال مصنوعی</button>
       </form>}
-      {signals.length ? <ul>{signals.map(item => <li key={item.id}>
+      {signals.length > 0 && <label>وضعیت سیگنال‌های پژوهشی
+        <select value={signalFilter} onChange={event => setSignalFilter(event.target.value as Signal["status"] | "ALL")}>
+          <option value="ALL">همه</option>
+          {Object.entries(signalStatus).map(([state, name]) => <option key={state} value={state}>{name}</option>)}
+        </select>
+      </label>}
+      {displayedSignals.length ? <ul>{displayedSignals.map(item => <li key={item.id}>
         <SignalReview signal={item} owner={session.role === "owner" && !delegated} token={token} />
-        {session.role==="owner"&&!delegated && preview && <PaperBook token={token} id={item.id} active={item.status==="ACTIVE"}/> }
-      </li>)}</ul> : !loading && !failed.includes("سیگنال‌ها") && <p>سیگنال پژوهشی ثبت نشده است.</p>}
+        {session.role==="owner"&&!delegated && preview && <PaperBook token={token} id={item.id} active={signalStateAt(item, signalClock)==="ACTIVE"}/> }
+      </li>)}</ul> : !loading && !failed.includes("سیگنال‌ها") && <p>{signals.length ?
+        "سیگنالی با این وضعیت پیدا نشد." : "سیگنال پژوهشی ثبت نشده است."}</p>}
     </section>}
     {aiRead && <section hidden={focus!=="all"&&focus!=="ai"} aria-label="شورای هوش مصنوعی">
       <h3>شورای هوش مصنوعی</h3>

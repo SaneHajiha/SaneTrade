@@ -10,41 +10,58 @@ export function PaperBook({token,id,active}:{token:string;id:string;active:boole
   const [book,set]=useState<RecordRow[]>()
   const [busy,working]=useState(false)
   const [error,warn]=useState("")
+  const [pending, setPending] = useState<Schema["PaperInput"] | null>(null)
   const latest=book?.[0]
   const url="/v1/workspace/signals/"+id+"/paper"
-  async function load(){
+  async function load(edit = false){
     if(busy)return
     working(true);warn("")
-    try{set(await accountCall<RecordRow[]>(url,"GET",undefined,token))}
+    try {
+      const current = await accountCall<RecordRow[]>(url, "GET", undefined, token)
+      set(current)
+      if (edit || (pending && (current[0]?.position ?? 0) > pending.prior_position)) setPending(null)
+    }
     catch{warn("خواندن دفتر ممکن نشد. دسترسی مالک و اتصال را بررسی کنید.")}
     finally{working(false)}
   }
   async function add(form:HTMLFormElement){
-    if(busy || !book)return
+    if(busy || !book || pending)return
     const f=new FormData(form)
     const n=(name:string)=>Number(f.get(name))
     if(n("ask")<n("bid")){warn("Ask باید بزرگ‌تر از Bid یا برابر آن باشد.");return}
     const data:Schema["PaperInput"]={request_id:crypto.randomUUID(),provenance:"SYNTHETIC",
       prior_position:latest?.position??0,bid:n("bid"),ask:n("ask"),terms:latest?null:{
         decision:f.get("decision") as Schema["Terms"]["decision"],atr_ticks:n("atr"),max_deviation:n("limit"),slip_ticks:n("slip"),fee_hundredths:n("fee")}}
-    working(true);warn("")
-    try{
-      const row=await accountCall<RecordRow>(url,"POST",data,token)
-      set([row,...book].slice(0,50))
-      form.reset()
-    }catch{set(undefined);warn("ثبت تأیید نشد. پیش از تلاش دوباره، دفتر را بخوانید و وضعیت، انقضا و سقف روز را بررسی کنید.")}
-    finally{working(false)}
+    if (await send(data)) form.reset()
+  }
+  async function send(data: Schema["PaperInput"]) {
+    if (busy) return false
+    working(true)
+    setPending(data)
+    warn("")
+    try {
+      const row = await accountCall<RecordRow>(url, "POST", data, token)
+      set(current => [...(current ?? []).filter(item => item.position !== row.position), row]
+        .sort((left, right) => right.position - left.position).slice(0, 50))
+      setPending(null)
+      return true
+    } catch {
+      warn("پاسخ ثبت دریافت نشد. دفتر را بازخوانی کنید یا همان درخواست را دوباره بفرستید.")
+      return false
+    } finally { working(false) }
   }
   return <details onToggle={e=>{if(e.currentTarget.open && !book)void load()}}>
     <summary>دفتر شبیه‌سازی گام‌به‌گام</summary>
     <p>فقط نمونهٔ مصنوعی · دفتر خصوصی مالک · بدون ارتباط با بروکر. شروع با نخستین مظنهٔ بعد از سیگنال است. این فرضیه، فاصله‌های ۲۰ و ۴۰ تیک و یک و دو ATR را از قیمت ورود فرضی می‌سنجد. حدود دستی سیگنال مبنای این دو آزمایش نیستند.</p>
     <p>قیمت‌ها بر حسب تیک، ارزش یک تیک برابر یک واحد فرضی و مقیاس ریسک ۲۰ واحد است. هر دفتر حداکثر ۵۱۲ مشاهده تا پایان روز UTC می‌پذیرد. تاریخچهٔ زیر آخرین ۵۰ مشاهده را نشان می‌دهد.</p>
     <button type="button" disabled={busy} onClick={()=>void load()}>بازخوانی دفتر</button>
+    {pending && <button type="button" disabled={busy} onClick={() => void send(pending)}>تلاش دوباره برای همان گام</button>}
+    {pending && <button type="button" disabled={busy} onClick={() => void load(true)}>ویرایش پس از بازخوانی دفتر</button>}
     {busy&&<p role="status">در حال پردازش دفتر…</p>}
     {error&&<p role="alert">{error}</p>}
     {book&&!latest&&!active&&<p>با سیگنال منقضی یا جایگزین‌شده نمی‌توان آزمایش تازه شروع کرد.</p>}
     {latest && !latest.closed && latest.position>=512 && <p>سقف مشاهده رسید. خروج ثبت نشده است.</p>}
-    {book && (latest?!latest.closed&&latest.position<512:active)&&<form onSubmit={e=>{e.preventDefault();void add(e.currentTarget)}}>
+    {book && !pending && (latest?!latest.closed&&latest.position<512:active)&&<form onSubmit={e=>{e.preventDefault();void add(e.currentTarget)}}>
       <fieldset disabled={busy} className="chart-fields"><legend>افزودن مظنهٔ مصنوعی</legend>
         <label>Bid مصنوعی<input required name="bid" type="number" min={1} max={1e9}/></label>
         <label>Ask مصنوعی<input required name="ask" type="number" min={1} max={1e9}/></label>
