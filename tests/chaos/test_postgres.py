@@ -1095,3 +1095,53 @@ def test_0011_rollback_refuses_member_data_and_keeps_scope(database):
             )
             == 1
         )
+
+
+def test_0011_rollback_rechecks_after_inflight_member_write(database):
+    """The emptiness check must see a commit that was pending when downgrade began."""
+    _, engine, _ = database
+    key = uuid4()
+
+    def rollback_member_workspace():
+        config = Config("alembic.ini")
+        with engine.begin() as conn:
+            conn.execute(text("SET LOCAL lock_timeout = '10s'"))
+            config.attributes["connection"] = conn
+            command.downgrade(config, "0010_notification_recipients")
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with engine.begin() as writer:
+            pid = writer.scalar(text("SELECT pg_backend_pid()"))
+            writer.execute(
+                text(
+                    "INSERT INTO workspace_member_strategies(owner_login,id,spec) "
+                    "VALUES ('synthetic-member',:key,'{}')"
+                ),
+                {"key": key},
+            )
+            future = pool.submit(rollback_member_workspace)
+            for _ in range(250):
+                if writer.scalar(
+                    text(
+                        "SELECT EXISTS(SELECT 1 FROM pg_locks WHERE NOT granted "
+                        "AND :pid = ANY(pg_blocking_pids(pid)))"
+                    ),
+                    {"pid": pid},
+                ):
+                    break
+                if future.done():
+                    future.result()
+                sleep(0.02)
+            else:
+                pytest.fail("Downgrade did not wait for the active writer")
+        with pytest.raises(DBAPIError, match="Member research exists"):
+            future.result(timeout=12)
+    with engine.connect() as conn:
+        assert conn.scalar(text("SELECT version_num FROM alembic_version")) == "0012_paper"
+        assert (
+            conn.scalar(
+                text("SELECT owner_login FROM workspace_scoped_strategies WHERE id=:key"),
+                {"key": key},
+            )
+            == "synthetic-member"
+        )

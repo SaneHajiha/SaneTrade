@@ -152,3 +152,40 @@ def test_synthetic_parallel_lanes_and_legacy_strict_reader(tmp_path):
     assert data["contiguous_cursor"] == stamp - 500
     assert data["canonical"] is False
     db.close()
+
+
+@pytest.mark.parametrize("inside", [True, False])
+def test_tick_projection_excludes_mt5_boundary_rows_without_changing_raw(inside, tmp_path):
+    from datetime import datetime
+
+    from infra.raw_replication import MT5_DTYPE, MT5_TICK, write_status
+    from services.api.capture_status import read_capture_status
+
+    now = datetime.fromisoformat(NOW)
+    stop = int(now.timestamp()) - 1
+    labels = [stop * 1000 + 999 if inside else (stop - 60) * 1000, (stop + 1) * 1000]
+    raw = b"".join(MT5_TICK.pack(t // 1000, 10, 11, 0, 0, t, 3, 0) for t in labels)
+    row = synthetic_row(1, raw)
+    meta = json.loads(row["manifest"])
+    meta["source"]["lane"] = "recent"
+    meta.update(
+        dtype=MT5_DTYPE,
+        quality_status="CAPTURED",
+        from_server_label_s=stop - 59,
+        through_server_label_s=stop,
+    )
+    row["manifest"] = json.dumps(meta)
+    row["checksum"] = digest(row["manifest"].encode() + b"\0" + raw)
+    db = sqlite3.connect(":memory:")
+    initialize(db)
+    send(db, row)
+    path = tmp_path / "status.json"
+    write_status(path, db, 5 * 1024**3)
+    result = read_capture_status(path, now)
+    assert result.observation.last_tick_server_msc == (labels[0] if inside else None)
+    assert result.tick_flow == ("RECENT_BATCH" if inside else "UNKNOWN")
+    if not inside:
+        assert result.status == "degraded" and "tick_label_missing" in result.reasons
+    assert result.observation.observed_rows_with_overlap == 2
+    assert db.execute("SELECT payload,sha256 FROM batches").fetchone() == (raw, row["checksum"])
+    db.close()
