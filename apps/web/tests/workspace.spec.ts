@@ -58,11 +58,11 @@ test("workspace round trip with real API and PostgreSQL", async ({ page, browser
   await workspace.getByLabel("بذر آزمایش").fill("247")
   const sampler = workspace.getByLabel("روش جست‌وجو")
   if (process.env.SANETRADE_RESEARCH_PYTHON) {
-    await expect(sampler.locator('option[value="optuna"]')).toBeEnabled()
+    await expect(sampler.locator('option[value="optuna"]')).toHaveJSProperty("disabled", false)
     await sampler.selectOption("optuna")
   } else {
     await expect(workspace.getByText("اجرای Optuna برای این نشست در دسترس نیست.")).toBeVisible()
-    await expect(sampler.locator('option[value="optuna"]')).toBeDisabled()
+    await expect(sampler.locator('option[value="optuna"]')).toHaveJSProperty("disabled", true)
   }
   await workspace.getByLabel("تعداد ترکیب").fill("26")
   await workspace.getByRole("button", { name: "ثبت اجرا" }).click()
