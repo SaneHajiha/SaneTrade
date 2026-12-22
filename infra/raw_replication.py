@@ -244,6 +244,18 @@ class Receiver(HTTPServer):
             initialize(db)
         super().__init__((args.bind, args.port), Handler)
 
+    def restore_status(self) -> None:
+        if self.status_file is None:
+            return
+        # Keep the original capture and transfer timestamps after a reboot.
+        # An unavailable status directory must not prevent reception.
+        try:
+            with closing(sqlite3.connect(self.store)) as db:
+                db.execute("PRAGMA query_only=ON")
+                write_status(self.status_file, db, disk_usage(self.store.parent).free)
+        except (OSError, sqlite3.Error, ValueError) as error:
+            print(f"Replication status unavailable ({type(error).__name__})", file=sys.stderr)
+
     def get_request(self) -> tuple[socket.socket, Any]:
         conn, peer = super().get_request()
         conn.settimeout(8)
@@ -407,6 +419,7 @@ def main() -> None:
         if not args.bind or not args.client_sha256 or args.reserve_bytes < 0:
             parser.error("Serve requires a bind address, client fingerprint and disk reserve")
         with Receiver(args) as service:
+            service.restore_status()
             service.serve_forever()
     else:
         try:
