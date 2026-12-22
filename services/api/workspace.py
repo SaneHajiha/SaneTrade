@@ -331,12 +331,28 @@ def strategy_history(request: Request, key: UUID, body: HistoryRequest) -> Histo
 
 @router.post("/strategies/{key}/experiment", response_model=RuleReport)
 def strategy_experiment(request: Request, key: UUID, body: RuleExperiment) -> RuleReport:
-    _engine(request, WRITERS, {"backtest_execute"})
+    engine = _engine(request, WRITERS, {"backtest_execute"})
     rules = _read_rules(request, key)
     try:
-        return run_experiment(key, rules, body)
+        report = run_experiment(key, rules, body)
     except ValueError as exc:
         raise HTTPException(422, "invalid_rule_experiment") from exc
+    try:
+        with engine.begin() as conn:
+            append_event(
+                conn,
+                "workspace.trial.manual",
+                {
+                    "strategy": str(key),
+                    "fingerprint": report.fingerprint,
+                    "researcher": _owner(request) or request.state.verified_role,
+                    "engine": report.engine,
+                    "provenance": report.provenance,
+                },
+            )
+    except SQLAlchemyError:
+        raise HTTPException(503, "workspace_db_unavailable") from None
+    return report
 
 
 def _read_rules(request: Request, key: UUID) -> ResearchRules:
@@ -768,7 +784,19 @@ def _process(engine: Engine, key: UUID, *, owner: str | None = None) -> Run:
                 ),
                 {"id": key, "lease": lease.lease_id},
             )
-        append_event(conn, "workspace.run.checkpoint", {"id": str(key), "position": end})
+        append_event(
+            conn,
+            "workspace.run.checkpoint",
+            {
+                "id": str(key),
+                "position": end,
+                "input_sha256": lease.input_sha256,
+                "sampler": run.sampler,
+                "researcher": owner,
+                "tested_indices": indices,
+                "provenance": run.provenance,
+            },
+        )
         return _find(conn, key, owner=owner)
 
 
