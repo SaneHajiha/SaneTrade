@@ -51,11 +51,12 @@ class HybridExit:
     exit_side_ticks: Decimal | None
     ambiguous_minutes: int
     missing: MissingEvidence | None = None
+    execution_quote: ObservedQuote | None = None
 
 
 def _tick_exit(
     plan: ExitPlan, window: TickMinute, entry: datetime
-) -> tuple[Literal["STOP", "TARGET"], Decimal] | None:
+) -> tuple[Literal["STOP", "TARGET"], Decimal, ObservedQuote] | None:
     long = plan.signal.side == "LONG"
     orientation = 1 if long else -1
     for quote in window.quotes:
@@ -63,9 +64,9 @@ def _tick_exit(
             continue
         price = Decimal(quote.bid_ticks if long else quote.ask_ticks)
         if orientation * (price - plan.stop_ticks) <= 0:
-            return "STOP", price
+            return "STOP", price, quote
         if orientation * (price - plan.target_ticks) >= 0:
-            return "TARGET", price
+            return "TARGET", price, quote
     return None
 
 
@@ -128,7 +129,14 @@ def resolve_m1_tick(
                 evidence_at = max(evidence_at, window.available_at)
                 result = _tick_exit(plan, window, entry)
                 if result is not None:
-                    return HybridExit(result[0], "T0", evidence_at, result[1], ambiguous)
+                    return HybridExit(
+                        result[0],
+                        "T0",
+                        evidence_at,
+                        result[1],
+                        ambiguous,
+                        execution_quote=result[2],
+                    )
                 continue
             if partial:
                 return HybridExit(

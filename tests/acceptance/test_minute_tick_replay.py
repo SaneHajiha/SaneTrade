@@ -34,9 +34,11 @@ def test_falls_back_to_stop_first_and_respects_t0_publication_cutoff() -> None:
     )
     early = resolve_m1_tick(PLAN, (BAR,), (window,), entry_at=START, as_of=END)
     assert (early.reason, early.source, early.exit_side_ticks) == ("STOP", "SL_FIRST", 80)
+    assert early.execution_quote is None
     late = resolve_m1_tick(PLAN, (BAR,), (window,), entry_at=START, as_of=published)
     assert (late.reason, late.source, late.exit_side_ticks) == ("TARGET", "T0", 121)
     assert late.decided_at == published and late.ambiguous_minutes == 1
+    assert late.execution_quote == window.quotes[1]
 
 
 def test_partial_entry_minute_ignores_pre_entry_ticks() -> None:
