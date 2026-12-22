@@ -1,0 +1,69 @@
+{
+  "date": "2026-12-22",
+  "authority": "Owner incorporated SaneTrade-Work-PR10-FA.md into the current request",
+  "attachment_sha256": "1c137fbc9f1d97e2063152b6559b6a7db405b60e0386f081a8f52281fcb4a555",
+  "supersedes": "owner-2026-12-12.json only for the explicit research decisions recorded here",
+  "baseline": "NOT_ACTIVATED",
+  "github": {
+    "main_pull_request": true,
+    "required_approvals": 0,
+    "require_code_owner": false,
+    "require_latest_push_approval": false,
+    "required_check": "G0-E verification",
+    "strict_up_to_date": true,
+    "require_resolved_conversations": true,
+    "enforce_admins": true,
+    "allow_force_pushes": false,
+    "allow_deletions": false,
+    "independent_software_validation": true,
+    "merge_authorized": false
+  },
+  "research": {
+    "gold_pip_price": "0.01",
+    "lots_per_portfolio": "0.01",
+    "max_positions_per_portfolio": 1,
+    "fixed_trend_short": {
+      "bos": "H4 strict close below reference low",
+      "stop": "BOS reference + 20 pips",
+      "target": "executed sell price - 40 pips",
+      "exit_quote_side": "ASK"
+    },
+    "fixed_counter_buy": {
+      "structure": "H4 original box",
+      "b": "New confirmed low",
+      "b_detection_rule": null,
+      "confirmation": "H1 bullish BOS",
+      "b_event_equals_h1_bos": null,
+      "stop": "executed buy price - 20 pips",
+      "target": "original box midpoint",
+      "at_or_above_target": "NO_IMMEDIATE_BUY",
+      "rearm_rule": null
+    },
+    "atr": {
+      "period": 14,
+      "timeframe": "H4",
+      "candle": "LAST_CLOSED",
+      "stop_multiple": "1",
+      "target_multiple": "2",
+      "anchors": null
+    },
+    "native_blind_review": {
+      "count": 10,
+      "owner_approved": 0,
+      "next": "CX-057 mismatch report before CX-056 baseline approval"
+    }
+  },
+  "brokers": {
+    "capture": "xChief only",
+    "comparison_sources": [
+      "xChief",
+      "Errante"
+    ],
+    "errante_case": "RESEARCH_ONLY_AWAIT_DATA_RIGHTS_AND_ELIGIBILITY",
+    "copy_between_brokers": false,
+    "ranking_priority": null,
+    "budget": null,
+    "capital_change": null,
+    "leverage_change": null
+  }
+}
