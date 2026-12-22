@@ -56,7 +56,14 @@ test("workspace round trip with real API and PostgreSQL", async ({ page, browser
   await workspace.getByLabel("ATR مصنوعی، Tick").fill("4")
   await workspace.getByRole("button", { name: "ذخیرهٔ نسخه" }).click()
   await workspace.getByLabel("بذر آزمایش").fill("247")
-  if (process.env.SANETRADE_RESEARCH_PYTHON) await workspace.getByLabel("روش جست‌وجو").selectOption("optuna")
+  const sampler = workspace.getByLabel("روش جست‌وجو")
+  if (process.env.SANETRADE_RESEARCH_PYTHON) {
+    await expect(sampler.locator('option[value="optuna"]')).toBeEnabled()
+    await sampler.selectOption("optuna")
+  } else {
+    await expect(workspace.getByText("اجرای Optuna برای این نشست در دسترس نیست.")).toBeVisible()
+    await expect(sampler.locator('option[value="optuna"]')).toBeDisabled()
+  }
   await workspace.getByLabel("تعداد ترکیب").fill("26")
   await workspace.getByRole("button", { name: "ثبت اجرا" }).click()
   const progress = workspace.locator('progress[max="26"]')
@@ -182,7 +189,22 @@ test("workspace round trip with real API and PostgreSQL", async ({ page, browser
   await expect(signals.getByText(/گام 1 · در حال مشاهده/)).toBeVisible()
   await signals.getByLabel("Bid مصنوعی").fill("145")
   await signals.getByLabel("Ask مصنوعی").fill("146")
+  const paperRoute = "**/v1/workspace/signals/*/paper"
+  let committedRequest: string | null = null
+  await page.route(paperRoute, async route => {
+    committedRequest = route.request().postDataJSON().request_id
+    const response = await route.fetch()
+    expect(response.ok()).toBe(true)
+    await route.abort()
+  }, { times: 1 })
   await signals.getByRole("button",{name:"ثبت گام مصنوعی"}).click()
+  const retry = signals.getByRole("button",{name:"تلاش دوباره برای همان گام"})
+  await expect(retry).toBeVisible()
+  const [retried] = await Promise.all([
+    page.waitForRequest(request => request.method() === "POST" && request.url().endsWith("/paper")),
+    retry.click(),
+  ])
+  expect(retried.postDataJSON().request_id).toBe(committedRequest)
   await expect(signals.getByText(/گام 2 · پایان آزمایش/)).toBeVisible()
   await signals.getByRole("button",{name:"بازخوانی دفتر"}).click()
   await expect(signals.getByText("TARGET",{exact:true})).toHaveCount(2)
