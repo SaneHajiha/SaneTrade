@@ -120,7 +120,16 @@ def public_status(db: sqlite3.Connection, free_bytes: int) -> dict[str, Any]:
         metadata = json.loads(manifest)
         quote_receipt = metadata["received_at_utc"]
         if metadata.get("dtype") == MT5_DTYPE and len(payload) == metadata["rows"] * MT5_TICK.size:
-            tick_label = MT5_TICK.unpack_from(payload, len(payload) - MT5_TICK.size)[5]
+            # MT5 is queried through stop + 1 to retain the last milliseconds.
+            # Keep all raw rows, but never let that extra boundary attest freshness.
+            start = metadata.get("from_server_label_s")
+            stop = metadata.get("through_server_label_s")
+            if type(start) is int and type(stop) is int and start <= stop:
+                for pos in range(len(payload) - MT5_TICK.size, -1, -MT5_TICK.size):
+                    label = MT5_TICK.unpack_from(payload, pos)[5]
+                    if start <= label // 1000 <= stop:
+                        tick_label = label
+                        break
     return {
         "replicated_batches": batches,
         "observed_rows_with_overlap": ticks,
@@ -243,6 +252,18 @@ class Receiver(HTTPServer):
         with closing(sqlite3.connect(self.store)) as db:
             initialize(db)
         super().__init__((args.bind, args.port), Handler)
+
+    def restore_status(self) -> None:
+        if self.status_file is None:
+            return
+        # Keep the original capture and transfer timestamps after a reboot.
+        # An unavailable status directory must not prevent reception.
+        try:
+            with closing(sqlite3.connect(self.store)) as db:
+                db.execute("PRAGMA query_only=ON")
+                write_status(self.status_file, db, disk_usage(self.store.parent).free)
+        except (OSError, sqlite3.Error, ValueError) as error:
+            print(f"Replication status unavailable ({type(error).__name__})", file=sys.stderr)
 
     def get_request(self) -> tuple[socket.socket, Any]:
         conn, peer = super().get_request()
@@ -407,6 +428,7 @@ def main() -> None:
         if not args.bind or not args.client_sha256 or args.reserve_bytes < 0:
             parser.error("Serve requires a bind address, client fingerprint and disk reserve")
         with Receiver(args) as service:
+            service.restore_status()
             service.serve_forever()
     else:
         try:
