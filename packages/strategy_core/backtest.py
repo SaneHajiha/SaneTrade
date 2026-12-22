@@ -255,6 +255,7 @@ def tick_backtest(
     rollovers: tuple[RolloverEvent, ...],
     observed_through: datetime | None = None,
     rule_exits: dict[str, datetime] | None = None,
+    fixed_policy: Literal["LEGACY_SYNTHETIC", "OWNER_CANDIDATE"] = "LEGACY_SYNTHETIC",
 ) -> tuple[ReplayTrade, ...]:
     """Run separate portfolios with gross executable excursions through each observed exit."""
     for tape in (
@@ -311,6 +312,7 @@ def tick_backtest(
             pip_size=pip_size,
             atr_ticks=entry_atr_ticks.get(signal.breakout_id),
             atr_reward_multiple=atr_reward_multiple,
+            fixed_policy=fixed_policy,
         )
         for plan in variants:
             if expired or entry is None:
@@ -321,13 +323,14 @@ def tick_backtest(
                 )
                 continue
             # Compare protection to the immediately executable Bid (long) or Ask (short).
-            checked = (
-                plan
-                if venue is None
-                else _venue_plan(
-                    plan, _fill(signal.side, False, entry, scenario, slippage=False), venue
-                )
-            )
+            exit_side = _fill(signal.side, False, entry, scenario, slippage=False)
+            checked = plan if venue is None else _venue_plan(plan, exit_side, venue)
+            if fixed_policy == "OWNER_CANDIDATE" and not (
+                plan.stop_ticks < exit_side < plan.target_ticks
+                if plan.signal.side == "LONG"
+                else plan.target_ticks < exit_side < plan.stop_ticks
+            ):
+                checked = None
             until = closed.get(plan.portfolio)
             if plan.portfolio in closed and (until is None or entry.available_at <= until):
                 result = ReplayTrade(signal.breakout_id, plan.portfolio, "BUSY")
