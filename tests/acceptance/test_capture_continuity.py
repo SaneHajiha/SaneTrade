@@ -61,6 +61,11 @@ def test_only_subsequent_in_range_ticks_witness_partial_recovery(tmp_path):
         "REGRESSION",
         "STALE_AT_SNAPSHOT",
     ]
+    gap = a["receipt_anomalies"][0]
+    assert gap["before_context"]["request_start_label"] == 100
+    assert gap["after_context"]["request_start_label"] == 101
+    assert gap["before_context"]["received_at_utc"] == (T + timedelta(seconds=1)).isoformat()
+    assert gap["market_utc"] is None and gap["market_reason"] == "UNVERIFIED_DST"
     first, second, third, last = a["uncertain"]
     assert first["seconds_with_later_ticks"] == 1 and first["newest_witness_id"] == 4
     assert second["revisit"] == "NO_LATER_TICK_OBSERVED"

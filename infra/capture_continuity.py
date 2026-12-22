@@ -16,6 +16,17 @@ RECEIPT_LIMIT = 180
 MAX_WINDOW = 120
 
 
+def _receipt_context(meta: dict, received: datetime) -> dict:
+    return {
+        "received_at_utc": received.isoformat(),
+        "lane": meta["source"].get("lane", "legacy"),
+        "request_start_label": meta.get("from_server_label_s"),
+        "request_end_label": meta.get("through_server_label_s"),
+        "cursor_label": meta.get("cursor"),
+        "quality": meta["quality_status"],
+    }
+
+
 def inspect_snapshot(path: Path, as_of: datetime) -> dict:
     """Walk backwards. Only later non-empty observations can revisit a failed request."""
     with closing(sqlite3.connect(path.resolve(strict=True).as_uri() + "?mode=ro", uri=True)) as db:
@@ -32,7 +43,7 @@ def _scan(db: sqlite3.Connection, as_of: datetime) -> dict:
     # Only the newest collection id is necessary for each server-label second.
     newer: dict[int, int] = {}
     chain = hashlib.sha256()
-    newest = previous = previous_id = None
+    newest = previous = previous_id = newer_context = None
     ids = []
     for seq, encoded, payload, checksum in observed:
         envelope(
@@ -46,6 +57,7 @@ def _scan(db: sqlite3.Connection, as_of: datetime) -> dict:
         if lane == "recent" and meta.get("cursor") is not None:
             raise ValueError("Recent request advanced recovery")
         stamp = require_utc(meta["received_at_utc"])
+        context = _receipt_context(meta, stamp)
         if previous_id is not None and previous_id != seq + 1:
             ids.append([seq + 1, previous_id - 1])
         if newest is None:
@@ -60,9 +72,14 @@ def _scan(db: sqlite3.Connection, as_of: datetime) -> dict:
                     reason="REGRESSION"
                     if delta < 0
                     else ("STALE_AT_SNAPSHOT" if previous is None else "RECEIPT_GAP"),
+                    before_context=context,
+                    after_context=newer_context,
+                    market_utc=None,
+                    market_reason="UNVERIFIED_DST",
                 )
             )
         previous_id, previous = seq, stamp
+        newer_context = context
         start, stop = meta["from_server_label_s"], meta["through_server_label_s"]
         quality = meta["quality_status"]
         if quality not in {"CAPTURED", "CLOCK_REGRESSION", "EMPTY_UNVERIFIED", "SOURCE_ERROR"}:
