@@ -46,7 +46,11 @@ class RiskState:
 
     def with_loss_windows(self, losses: LossWindows) -> "RiskState":
         # UTC research controls cannot stand in for validated venue loss windows.
-        if losses.provenance not in ("SYNTHETIC", "VERIFIED_REAL") or losses.reason is not None:
+        if (
+            losses.provenance not in ("SYNTHETIC", "VERIFIED_REAL")
+            or losses.reason is not None
+            or (losses.provenance == "VERIFIED_REAL" and losses.clock_basis != "BROKER_SESSION")
+        ):
             return replace(self, daily_loss_fraction=None, weekly_loss_fraction=None)
         return replace(self, daily_loss_fraction=losses.daily, weekly_loss_fraction=losses.weekly)
 

@@ -42,6 +42,7 @@ class LossWindows:
     weekly: Decimal | None
     provenance: Provenance
     reason: Literal["UNVERIFIED_DST", "CLOSED_SESSION", "MISSING_OPEN_EQUITY"] | None = None
+    clock_basis: Literal["UTC_CONTROL", "BROKER_SESSION"] = "UTC_CONTROL"
 
 
 def losses(
@@ -55,12 +56,15 @@ def losses(
     at = current.at
     day: datetime
     week: datetime | None
+    basis: Literal["UTC_CONTROL", "BROKER_SESSION"] = (
+        "UTC_CONTROL" if venue_sessions is None else "BROKER_SESSION"
+    )
     if venue_sessions is None:
         everyday = datetime.combine(at.date(), time.min, tzinfo=UTC)
         day, week = everyday, everyday - timedelta(days=everyday.weekday())
     else:
         if provenance == "UNVERIFIED_DST":
-            return LossWindows(None, None, provenance, "UNVERIFIED_DST")
+            return LossWindows(None, None, provenance, "UNVERIFIED_DST", basis)
         if any(
             left.closed_at > right.opened_at or left.label >= right.label
             for left, right in zip(venue_sessions, venue_sessions[1:], strict=False)
@@ -70,7 +74,7 @@ def losses(
             (item for item in venue_sessions if item.opened_at <= at < item.closed_at), None
         )
         if selected is None:
-            return LossWindows(None, None, provenance, "CLOSED_SESSION")
+            return LossWindows(None, None, provenance, "CLOSED_SESSION", basis)
         day = selected.opened_at
         week_id = selected.label.isocalendar()[:2]
         weekly_starts = tuple(
@@ -95,5 +99,5 @@ def losses(
 
     daily, weekly = loss(day), loss(week)
     if daily is None or weekly is None:
-        return LossWindows(daily, weekly, provenance, "MISSING_OPEN_EQUITY")
-    return LossWindows(daily, weekly, provenance)
+        return LossWindows(daily, weekly, provenance, "MISSING_OPEN_EQUITY", basis)
+    return LossWindows(daily, weekly, provenance, clock_basis=basis)

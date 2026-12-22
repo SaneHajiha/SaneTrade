@@ -83,6 +83,7 @@ def test_unverified_calendar_cannot_authorize_even_numeric_loss_controls() -> No
     assert utc_control.daily == utc_control.weekly == 0
     for invalid in (
         utc_control,
+        replace(utc_control, provenance="VERIFIED_REAL"),
         LossWindows(Decimal(0), Decimal(0), "SYNTHETIC", "CLOSED_SESSION"),
     ):
         decision = assess(CANDIDATE, STATE.with_loss_windows(invalid), CONTRACT, LIMITS)
