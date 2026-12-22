@@ -811,6 +811,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/workspace/runs/pilot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Pilot Availability */
+        get: operations["pilot_availability_v1_workspace_runs_pilot_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/workspace/runs/{key}/landscape": {
         parameters: {
             query?: never;
@@ -1951,6 +1968,13 @@ export interface components {
         Password: string;
         /** @enum {string} */
         Permission: "dashboard" | "research" | "strategies" | "backtest" | "optimization" | "scanner" | "ai" | "data" | "strategy_write" | "backtest_execute" | "optimization_execute" | "ai_execute";
+        /** PilotAvailability */
+        PilotAvailability: {
+            /** Grid */
+            grid: boolean;
+            /** Rules */
+            rules: boolean;
+        };
         /** @enum {string} */
         Portfolio: "FIXED" | "ATR";
         /** PortfolioMetrics */
@@ -4410,6 +4434,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    pilot_availability_v1_workspace_runs_pilot_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PilotAvailability"];
                 };
             };
         };

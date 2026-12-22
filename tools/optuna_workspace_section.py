@@ -11,6 +11,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from packages.strategy_core.synthetic_workspace import simulate  # noqa: E402
 
 
+def objectives(fixed, atr):
+    return None if fixed is None or atr is None else (float(fixed), float(atr))
+
+
 def section(plan):
     if optuna.__version__ != "4.9.0":
         raise RuntimeError("ADR-017 requires the locked optional runtime")
@@ -26,7 +30,7 @@ def section(plan):
         # not depend on the objective. Reconstruct the completed prefix, then
         # ask for distinct parameters for the next checkpoint.
         sampler = optuna.samplers.GridSampler({"reward": list(range(1, 21))}, seed=plan["seed"])
-        study = optuna.create_study(sampler=sampler, direction="maximize")
+        study = optuna.create_study(sampler=sampler, directions=["maximize", "maximize"])
         indices = []
         for i in range(end):
             trial = study.ask()
@@ -34,11 +38,11 @@ def section(plan):
             if i < len(history):
                 if history[i]["index"] != reward:
                     raise ValueError("Altered grid prefix")
-                result = history[i]["atr_net_r"]
+                result = objectives(history[i]["fixed_net_r"], history[i]["atr_net_r"])
                 if result is None:
                     study.tell(trial, state=optuna.trial.TrialState.PRUNED)
                 else:
-                    study.tell(trial, float(result))
+                    study.tell(trial, result)
             else:
                 indices.append(reward)
         return indices
@@ -47,7 +51,7 @@ def section(plan):
     # digit values instead of copying and comparing 1,000 values per trial.
     digits = ("a", "b", "c")
     sampler = optuna.samplers.GridSampler({k: list(range(10)) for k in digits}, seed=plan["seed"])
-    study = optuna.create_study(sampler=sampler, direction="maximize")
+    study = optuna.create_study(sampler=sampler, directions=["maximize", "maximize"])
     results = []
 
     def objective(trial):
@@ -56,14 +60,15 @@ def section(plan):
             point = history[trial.number]
             if point["index"] != index:
                 raise ValueError("Checkpoint does not match the seeded sampler")
-            value = point["atr_net_r"]
+            fixed_r, atr_r = point["fixed_net_r"], point["atr_net_r"]
         else:
             fixed, atr = simulate(plan["seed"], index, **plan["costs"])
-            value = atr.net_r
-            results.append({"index": index, "atr_net_r": value, "fixed_net_r": fixed.net_r})
+            fixed_r, atr_r = fixed.net_r, atr.net_r
+            results.append({"index": index, "atr_net_r": atr_r, "fixed_net_r": fixed_r})
+        value = objectives(fixed_r, atr_r)
         if value is None:
             raise optuna.TrialPruned()
-        return float(value)
+        return value
 
     study.optimize(objective, n_trials=end, n_jobs=1)
     return results

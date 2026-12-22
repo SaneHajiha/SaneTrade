@@ -163,6 +163,11 @@ class Run(BaseModel):
     provenance: Literal["SYNTHETIC"] = "SYNTHETIC"
 
 
+class PilotAvailability(BaseModel):
+    grid: bool
+    rules: bool
+
+
 class AuditRow(BaseModel):
     index: int
     action: str
@@ -433,6 +438,23 @@ def runs(request: Request) -> list[Run]:
         return _runs(conn, owner=_owner(request), modes=modes)
 
 
+def _pilot_enabled(request: Request) -> bool:
+    return not request.app.state.settings.production_sessions and optuna_pilot.runtime() is not None
+
+
+@router.get("/runs/pilot", response_model=PilotAvailability)
+def pilot_availability(request: Request) -> PilotAvailability:
+    _engine(request, READERS, {*MODE_READ.values(), *MODE_EXECUTE.values()})
+    principal = _member(request)
+    if principal is not None:
+        grid = "optimization_execute" in principal[2]
+        rules = grid and "backtest_execute" in principal[2]
+    else:
+        grid = rules = getattr(request.state, "verified_role", None) in WRITERS
+    available = grid and _pilot_enabled(request)
+    return PilotAvailability(grid=available, rules=available and rules)
+
+
 @router.get("/runs/{key}/report/{kind}", response_class=Response)
 def run_report(request: Request, key: UUID, kind: Literal["json", "csv"]) -> Response:
     with _engine(request, READERS, {*MODE_READ.values(), *MODE_EXECUTE.values()}).connect() as conn:
@@ -551,9 +573,7 @@ def submit_run(request: Request, run: RunRequest) -> Run:
             raise HTTPException(404, "strategy_missing")
         if Draft.model_validate(spec).rules is not None and not rule_hash:
             raise HTTPException(409, "rule_draft_requires_policy_runner")
-        if run.sampler != "sequential" and (
-            request.app.state.settings.production_sessions or optuna_pilot.runtime() is None
-        ):
+        if run.sampler != "sequential" and not _pilot_enabled(request):
             raise HTTPException(503, "pilot_unavailable")
         queued = conn.execute(
             text("""

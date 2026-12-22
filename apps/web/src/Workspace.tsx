@@ -66,6 +66,7 @@ function SignedWorkspace({ session, preview }: { session: Session; preview:boole
   const [previousSignal, setPreviousSignal] = useState("")
   const [ruleCheck, setRuleCheck] = useState<Schemas["RuleEvaluation"] | null>(null)
   const [pilot,pilotMode]=useState(false)
+  const [pilotAvailability, setPilotAvailability] = useState<Schemas["PilotAvailability"] | null>(null)
   const [type, setType] = useState<"replay" | "grid">("grid")
   const write = session.role === "owner" || session.role === "researcher"
   const inspectAudit = session.role === "owner" || session.role === "operator"
@@ -86,6 +87,38 @@ function SignedWorkspace({ session, preview }: { session: Session; preview:boole
   const initial = imported ?? previous
   const comparisonFrom = versions.find(item => item.id === comparison.from)
   const comparisonTo = versions.find(item => item.id === comparison.to)
+  const selectedPilot = pilot && pilotAvailability?.grid === true
+  const activeRuns = runRead && !busy && !loading && runs.some(run => run.status === "queued" || run.status === "running")
+
+  useEffect(() => {
+    let active = true
+    pilotMode(false)
+    setPilotAvailability(null)
+    if (runRead && optimize) {
+      void request<Schemas["PilotAvailability"]>(token, "/v1/workspace/runs/pilot")
+        .then(result => { if (active) setPilotAvailability(result) })
+        .catch(() => { if (active) setPilotAvailability(null) })
+    }
+    return () => { active = false }
+  }, [token, runRead, optimize])
+
+  useEffect(() => {
+    if (!activeRuns) return
+    let active = true
+    let timer: ReturnType<typeof setTimeout>
+    const refresh = async () => {
+      try {
+        if (document.visibilityState === "visible") {
+          const current = await request<Run[]>(token, "/v1/workspace/runs")
+          if (active && Array.isArray(current)) setRuns(current)
+        }
+      } finally {
+        if (active) timer = setTimeout(() => void refresh().catch(() => undefined), 5000)
+      }
+    }
+    timer = setTimeout(() => void refresh().catch(() => undefined), 5000)
+    return () => { active = false; clearTimeout(timer) }
+  }, [activeRuns, token])
 
   useEffect(() => {
     let active = true
@@ -211,7 +244,7 @@ function SignedWorkspace({ session, preview }: { session: Session; preview:boole
     event.preventDefault()
     const data = new FormData(event.currentTarget)
     void mutate("/v1/workspace/runs", {
-      id: crypto.randomUUID(), mode: selectedMode, sampler:selectedMode==="grid" && pilot?"optuna_grid":"sequential", strategy_id: data.get("strategy"),
+      id: crypto.randomUUID(), mode: selectedMode, sampler:selectedMode==="grid" && selectedPilot?"optuna_grid":"sequential", strategy_id: data.get("strategy"),
       seed: Number(data.get("seed")), candidates: selectedMode === "replay" ? 1 : Number(data.get("count")),
     })
   }
@@ -275,7 +308,7 @@ function SignedWorkspace({ session, preview }: { session: Session; preview:boole
         <td>{versions.find(found => found.id === item.parent_id)?.title ?? "—"}</td>
         <td>{item.change_reason || "—"}</td>
         <td><button type="button" onClick={() => exportDraft(item)}>خروجی JSON</button>
-          {item.rules && backtest && <Tape id={item.id} token={token} sweep={optimize?async data=>{
+          {item.rules && backtest && <Tape id={item.id} token={token} sweep={optimize&&pilotAvailability?.rules?async data=>{
             await request(token,"/v1/workspace/runs",data)
             setReload(i=>i+1)
           }:undefined}/>}
@@ -343,10 +376,13 @@ function SignedWorkspace({ session, preview }: { session: Session; preview:boole
       </select></label>
       <label>بذر آزمایش<input name="seed" type="number" min={0} max={2147483647} required /></label>
       {selectedMode === "grid" && <>
-        <label>روش جست‌وجو<select value={pilot?"optuna":"sequential"} onChange={e=>pilotMode(e.target.value==="optuna")}>
-          <option value="sequential">ترتیبی</option><option value="optuna">Optuna Grid · پایلوت مصنوعی</option></select></label>
-        <label>تعداد ترکیب<input name="count" type="number" min={1} max={pilot?100:1000} required /></label>
-        {pilot && <p>تا ۱۰۰ ترکیب بدون تکرار. اجرای این روش به محیط پژوهشی جداگانه نیاز دارد.</p>}
+        <label>روش جست‌وجو<select value={selectedPilot?"optuna":"sequential"} onChange={e=>pilotMode(e.target.value==="optuna")}>
+          <option value="sequential">ترتیبی</option>
+          <option value="optuna" disabled={!pilotAvailability?.grid}>Optuna Grid · پایلوت مصنوعی</option>
+        </select></label>
+        <label>تعداد ترکیب<input name="count" type="number" min={1} max={selectedPilot?100:1000} required /></label>
+        {selectedPilot && <p>تا ۱۰۰ ترکیب بدون تکرار.</p>}
+        {pilotAvailability?.grid === false && <p>اجرای Optuna برای این نشست در دسترس نیست.</p>}
       </>}
       <button type="submit" disabled={busy}>ثبت اجرا</button>
     </form>}
