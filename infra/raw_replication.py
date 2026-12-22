@@ -120,7 +120,16 @@ def public_status(db: sqlite3.Connection, free_bytes: int) -> dict[str, Any]:
         metadata = json.loads(manifest)
         quote_receipt = metadata["received_at_utc"]
         if metadata.get("dtype") == MT5_DTYPE and len(payload) == metadata["rows"] * MT5_TICK.size:
-            tick_label = MT5_TICK.unpack_from(payload, len(payload) - MT5_TICK.size)[5]
+            # MT5 is queried through stop + 1 to retain the last milliseconds.
+            # Keep all raw rows, but never let that extra boundary attest freshness.
+            start = metadata.get("from_server_label_s")
+            stop = metadata.get("through_server_label_s")
+            if type(start) is int and type(stop) is int and start <= stop:
+                for pos in range(len(payload) - MT5_TICK.size, -1, -MT5_TICK.size):
+                    label = MT5_TICK.unpack_from(payload, pos)[5]
+                    if start <= label // 1000 <= stop:
+                        tick_label = label
+                        break
     return {
         "replicated_batches": batches,
         "observed_rows_with_overlap": ticks,

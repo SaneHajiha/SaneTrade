@@ -72,8 +72,18 @@ def upgrade():
 
 
 def downgrade():
+    # Wait for outstanding writes before checking emptiness. Keep the locks
+    # until DROP or rollback, and require a fresh snapshot after the wait.
+    op.execute("""
+        LOCK TABLE workspace_member_strategies, workspace_member_runs,
+                   workspace_member_ai_runs IN ACCESS EXCLUSIVE MODE;
+    """)
     op.execute("""
         DO $$ BEGIN
+            IF current_setting('transaction_isolation') NOT IN
+                ('read committed', 'read uncommitted') THEN
+                RAISE EXCEPTION 'Member rollback requires a fresh read committed snapshot.';
+            END IF;
             IF EXISTS (SELECT 1 FROM workspace_member_strategies)
                OR EXISTS (SELECT 1 FROM workspace_member_runs)
                OR EXISTS (SELECT 1 FROM workspace_member_ai_runs) THEN
