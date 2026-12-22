@@ -1,7 +1,7 @@
 import { PaperBook } from "./PaperBook"
 import { HistoryReplay } from "./HistoryReplay"
-import { Builder, Tape } from "./RuleBuilder"
-import { useEffect, useState } from "react"
+import { Builder, decodeDraftRules, Tape } from "./RuleBuilder"
+import { useEffect, useRef, useState } from "react"
 import type { FormEvent } from "react"
 import type { components } from "./api-schema"
 import type { Session } from "./accountClient"
@@ -65,6 +65,7 @@ function SignedWorkspace({ session, preview }: { session: Session; preview:boole
   const [parent, setParent] = useState("")
   const [comparison, setComparison] = useState({ from: "", to: "" })
   const [imported, setImported] = useState<DraftParameters | null>(null)
+  const draftFile = useRef<HTMLInputElement>(null)
   const [previousSignal, setPreviousSignal] = useState("")
   const [ruleCheck, setRuleCheck] = useState<Schemas["RuleEvaluation"] | null>(null)
   const [pilot,pilotMode]=useState(false)
@@ -222,7 +223,7 @@ function SignedWorkspace({ session, preview }: { session: Session; preview:boole
       setImported({ title: body.title, spread_ticks: fromNumber("spread_ticks", 0, 6),
         fee_minor: fromNumber("fee_minor", 0, 10), atr_ticks: fromNumber("atr_ticks", 2, 8),
         change_reason: typeof body.change_reason === "string" ? body.change_reason.slice(0, 500) : null,
-        rules: body.schema === "sanetrade-research-draft-v2" ? body.rules as Draft["rules"] : null })
+        rules: body.schema === "sanetrade-research-draft-v2" ? decodeDraftRules(body.rules) : null })
       setParent("")
       setError("")
     } catch { setError("فایل پیش‌نویس پژوهشی معتبر نیست.") }
@@ -297,18 +298,23 @@ function SignedWorkspace({ session, preview }: { session: Session; preview:boole
     <div hidden={focus!=="all"&&focus!=="strategies"}>
     {strategies && <><h3>نسخه‌های استراتژی</h3>
     {draftWrite && <>
-      <label>نسخهٔ مادر
-        <select value={parent} onChange={event => { setImported(null); setParent(event.target.value) }}>
-          <option value="">نسخهٔ مستقل</option>
-          {versions.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
-        </select>
-      </label>
-      <label>ورود JSON پیش‌نویس پژوهشی<input type="file" accept=".json,application/json"
-        onChange={event => {
-          const file = event.target.files?.[0]
-          event.target.value = ""
-          if (file) void importDraft(file)
-        }} /></label>
+      <div className="chart-fields">
+        <label>نسخهٔ مادر
+          <select value={parent} onChange={event => { setImported(null); setParent(event.target.value) }}>
+            <option value="">نسخهٔ مستقل</option>
+            {versions.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
+          </select>
+        </label>
+        <button type="button" disabled={busy} onClick={() => draftFile.current?.click()}>
+          ورود پیش‌نویس از فایل JSON
+        </button>
+        <input ref={draftFile} hidden type="file" accept=".json,application/json"
+          onChange={event => {
+            const file = event.target.files?.[0]
+            event.target.value = ""
+            if (file) void importDraft(file)
+          }} />
+      </div>
       <form className="chart-fields" onSubmit={draft} key={parent + JSON.stringify(imported)}>
         <label>عنوان<input name="title" required maxLength={60} defaultValue={imported?.title} /></label>
         <label>اسپرد مصنوعی، Tick<input name="spread" type="number" min={0} max={6} defaultValue={initial?.spread_ticks} required /></label>

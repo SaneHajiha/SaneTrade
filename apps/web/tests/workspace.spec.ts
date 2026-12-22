@@ -50,6 +50,22 @@ test("workspace round trip with real API and PostgreSQL", async ({ page, browser
   await page.getByRole("button", { name: "ورود", exact: true }).click()
   await page.locator('[data-page="workspace"]').click()
   const workspace = page.getByRole("region", { name: "فضای اجرای پژوهش" })
+  const draft = { schema: "sanetrade-research-draft-v2", provenance: "SYNTHETIC",
+    title: "پیش‌نویس فایل", spread_ticks: 2, fee_minor: 1, atr_ticks: 4 }
+  async function importDraft(rules: unknown) {
+    const [chooser] = await Promise.all([
+      page.waitForEvent("filechooser"),
+      workspace.getByRole("button", { name: "ورود پیش‌نویس از فایل JSON" }).click(),
+    ])
+    await chooser.setFiles({
+      name: "synthetic-draft.json", mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify({ ...draft, rules })),
+    })
+  }
+  await importDraft({ schema_version: 1, entry: null })
+  await expect(workspace.getByText("فایل پیش‌نویس پژوهشی معتبر نیست.")).toBeVisible()
+  await importDraft(null)
+  await expect(workspace.getByLabel("عنوان")).toHaveValue("پیش‌نویس فایل")
   await workspace.getByLabel("عنوان").fill("نسخه مرورگر")
   await workspace.getByLabel("اسپرد مصنوعی، Tick").fill("2")
   await workspace.getByLabel("هزینهٔ مصنوعی، دهم واحد").fill("1")
