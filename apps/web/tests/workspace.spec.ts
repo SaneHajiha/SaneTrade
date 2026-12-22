@@ -68,7 +68,12 @@ test("workspace round trip with real API and PostgreSQL", async ({ page, browser
   await workspace.getByRole("button", { name: "ثبت اجرا" }).click()
   const progress = workspace.locator('progress[max="26"]')
   await expect(progress).toHaveAttribute("value", "0")
-  await workspace.getByRole("button", { name: "پردازش دسته" }).click()
+  const [processed] = await Promise.all([
+    page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/process")),
+    workspace.getByRole("button", { name: "پردازش دسته" }).click(),
+  ])
+  expect(processed.status()).toBe(200)
+  expect(await processed.json()).toMatchObject({position: 25, status: "queued"})
   await expect(progress).toHaveAttribute("value", "25")
   await workspace.getByRole("button", { name: "توقف" }).click()
   await workspace.getByRole("button", { name: "ادامه" }).click()
