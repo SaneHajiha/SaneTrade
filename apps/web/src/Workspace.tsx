@@ -5,7 +5,7 @@ import { useEffect, useState } from "react"
 import type { FormEvent } from "react"
 import type { components } from "./api-schema"
 import type { Session } from "./accountClient"
-import { SignalReview } from "./SignalReview"
+import { SignalReview, signalStateAt, signalStatus } from "./SignalReview"
 import { ResearchLandscape } from "./ResearchLandscape"
 
 type Schemas = components["schemas"]
@@ -54,6 +54,8 @@ function SignedWorkspace({ session, preview }: { session: Session; preview:boole
   const [catalog,showModels]=useState<Schemas["ModelCard"][]>([])
   const [council, setCouncil] = useState<Council[]>([])
   const [signals, setSignals] = useState<Signal[]>([])
+  const [signalFilter, setSignalFilter] = useState<Signal["status"] | "ALL">("ALL")
+  const [signalClock, setSignalClock] = useState(Date.now)
   const [error, setError] = useState("")
   const [busy, setBusy] = useState(false)
   const [loading, setLoading] = useState(true)
@@ -89,6 +91,20 @@ function SignedWorkspace({ session, preview }: { session: Session; preview:boole
   const comparisonTo = versions.find(item => item.id === comparison.to)
   const selectedPilot = pilot && pilotAvailability?.grid === true
   const activeRuns = runRead && !busy && !loading && runs.some(run => run.status === "queued" || run.status === "running")
+  const displayedSignals = signals.filter(item =>
+    signalFilter === "ALL" || signalStateAt(item, signalClock) === signalFilter
+  )
+
+  useEffect(() => {
+    const now = Date.now()
+    const deadlines = signals
+      .filter(item => item.status === "ACTIVE")
+      .map(item => Date.parse(item.expires_at))
+      .filter(at => at > now)
+    if (deadlines.length === 0) return
+    const timer = setTimeout(() => setSignalClock(Date.now()), Math.min(...deadlines) - now + 5)
+    return () => clearTimeout(timer)
+  }, [signals, signalClock])
 
   useEffect(() => {
     let active = true
@@ -140,7 +156,10 @@ function SignedWorkspace({ session, preview }: { session: Session; preview:boole
       readList<Run>(runRead,"runs","اجراها",setRuns),
       readList<Audit>(inspectAudit,"audit","ممیزی",setAudit),
       readList<Council>(aiRead,"ai/runs","شورا",setCouncil),
-      readList<Signal>(signalRead,"signals","سیگنال‌ها",setSignals),
+      readList<Signal>(signalRead,"signals","سیگنال‌ها",items => {
+        setSignals(items)
+        setSignalClock(Date.now())
+      }),
     ]).finally(()=>{if(active)setLoading(false)})
     return () => { active = false }
   }, [token, strategies, runRead, aiRead, signalRead, inspectAudit, reload])
@@ -441,10 +460,17 @@ function SignedWorkspace({ session, preview }: { session: Session; preview:boole
           نمایش همین نمونه برای کاربران دارای مجوز اسکنر</label>}
         <button type="submit" disabled={busy}>ثبت سیگنال مصنوعی</button>
       </form>}
-      {signals.length ? <ul>{signals.map(item => <li key={item.id}>
+      {signals.length > 0 && <label>وضعیت سیگنال‌های پژوهشی
+        <select value={signalFilter} onChange={event => setSignalFilter(event.target.value as Signal["status"] | "ALL")}>
+          <option value="ALL">همه</option>
+          {Object.entries(signalStatus).map(([state, name]) => <option key={state} value={state}>{name}</option>)}
+        </select>
+      </label>}
+      {displayedSignals.length ? <ul>{displayedSignals.map(item => <li key={item.id}>
         <SignalReview signal={item} owner={session.role === "owner" && !delegated} token={token} />
-        {session.role==="owner"&&!delegated && preview && <PaperBook token={token} id={item.id} active={item.status==="ACTIVE"}/> }
-      </li>)}</ul> : !loading && !failed.includes("سیگنال‌ها") && <p>سیگنال پژوهشی ثبت نشده است.</p>}
+        {session.role==="owner"&&!delegated && preview && <PaperBook token={token} id={item.id} active={signalStateAt(item, signalClock)==="ACTIVE"}/> }
+      </li>)}</ul> : !loading && !failed.includes("سیگنال‌ها") && <p>{signals.length ?
+        "سیگنالی با این وضعیت پیدا نشد." : "سیگنال پژوهشی ثبت نشده است."}</p>}
     </section>}
     {aiRead && <section hidden={focus!=="all"&&focus!=="ai"} aria-label="شورای هوش مصنوعی">
       <h3>شورای هوش مصنوعی</h3>
