@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>SaneTrade | بررسی مرحله‌ای B</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--bg:#0b111c;--panel:#111c2a;--line:#283649;--text:#edf3fb;--muted:#a9bbd1;--accent:#69e0ca}
+body{margin:auto;max-width:1320px;padding:0 3vw 2rem;background:var(--bg);color:var(--text);font:15px/1.8 Tahoma,Arial,sans-serif}
+header,footer,.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{border-bottom:1px solid var(--line);padding:16px 0}
+.brand{font:bold 20px system-ui;letter-spacing:-.7px}.brand span{color:var(--accent)}
+.tag{font:600 12px monospace;color:#ffd595;border:1px solid #6c5232;background:#332818;padding:5px 9px;border-radius:6px}
+h1,h2,p{margin:0}h1{font-size:21px}h2{font-size:16px}p,small,summary{color:var(--muted);font-size:13px}
+button,input,select,textarea{font:inherit;border:1px solid #3a4b60;border-radius:8px;padding:8px 12px;background:#1a293c;color:var(--text);max-width:100%;min-height:44px}
+button,summary,select{cursor:pointer}button:enabled:hover{border-color:var(--accent)}
+button:disabled{opacity:.48;cursor:default}button.primary{background:var(--accent);color:#08231e;font-weight:bold}
+:focus-visible{outline:3px solid #8cc4ff;outline-offset:3px}
+nav{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin:20px 0}
+nav #progress{margin-inline-start:auto}#progress,#locked{color:var(--accent)}
+main{display:grid;grid-template-columns:minmax(0,1fr) minmax(290px,32%);gap:18px;align-items:start}
+section,aside{min-width:0;background:var(--panel);border:1px solid var(--line);padding:18px;border-radius:14px}
+aside,form{display:grid;gap:12px}
+label,textarea,select,input{display:block;width:100%}label{font-size:14px}input,select,textarea{margin-top:5px}
+canvas{display:block;width:100%;height:174px;direction:ltr}
+details,.divider{border-top:1px solid var(--line);padding-top:10px;margin-top:8px}
+.summary{font-size:13px;color:var(--muted)}table{font:13px/1.8 monospace;white-space:nowrap;width:100%}
+th,td{text-align:right;border-bottom:1px solid var(--line);padding:4px}td{direction:ltr}
+.scroll{overflow:auto;max-height:270px}.number{font:14px/1.5 monospace;direction:ltr;color:var(--accent)}
+#steps{display:flex;direction:ltr;gap:4px;margin:12px 0}#steps i{height:5px;border-radius:3px;flex:1;background:var(--line)}
+#steps .past{background:var(--accent)}#clock{font:15px monospace}
+[hidden]{display:none!important}#message{font-size:14px;color:#ffce85;overflow-wrap:anywhere}
+footer{padding-top:14px}footer p{max-width:750px}summary{padding:5px 0}
+@media(max-width:850px){main{grid-template-columns:1fr}section,aside{padding:12px}nav{gap:9px;margin:14px 0}nav #progress{margin:0}canvas{height:137px}h1{font-size:18px}.row{gap:6px}header{gap:8px}}
+</style>
+<header><h1>بررسی مرحله‌ای نقطهٔ B</h1><div class="row" dir="ltr"><div class="brand">Sane<span>Trade</span></div><b class="tag">__SOURCE__ · XAUUSD.p</b></div></header>
+<nav>
+  <strong id="sample"></strong><span id="clock" dir="ltr"></span>
+  <span class="summary">ساعت بروکر · <bdi>UNVERIFIED_DST</bdi></span>
+  <span id="progress"></span>
+  <button id="download" disabled>دریافت یادداشت‌ها (JSON)</button>
+</nav>
+<main>
+<section>
+  <div class="row"><h2>ساختار اصلی · H4</h2><span class="summary" id="context"></span></div>
+  <p id="limited"></p>
+  <canvas id="h4" aria-label="کندل‌های بستهٔ چهارساعته"></canvas>
+  <div class="row divider"><h2>بررسی شکست · H1</h2><span id="ohlc" class="number"></span></div>
+  <canvas id="h1" aria-label="کندل‌های بستهٔ یک‌ساعته"></canvas>
+  <div id="steps"></div>
+  <div class="row"><span id="step"></span><button class="primary" id="next">کندل بعدی ←</button></div>
+  <details><summary>جدول قیمت و زمان کندل‌های بسته</summary>
+    <div class="scroll"><table><thead><tr><th>دوره</th><th>آغاز</th><th>پایان</th><th>باز</th><th>سقف</th><th>کف</th><th>بسته</th></tr></thead><tbody id="bars"></tbody></table></div>
+  </details>
+</section>
+<aside>
+  <h2 id="heading">ثبت مشاهده</h2>
+  <p id="guide"></p>
+  <div id="choose">
+    <label>کندل وقوع B به وقت بروکر<select id="seen" dir="ltr"></select></label>
+    <p>کف کندل انتخابی <bdi class="number" id="level"></bdi></p>
+    <label id="refLabel">سطح مرجع شکست<input id="reference" inputmode="decimal" dir="ltr" autocomplete="off" placeholder="0.00"></label>
+  </div>
+  <button id="lock">ثبت B در گام فعلی</button>
+  <div id="locked" hidden></div>
+  <form id="review">
+    <label>نتیجهٔ مشاهده<select id="assessment"></select></label>
+    <label>یادداشت اختیاری<textarea id="note" rows="2" maxlength="500"></textarea></label>
+    <button id="save">ثبت در این نشست</button>
+  </form>
+  <output id="message" aria-live="polite"></output>
+  <button id="continue" class="primary" hidden>نمونهٔ بعدی ←</button>
+  <button id="revise" hidden>بازبینی مجدد با حفظ نظر قبلی</button>
+</aside>
+</main>
+<footer><p>زمان وقوع کف در محدودهٔ یک ساعت مشخص است. زمان واقعی دریافت دادهٔ آرشیوی معلوم نیست. قبل از بستن صفحه یادداشت‌ها را دانلود کنید. هیچ داده‌ای به شبکه فرستاده نمی‌شود.</p><small dir="ltr" id="source"></small></footer>
+<script id="data" type="application/json">__DATA__</script>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const model=JSON.parse($("data").textContent);
+const H=3600, fmt=t=>new Date(t*1000).toISOString().slice(0,16).replace("T"," ");
+const price=n=>n.toFixed(2), fa=n=>n.toLocaleString("fa-IR");
+const notes=[];
+let pos=0, step=1, mark=null, saved=false, dirty=false;
+const cut=()=>model[pos], start=()=>cut().candles[0].time;
+const cursor=()=>start()+step*H, total=()=>(cut().decision_label-start())/H;
+const visible=(bars,duration)=>bars.filter(b=>b.time+duration<=cursor());
+const hours=()=>visible(cut().h1_candles,H);
+const complete=()=>cut().h1_status==="COMPLETE";
+const reference=()=>Number($("reference").value.trim()
+  .replace(/[۰-۹]/g,x=>String(x.charCodeAt(0)-1776)).replace(/[٠-٩]/g,x=>String(x.charCodeAt(0)-1632)).replace("٫","."));
+function draw(id,bars,span){
+  const c=$(id), ctx=c.getContext("2d"), w=c.clientWidth,h=c.clientHeight;
+  const ratio=window.devicePixelRatio || 1;
+  c.width=w*ratio;c.height=h*ratio;ctx.scale(ratio,ratio);
+  ctx.font="12px monospace";ctx.fillStyle="#a9bbd1";
+  if(!bars.length){ctx.textAlign="center";ctx.fillText("هنوز کندل بسته‌ای وجود ندارد",w/2,h/2);return}
+  const low=Math.min(...bars.map(b=>b.low)), high=Math.max(...bars.map(b=>b.high));
+  const pad=Math.max((high-low)*.12,.01), lo=low-pad,hi=high+pad;
+  const y=p=>10+(hi-p)/(hi-lo)*(h-40), dx=(w-76)/span;
+  for(let i=0;i<4;i++){
+    const p=lo+(hi-lo)*i/3;
+    ctx.strokeStyle="#263649";ctx.beginPath();ctx.moveTo(0,y(p));ctx.lineTo(w-70,y(p));ctx.stroke();
+    ctx.fillText(price(p),w-64,y(p)+4);
+  }
+  if(id==="h1" && mark?.bos_reference){
+    const ref=Number(mark.bos_reference);
+    if(ref>=lo && ref<=hi){
+      ctx.save();ctx.setLineDash([5,4]);ctx.strokeStyle="#ffe19c";
+      ctx.beginPath();ctx.moveTo(0,y(ref));ctx.lineTo(w-70,y(ref));ctx.stroke();ctx.restore();
+    }
+  }
+  bars.forEach((b,i)=>{
+    if(i && b.time-bars[i-1].time!==(id==="h4"?4*H:H)){
+      ctx.fillStyle="#ffce85";ctx.fillText("//",i*dx-6,13)
+    }
+    const x=(i+.5)*dx, size=Math.min(24,dx*.56);
+    ctx.strokeStyle=ctx.fillStyle=b.close>=b.open?"#65ddc4":"#ff8b89";
+    ctx.beginPath();ctx.moveTo(x,y(b.low));ctx.lineTo(x,y(b.high));ctx.stroke();
+    ctx.fillRect(x-size/2,Math.min(y(b.open),y(b.close)),size,Math.max(1,Math.abs(y(b.open)-y(b.close))));
+    if(i%Math.ceil(43/dx)===0){ctx.fillStyle="#9fadc4";ctx.fillText(fmt(b.time).slice(11),Math.max(0,x-16),h-5)}
+    if(id==="h1" && mark && b.time===mark.b_bar_open){ctx.fillStyle="#ffe19c";ctx.fillText("B",x-3,y(b.low)+12)}
+  });
+}
+function charts(){
+  const c=cut(), hourly=hours(), large=[...c.context_h4,...visible(c.candles,4*H)];
+  draw("h4",large,c.context_h4.length+c.candles.length);
+  draw("h1",hourly,total());
+  $("bars").replaceChildren();
+  for(const [frame,period,rows] of [["H4",4*H,large],["H1",H,hourly]]){
+    for(const b of rows){
+      const row=$("bars").insertRow();
+      for(const value of [frame,fmt(b.time),fmt(b.time+period),...[b.open,b.high,b.low,b.close].map(price)])
+        row.insertCell().textContent=value;
+    }
+  }
+  const b=hourly.at(-1);
+  $("ohlc").textContent=b?"L "+price(b.low)+" · H "+price(b.high)+" · C "+price(b.close):"";
+}
+function showLow(){
+  const b=hours().find(bar=>String(bar.time)===$("seen").value);
+  $("level").textContent=b?price(b.low):"—";
+}
+function paint(){
+  const c=cut(), end=step===total(), known=!!mark;
+  $("sample").textContent="نمونهٔ "+fa(pos+1)+" از "+fa(model.length);
+  $("heading").textContent=notes.some(n=>n.cut_sha256===c.cut_sha256) && !saved?
+    "بازبینی مجدد":"ثبت مشاهده";
+  $("clock").textContent=fmt(cursor());
+  $("progress").textContent=fa(new Set(notes.map(n=>n.cut_sha256)).size)+" نمونه ثبت شده";
+  $("source").textContent=complete()?({
+    NATIVE_H1:"H1 بومی", NATIVE_M1_AGGREGATION:"H1 ساخته‌شده از M1 بومی", MIXED:"H1 بومی و بازسازی‌شده"
+  })[c.h1_method]:"پوشش ناقص H1";
+  $("limited").textContent=c.context_h4.length+Math.floor(step/4)<5?
+    "کمتر از پنج کندل H4 در دسترس است. اگر زمینه کافی نیست، نامشخص را انتخاب کنید.":"";
+  $("context").textContent=fa(c.context_h4.length)+" کندل پیشین · فقط کندل بسته";
+  $("step").textContent="گام "+fa(step)+" از "+fa(total());
+  $("steps").replaceChildren(...Array.from({length:total()},(_,i)=>{
+    const el=document.createElement("i");if(i<step)el.className="past";return el;
+  }));
+  charts();
+  $("next").disabled=end||saved||!complete();
+  $("choose").hidden=$("lock").hidden=known||saved||!complete();
+  $("refLabel").hidden=end;
+  $("locked").hidden=!known;
+  if(known)$("locked").textContent="کف "+mark.b_level+" · تأیید "+fmt(mark.identified_label)+
+    (mark.bos_reference?" · مرجع "+mark.bos_reference:"");
+  $("seen").replaceChildren(...hours().map(b=>new Option(fmt(b.time)+" – "+fmt(b.time+H).slice(11),b.time)));
+  $("seen").selectedIndex=hours().length-1;showLow();
+  $("guide").textContent=!complete()?"پوشش H1 ناقص است. این نمونه نامشخص می‌ماند.":
+    saved?"برای حفظ یادداشت‌ها فایل JSON را دریافت کنید.":
+    known?"زمان تأیید ثبت شد. فقط کلوز بعدی یا دیرتر می‌تواند شکست تازه باشد.":
+    "هنگام تشخیص B، کندل وقوع کف را انتخاب کنید. پیش از دیدن گام بعد، B و سطح شکست را ثبت کنید.";
+  const options=[new Option("انتخاب کنید",""),new Option("نامشخص","UNRESOLVED")];
+  if(complete()){
+    if(!known && end)options.push(new Option("B تشکیل نشد","NO_B"));
+    if(known && cursor()>mark.identified_label)options.push(new Option("شکست تازه در این کلوز","CONFIRMED"));
+    if(known && end)options.push(cursor()===mark.identified_label?
+      new Option("فرصت مشاهدهٔ بعدی نبود","INSUFFICIENT_FOLLOWUP"):new Option("B بدون شکست تازه","NO_FRESH_BOS"));
+  }
+  $("assessment").replaceChildren(...options);
+  $("review").hidden=saved;
+  $("continue").hidden=!saved||pos===model.length-1;
+  $("revise").hidden=!saved;
+  $("download").disabled=!notes.length;
+}
+const message=text=>{$("message").textContent=text};
+$("seen").onchange=showLow;
+$("next").onclick=()=>{
+  if(saved||step===total()||!complete())return;
+  step++;message("");paint();
+};
+$("lock").onclick=()=>{
+  const b=hours().find(bar=>String(bar.time)===$("seen").value);
+  if(!b||mark||saved||!complete())return;
+  if(Number(price(b.low))!==b.low)return message("قیمت کف با گام نمونه سازگار نیست.");
+  const ref=reference(), end=step===total();
+  if(!end && (!/^[0-9۰-۹٠-٩]+(?:[.٫][0-9۰-۹٠-٩]{1,2})?$/.test($("reference").value.trim())||!Number.isFinite(ref)||ref<=0||ref>1e10||Number(price(ref))!==ref))
+    return message("سطح مثبت با حداکثر دو رقم اعشار وارد کنید.");
+  mark={b_bar_open:b.time,b_level:price(b.low),identified_label:cursor(),bos_reference:end?null:price(ref)};
+  message("");paint();
+};
+$("review").onsubmit=event=>{
+  event.preventDefault();
+  if(saved)return;
+  const c=cut(), a=$("assessment").value;
+  if(!a)return message("نتیجهٔ مشاهده را انتخاب کنید.");
+  const bars=hours();
+  const crosses=i=>i>0 && bars[i].time>=mark.identified_label &&
+    bars[i-1].close<=Number(mark.bos_reference) && Number(mark.bos_reference)<bars[i].close;
+  if(a==="CONFIRMED" && !crosses(bars.length-1))
+    return message("کلوز قبلی باید در سطح یا پایین‌تر و کلوز فعلی بالای مرجع باشد.");
+  if(a==="NO_FRESH_BOS" && bars.some((_,i)=>crosses(i)))
+    return message("در بازهٔ بعد از تأیید عبور از مرجع وجود دارد. اگر مطمئن نیستید «نامشخص» را انتخاب کنید.");
+  const fields=a==="UNRESOLVED"?null:mark;
+  notes.push({version:c.version,cut_sha256:c.cut_sha256,
+    revision:1+notes.filter(n=>n.cut_sha256===c.cut_sha256).length,
+    time_basis:c.time_basis,historical_availability:null,recorded_utc:new Date().toISOString(),
+    decision_label:c.decision_label,visible_through:cursor(),assessment:a,
+    b_bar_open:fields?.b_bar_open??null,b_level:fields?.b_level??null,
+    identified_label:fields?.identified_label??null,bos_reference:fields?.bos_reference??null,
+    bos_h1_close_label:a==="CONFIRMED"?cursor():null,note:$("note").value});
+  saved=dirty=true;paint();message("یادداشت ثبت شد. قبل از بستن، خروجی بگیرید.");
+};
+function startView(){
+  step=1; mark=null; saved=false;
+  $("note").value=$("reference").value="";message("");paint();
+}
+$("continue").onclick=()=>{if(saved && pos+1<model.length){pos++;startView()}};
+$("revise").onclick=()=>{if(saved){startView();message("نظر جدید به عنوان بازبینی مجدد ثبت می‌شود.")}};
+$("download").onclick=()=>{
+  if(!notes.length)return;
+  const blob=new Blob([JSON.stringify(notes,null,2)],{type:"application/json"});
+  const link=document.createElement("a"), url=URL.createObjectURL(blob);
+  link.href=url;link.download="CX055-v3-"+notes.length+"-notes.json";
+  link.click();setTimeout(()=>URL.revokeObjectURL(url),2000);
+  dirty=false;message("درخواست دانلود ثبت شد. ذخیرهٔ فایل را بررسی کنید.");
+};
+window.addEventListener("beforeunload",e=>{if(dirty){e.preventDefault();e.returnValue=true}});
+window.addEventListener("resize",charts);
+startView();
+</script>
+</html>
