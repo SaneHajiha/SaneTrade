@@ -18,7 +18,8 @@ WINDOW = 4
 
 class ReviewCut(BaseModel):
     cut_sha256: str
-    version: Literal[2] = 2
+    version: Literal[3] = 3
+    context_h4: tuple[Candle, ...]
     dataset: Literal["xchief-h4-native"] = "xchief-h4-native"
     time_basis: Literal["UNVERIFIED_DST"] = "UNVERIFIED_DST"
     decision_label: int
@@ -134,12 +135,19 @@ def build_review_cuts(
                     matched.extend(children)
         methods = {method for _, _, method in matched}
         complete = len(matched) == WINDOW * PERIOD // HOUR
+        # Context is strictly earlier than the first decision candle. Keep any
+        # calendar gaps visible and never include the witness bar in the chart.
+        context = observations[max(0, offset - 12) : offset]
+        provenance = context + sample
         cut = ReviewCut(
+            context_h4=tuple(bar for bar, _, _ in context),
             cut_sha256="",
             decision_label=cutoff,
             candles=display,
-            snapshot_sha256=tuple(sorted({digest for _, digest, _ in sample})),
-            input_sha256=tuple(sorted({digest for _, _, inputs in sample for digest in inputs})),
+            snapshot_sha256=tuple(sorted({digest for _, digest, _ in provenance})),
+            input_sha256=tuple(
+                sorted({digest for _, _, inputs in provenance for digest in inputs})
+            ),
             h1_candles=tuple(bar for bar, _, _ in matched),
             h1_input_sha256=tuple(sorted({digest for _, digest, _ in matched})),
             h1_status="COMPLETE" if complete else "INCOMPLETE",
