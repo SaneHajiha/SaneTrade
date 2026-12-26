@@ -1287,7 +1287,10 @@
           "ENTRY_DEVIATION",
           "VOLUME",
           "MARGIN",
-          "STOP_DISTANCE"
+          "STOP_DISTANCE",
+          "NO_QUOTE",
+          "ATR_UNAVAILABLE",
+          "INVALID_EXIT_PLAN"
         ],
         "type": "string"
       },
@@ -2617,7 +2620,9 @@
       "Portfolio": {
         "enum": [
           "FIXED",
-          "ATR"
+          "ATR",
+          "ATR_A",
+          "ATR_B"
         ],
         "type": "string"
       },
@@ -3146,6 +3151,17 @@
               }
             ],
             "title": "Filled Lots"
+          },
+          "initial_risk_cash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Initial Risk Cash"
           },
           "mae_ticks": {
             "anyOf": [

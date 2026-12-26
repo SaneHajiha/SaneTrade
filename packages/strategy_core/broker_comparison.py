@@ -6,10 +6,11 @@ from decimal import Decimal
 from typing import Literal
 
 from packages.data.timebase import utc
+from packages.strategy_core.backtest import ExitReason
 from packages.strategy_core.research_metrics import ResearchMetrics, measure
+from packages.strategy_core.signals import Portfolio
 
 type Broker = Literal["xChief", "Errante"]
-type Portfolio = Literal["FIXED", "ATR"]
 type StudyMode = Literal["SHARED_SIGNALS", "INDEPENDENT_STRUCTURES"]
 
 
@@ -19,6 +20,7 @@ class Opportunity:
     available_at: datetime
     net_r: Decimal | None
     initial_risk_cash: Decimal | None
+    status: ExitReason | None = None
 
 
 @dataclass(frozen=True)
@@ -60,6 +62,8 @@ class BrokerComparison:
     errante_only: int | None = None
     xchief: TestedPerformance | None = None
     errante: TestedPerformance | None = None
+    xchief_busy: int | None = None
+    errante_busy: int | None = None
 
 
 def _opportunities(study: BrokerStudy) -> set[tuple[str, datetime]]:
@@ -77,6 +81,7 @@ def _opportunities(study: BrokerStudy) -> set[tuple[str, datetime]]:
             or row.initial_risk_cash is None
             or not row.initial_risk_cash.is_finite()
             or row.initial_risk_cash <= 0
+            or row.status in ("OPEN", "BUSY", "UNFILLED", "AMBIGUOUS")
         ):
             raise ValueError("A settled outcome requires finite returns and witnessed initial risk")
         keys.add(key)
@@ -160,6 +165,11 @@ def compare_studies(xchief: BrokerStudy | None, errante: BrokerStudy | None) -> 
     ):
         raise ValueError("Equity observations must cover the same fixed sampling grid")
     x_results, e_results = _performance(xchief), _performance(errante)
-    if x_results is None or e_results is None:
-        return BrokerComparison("NO_SETTLED_OUTCOMES", *coverage, x_results, e_results)
-    return BrokerComparison("READY", *coverage, x_results, e_results)
+    return BrokerComparison(
+        "NO_SETTLED_OUTCOMES" if x_results is None or e_results is None else "READY",
+        *coverage,
+        x_results,
+        e_results,
+        xchief_busy=sum(row.status == "BUSY" for row in xchief.opportunities),
+        errante_busy=sum(row.status == "BUSY" for row in errante.opportunities),
+    )

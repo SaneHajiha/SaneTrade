@@ -1,0 +1,33 @@
+{
+  "date": "2026-12-22",
+  "authority": "Owner incorporated SaneTrade-Work-1C-2C-FA.md into the current request",
+  "attachment_sha256": "ac8c16690e5271a1ef215a7ffe8175c7ed0b911876315eddee37dc1945fc37553",
+  "supersedes": "owner-2026-12-22.json only for the research timing and exit candidates stated here",
+  "baseline": "NOT_ACTIVATED",
+  "1C": {
+    "box": "ORIGINAL_H4",
+    "required_sequence": ["B_OBSERVED", "B_IDENTIFIED", "FRESH_BULLISH_H1_BOS_CLOSE"],
+    "close_crossing": "previous closed H1 at or below reference, current closed H1 strictly above",
+    "available_by_decision": true,
+    "confirmation_ask_at_or_above_midpoint": "NO_IMMEDIATE_BUY",
+    "automatic_rearm": null
+  },
+  "2C": {
+    "atr": "ATR(14) of the last available closed H4",
+    "stop_atr_multiple": "1",
+    "target_atr_multiple": "2",
+    "fixed": "UNCHANGED",
+    "ATR_A": {"short_stop": "E + A", "short_target": "E - 2A", "long_stop": "E - A", "long_target": "E + 2A"},
+    "ATR_B": {"short_stop": "S + A", "short_target": "E - 2A", "long_stop": "E - A", "long_target": "E + 2A"},
+    "lot_per_portfolio": "0.01",
+    "max_positions_per_portfolio": 1,
+    "busy_opportunity_logged": true,
+    "select_winner": false
+  },
+  "review": {
+    "sequence": ["CX-055", "CX-057", "CX-056"],
+    "blind": true,
+    "timeframes": ["H4", "H1"],
+    "incomplete_h1": "UNRESOLVED"
+  }
+}

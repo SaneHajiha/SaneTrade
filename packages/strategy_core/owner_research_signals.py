@@ -1,5 +1,6 @@
 """Causal inputs for the explicitly selected owner research candidate."""
 
+from bisect import bisect_right
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -30,10 +31,21 @@ class ClosedCandle:
 class ObservedBreak:
     candle: ClosedCandle
     reference_ticks: Decimal
+    previous_candle: ClosedCandle | None = None
 
     def __post_init__(self) -> None:
         if not self.reference_ticks.is_finite() or self.reference_ticks <= 0:
             raise ValueError("BOS requires a positive reference level")
+
+    def crosses_above(self) -> bool:
+        previous = self.previous_candle
+        return (
+            previous is not None
+            and previous.frame == self.candle.frame
+            and previous.times.event_time == self.candle.opened_at
+            and previous.times.available_at <= self.candle.times.available_at
+            and previous.prices.close <= self.reference_ticks < self.candle.prices.close
+        )
 
 
 @dataclass(frozen=True)
@@ -86,15 +98,16 @@ def fixed_counter_buy(
     as_of: datetime,
 ) -> Signal | None:
     candle = bos.candle
-    available = max(low.identified_at, candle.times.available_at)
+    available = candle.times.available_at
     if (
         not identity
         or box.direction != "DOWN"
         or box.status not in ("TEMP", "CONFIRMED")
         or candle.frame != "H1"
-        or not box.created_at <= low.observed_at < candle.times.event_time
+        or not box.created_at <= low.observed_at < low.identified_at < candle.times.event_time
         or available > utc(as_of)
-        or not bos.reference_ticks < candle.prices.close < box.midpoint
+        or not bos.crosses_above()
+        or candle.prices.close >= box.midpoint
         or confirmation_quote.available_at != available
         or confirmation_quote.ask_ticks >= box.midpoint
     ):
@@ -113,15 +126,26 @@ def fixed_counter_buy(
 def last_closed_h4_atr(
     candles: tuple[ClosedCandle, ...], *, as_of: datetime, smoothing: Literal["sma_tr", "wilder"]
 ) -> Decimal | None:
-    cutoff = utc(as_of)
+    return closed_h4_atr_at(candles, (as_of,), smoothing=smoothing)[0]
+
+
+def closed_h4_atr_at(
+    candles: tuple[ClosedCandle, ...],
+    cutoffs: tuple[datetime, ...],
+    *,
+    smoothing: Literal["sma_tr", "wilder"],
+) -> tuple[Decimal | None, ...]:
+    """Evaluate the causal ATR prefix at each decision, in input price units."""
     if any(c.frame != "H4" for c in candles) or any(
         a.times.event_time >= b.times.event_time or a.times.available_at > b.times.available_at
         for a, b in zip(candles, candles[1:], strict=False)
     ):
         raise ValueError("Expected chronological H4 observations")
+    availability = tuple(bar.times.available_at for bar in candles)
     series = atr_series(
-        (c.prices for c in candles if c.times.available_at <= cutoff),
+        (c.prices for c in candles),
         period=14,
         smoothing=smoothing,
     )
-    return series[-1] if series else None
+    with_empty_prefix = (None, *series)
+    return tuple(with_empty_prefix[bisect_right(availability, utc(cutoff))] for cutoff in cutoffs)

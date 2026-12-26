@@ -11,11 +11,18 @@ from typing import Literal
 from packages.data.timebase import utc
 from packages.strategy_core.costs import ObservedQuote, Rollover, Scenario, estimate_cost
 from packages.strategy_core.signals import ExitPlan, Signal, plan_exits
+from packages.strategy_core.signals import Portfolio as Portfolio
 
-type Portfolio = Literal["FIXED", "ATR"]
 type ExitReason = Literal["STOP", "TARGET", "OTHER_EXIT", "AMBIGUOUS", "OPEN", "BUSY", "UNFILLED"]
 type FillRejection = Literal[
-    "ENTRY_EXPIRED", "ENTRY_DEVIATION", "VOLUME", "MARGIN", "STOP_DISTANCE"
+    "ENTRY_EXPIRED",
+    "ENTRY_DEVIATION",
+    "VOLUME",
+    "MARGIN",
+    "STOP_DISTANCE",
+    "NO_QUOTE",
+    "ATR_UNAVAILABLE",
+    "INVALID_EXIT_PLAN",
 ]
 
 
@@ -35,6 +42,7 @@ class ReplayTrade:
     mae_ticks: Decimal | None = None
     filled_lots: Decimal | None = None
     rejection: FillRejection | None = None
+    initial_risk_cash: Decimal | None = None
 
 
 @dataclass(frozen=True)
@@ -156,6 +164,7 @@ def _exit(
     exit_after: datetime | None = None,
 ) -> ReplayTrade:
     orientation = 1 if plan.signal.side == "LONG" else -1
+    initial_risk = abs(plan.fill_ticks - plan.stop_ticks) * account.tick_value_per_lot * lots
     favorable = adverse = Decimal(0)
     # A position is exposed to the opposite side of the opening quote immediately.
     for quote in chain((entry,), future):
@@ -213,6 +222,7 @@ def _exit(
             mfe_ticks=favorable,
             mae_ticks=-adverse,
             filled_lots=lots,
+            initial_risk_cash=initial_risk,
         )
     return ReplayTrade(
         plan.signal.breakout_id,
@@ -223,6 +233,7 @@ def _exit(
         mfe_ticks=favorable,
         mae_ticks=-adverse,
         filled_lots=lots,
+        initial_risk_cash=initial_risk,
     )
 
 
@@ -280,6 +291,8 @@ def tick_backtest(
     lots = account.lots if venue is None else venue.volume(account.lots)
     closed: dict[Portfolio, datetime | None] = {}
     results: list[ReplayTrade] = []
+    owner_study = fixed_policy == "OWNER_CANDIDATE" and atr_reward_multiple == Decimal(2)
+    owner_portfolios: tuple[Portfolio, ...] = ("FIXED", "ATR_A", "ATR_B")
     for signal in signals:
         index = bisect_left(times, signal.available_at + scenario.entry_delay)
         deadline = (
@@ -295,6 +308,11 @@ def tick_backtest(
             and (entry is None or entry.available_at > deadline)
         )
         if entry is None and not expired:
+            if owner_study:
+                results.extend(
+                    ReplayTrade(signal.breakout_id, name, "UNFILLED", rejection="NO_QUOTE")
+                    for name in owner_portfolios
+                )
             continue
         fill = (
             signal.reference_price
@@ -314,11 +332,28 @@ def tick_backtest(
             atr_reward_multiple=atr_reward_multiple,
             fixed_policy=fixed_policy,
         )
-        for plan in variants:
+        plans = {plan.portfolio: plan for plan in variants}
+        for portfolio in owner_portfolios if owner_study else tuple(plans):
             if expired or entry is None:
                 results.append(
                     ReplayTrade(
-                        signal.breakout_id, plan.portfolio, "UNFILLED", rejection="ENTRY_EXPIRED"
+                        signal.breakout_id, portfolio, "UNFILLED", rejection="ENTRY_EXPIRED"
+                    )
+                )
+                continue
+            until = closed.get(portfolio)
+            if portfolio in closed and (until is None or entry.available_at <= until):
+                results.append(ReplayTrade(signal.breakout_id, portfolio, "BUSY"))
+                continue
+            plan = plans.get(portfolio)
+            if plan is None:
+                missing = portfolio != "FIXED" and signal.breakout_id not in entry_atr_ticks
+                results.append(
+                    ReplayTrade(
+                        signal.breakout_id,
+                        portfolio,
+                        "UNFILLED",
+                        rejection="ATR_UNAVAILABLE" if missing else "INVALID_EXIT_PLAN",
                     )
                 )
                 continue
@@ -331,10 +366,7 @@ def tick_backtest(
                 else plan.target_ticks < exit_side < plan.stop_ticks
             ):
                 checked = None
-            until = closed.get(plan.portfolio)
-            if plan.portfolio in closed and (until is None or entry.available_at <= until):
-                result = ReplayTrade(signal.breakout_id, plan.portfolio, "BUSY")
-            elif abs(fill - signal.reference_price) > account.max_entry_ticks:
+            if abs(fill - signal.reference_price) > account.max_entry_ticks:
                 result = ReplayTrade(
                     signal.breakout_id, plan.portfolio, "UNFILLED", rejection="ENTRY_DEVIATION"
                 )

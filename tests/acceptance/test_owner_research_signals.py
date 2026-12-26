@@ -34,8 +34,8 @@ def plan(signal, fill, *, tick_size=PIP):
         Decimal(fill),
         tick_size=tick_size,
         pip_size=PIP,
-        atr_ticks=Decimal(100),
-        atr_reward_multiple=Decimal(2),
+        atr_ticks=None,
+        atr_reward_multiple=None,
         fixed_policy="OWNER_CANDIDATE",
     )
 
@@ -103,22 +103,54 @@ def test_short_exit_uses_ask_and_executable_prices_pay_spread_once():
 
 
 def test_counter_buy_b_confirmation_is_separate_and_late_quote_does_not_rearm():
-    low = ConfirmedLow(Decimal(339500), START, START + timedelta(hours=2))
-    bar = candle("H1", START, Decimal(340400))
-    bos = ObservedBreak(bar, Decimal(340300))
-    at = low.identified_at
-    args = ("synthetic", low, bos, BOX)
-    assert (
-        fixed_counter_buy(
-            *args,
-            confirmation_quote=ObservedQuote(at, 340449, 340450),
-            as_of=bar.times.available_at,
+    def hour(value):
+        return START + timedelta(hours=value)
+
+    low = ConfirmedLow(Decimal(339500), hour(10), hour(12))
+    for closed_hour, delay in ((11, 5400), (12, 1800)):
+        previous = candle("H1", hour(closed_hour - 2), Decimal(340300), delay=0)
+        bar = candle("H1", hour(closed_hour - 1), Decimal(340400), delay=delay)
+        bos = ObservedBreak(bar, Decimal(340300), previous)
+        at = bar.times.available_at
+        assert at == hour(12) + timedelta(minutes=30)
+        assert (
+            fixed_counter_buy(
+                "synthetic",
+                low,
+                bos,
+                BOX,
+                confirmation_quote=ObservedQuote(at, 340449, 340450),
+                as_of=at,
+            )
+            is None
         )
-        is None
-    )
-    signal = fixed_counter_buy(
-        *args, confirmation_quote=ObservedQuote(at, 340449, 340450), as_of=at
-    )
+
+    previous = candle("H1", hour(11), Decimal(340300), delay=0)
+    bar = candle("H1", hour(12), Decimal(340400))
+    bos = ObservedBreak(bar, Decimal(340300), previous)
+    at = bar.times.available_at
+    args = ("synthetic", low, bos, BOX)
+    confirmation = ObservedQuote(at, 340449, 340450)
+    assert fixed_counter_buy(*args, confirmation_quote=confirmation, as_of=hour(13)) is None
+    for invalid in (
+        replace(bos, previous_candle=None),
+        replace(bos, previous_candle=candle("H1", hour(10), Decimal(340300))),
+        replace(bos, previous_candle=candle("H1", hour(11), Decimal(340301))),
+        replace(bos, previous_candle=candle("H1", hour(11), Decimal(340300), delay=3660)),
+        replace(bos, candle=candle("H1", hour(12), Decimal(340300))),
+    ):
+        assert (
+            fixed_counter_buy(
+                "synthetic",
+                low,
+                invalid,
+                BOX,
+                confirmation_quote=confirmation,
+                as_of=at,
+            )
+            is None
+        )
+    signal = fixed_counter_buy(*args, confirmation_quote=confirmation, as_of=at)
     assert signal and signal.available_at == at
     (fixed,) = plan(signal, 340450)
     assert (fixed.stop_ticks, fixed.target_ticks) == (340430, 340500)
@@ -127,6 +159,20 @@ def test_counter_buy_b_confirmation_is_separate_and_late_quote_does_not_rearm():
         fixed_counter_buy(*args, confirmation_quote=ObservedQuote(at, 340485, 340500), as_of=at)
         is None
     )
+    variants = plan_exits(
+        signal,
+        Decimal(340450),
+        tick_size=PIP,
+        pip_size=PIP,
+        atr_ticks=Decimal(1000),
+        atr_reward_multiple=Decimal(2),
+        fixed_policy="OWNER_CANDIDATE",
+    )
+    assert [(p.portfolio, p.stop_ticks, p.target_ticks) for p in variants] == [
+        ("FIXED", 340430, 340500),
+        ("ATR_A", 339450, 342450),
+        ("ATR_B", 339450, 342450),
+    ]
     later = at + timedelta(minutes=1)
     assert (
         fixed_counter_buy(
@@ -134,6 +180,28 @@ def test_counter_buy_b_confirmation_is_separate_and_late_quote_does_not_rearm():
         )
         is None
     )
+
+
+def test_owner_short_atr_anchor_candidates_are_separate_from_fixed():
+    bar = candle("H4", START, Decimal(339800))
+    signal = fixed_short(
+        "synthetic", ObservedBreak(bar, Decimal(340000)), BOX, as_of=bar.times.available_at
+    )
+    assert signal
+    plans = plan_exits(
+        signal,
+        Decimal(339800),
+        tick_size=PIP,
+        pip_size=PIP,
+        atr_ticks=Decimal(1000),
+        atr_reward_multiple=Decimal(2),
+        fixed_policy="OWNER_CANDIDATE",
+    )
+    assert [(p.portfolio, p.stop_ticks * PIP, p.target_ticks * PIP) for p in plans] == [
+        ("FIXED", Decimal("3400.20"), Decimal("3397.60")),
+        ("ATR_A", Decimal(3408), Decimal(3378)),
+        ("ATR_B", Decimal(3410), Decimal(3378)),
+    ]
 
 
 def test_atr_uses_only_available_closed_h4_observations():
