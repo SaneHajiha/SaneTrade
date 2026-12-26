@@ -84,5 +84,12 @@ def test_verified_session_cannot_hide_capture_failure(tmp_path):
         assert report.tick_flow == flow
         assert ("open_market_quiet" in report.reasons) == (status == "OPEN")
         assert "sanetrade_storage_free_bytes" in capture_metrics(report)
+    payload["last_tick_batch_receipt_utc"] = now.isoformat()
+    payload["last_tick_server_msc"] = int((now - timedelta(hours=31)).timestamp() * 1000)
+    path.write_text(json.dumps(payload))
+    closed_with_new_receipt = read_capture_status(path, now)
+    assert closed_with_new_receipt.tick_flow == "EXPECTED_PAUSE"
+    assert closed_with_new_receipt.observation is not None
+    assert closed_with_new_receipt.observation.last_tick_batch_receipt_utc == now
     assert read_capture_status(path, now + timedelta(seconds=91)).status == "stale"
     assert read_capture_status(path, now + timedelta(hours=1)).market == "UNKNOWN"

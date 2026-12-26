@@ -1469,7 +1469,7 @@ export interface components {
         /** @enum {string} */
         ExitReason: "STOP" | "TARGET" | "OTHER_EXIT" | "AMBIGUOUS" | "OPEN" | "BUSY" | "UNFILLED";
         /** @enum {string} */
-        FillRejection: "ENTRY_EXPIRED" | "ENTRY_DEVIATION" | "VOLUME" | "MARGIN" | "STOP_DISTANCE";
+        FillRejection: "ENTRY_EXPIRED" | "ENTRY_DEVIATION" | "VOLUME" | "MARGIN" | "STOP_DISTANCE" | "NO_QUOTE" | "ATR_UNAVAILABLE" | "INVALID_EXIT_PLAN";
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -1976,7 +1976,7 @@ export interface components {
             rules: boolean;
         };
         /** @enum {string} */
-        Portfolio: "FIXED" | "ATR";
+        Portfolio: "FIXED" | "ATR" | "ATR_A" | "ATR_B";
         /** PortfolioMetrics */
         PortfolioMetrics: {
             /** Mae Ticks */
@@ -2148,6 +2148,8 @@ export interface components {
             fill_ticks?: string | null;
             /** Filled Lots */
             filled_lots?: string | null;
+            /** Initial Risk Cash */
+            initial_risk_cash?: string | null;
             /** Mae Ticks */
             mae_ticks?: string | null;
             /** Mfe Ticks */

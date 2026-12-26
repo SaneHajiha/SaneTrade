@@ -44,6 +44,14 @@ export function DataCenter({ token, owner = false }: { token: string; owner?: bo
 
   return <section className="chart" aria-labelledby="data-title">
     <h2 id="data-title">مرکز داده</h2>
+    <details>
+      <summary>وضعیت مقایسهٔ بروکرها</summary>
+      <dl className="facts">
+        <div><dt>xChief</dt><dd>منبع فعلی ضبط طلا · ساعت تاریخی در انتظار تأیید DST</dd></div>
+        <div><dt>Errante</dt><dd>فاقد دادهٔ قابل مقایسه · در انتظار احراز دسترسی و مجوز تاریخچه</dd></div>
+      </dl>
+      <p>خروجی‌های مقایسه پس از احراز بازهٔ مشترک و هزینهٔ هر دو حساب تهیه می‌شوند.</p>
+    </details>
     <form className="chart-fields" onSubmit={search}>
       <label>سال میلادی<input name="year" type="number" min={1970} max={9999} required /></label>
       <label>ماه میلادی<input name="month" type="number" min={1} max={12} required /></label>

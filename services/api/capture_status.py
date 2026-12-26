@@ -104,7 +104,10 @@ def read_capture_status(path: Path | None, now: datetime | None = None) -> Captu
     flow: Literal["RECENT_BATCH", "QUIET", "EXPECTED_PAUSE", "UNKNOWN"] = "UNKNOWN"
     receipt = observed.last_tick_batch_receipt_utc
     if observed.capture_state == "CONNECTED":
-        if receipt and receipt.tzinfo and -5 <= (current - receipt).total_seconds() <= 180:
+        if market == "CLOSED":
+            # A recently received archive batch can coexist with a documented closure.
+            flow = "EXPECTED_PAUSE"
+        elif receipt and receipt.tzinfo and -5 <= (current - receipt).total_seconds() <= 180:
             # Gross calendar separation only. Never assign a UTC offset to broker labels.
             broker_label = observed.last_tick_server_msc
             if broker_label is None:
@@ -113,8 +116,6 @@ def read_capture_status(path: Path | None, now: datetime | None = None) -> Captu
                 reasons.append("tick_label_divergence")
             else:
                 flow = "RECENT_BATCH"
-        elif market == "CLOSED":
-            flow = "EXPECTED_PAUSE"
         elif market == "OPEN":
             flow = "QUIET"
             reasons.append("open_market_quiet")

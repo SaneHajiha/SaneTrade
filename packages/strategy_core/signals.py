@@ -12,6 +12,7 @@ from packages.strategy_core.structure import BoxVersion
 type Side = Literal["LONG", "SHORT"]
 type Phase = Literal["IDLE", "B_TOUCHED", "WAIT_RETURN", "ENTRY", "EXPIRED", "INVALIDATED"]
 type Frame = Literal["M15", "H1", "H4"]
+type Portfolio = Literal["FIXED", "ATR", "ATR_A", "ATR_B"]
 
 
 @dataclass(frozen=True)
@@ -23,6 +24,7 @@ class Signal:
     mode: Literal["trend", "countertrend"]
     reference_price: Decimal
     midpoint: Decimal
+    bos_reference_ticks: Decimal | None = None
 
 
 @dataclass(frozen=True)
@@ -144,7 +146,7 @@ def counter_step(
 @dataclass(frozen=True)
 class ExitPlan:
     signal: Signal
-    portfolio: Literal["FIXED", "ATR"]
+    portfolio: Portfolio
     fill_ticks: Decimal
     stop_ticks: Decimal
     target_ticks: Decimal
@@ -158,10 +160,18 @@ def plan_exits(
     pip_size: Decimal | None,
     atr_ticks: Decimal | None,
     atr_reward_multiple: Decimal | None,
+    fixed_policy: Literal["LEGACY_SYNTHETIC", "OWNER_CANDIDATE"] = "LEGACY_SYNTHETIC",
 ) -> tuple[ExitPlan, ...]:
     """Keep distinct portfolios. Undefined pip or ATR reward produces no invented plan."""
     if not tick_size.is_finite() or tick_size <= 0 or not fill_ticks.is_finite():
         raise ValueError("Invalid tick grid or hypothetical fill")
+    if fixed_policy == "OWNER_CANDIDATE":
+        fixed = _owner_fixed_exit(signal, fill_ticks, tick_size, pip_size)
+        if atr_ticks is None:
+            return fixed
+        if not atr_ticks.is_finite() or atr_ticks <= 0 or atr_reward_multiple != Decimal(2):
+            raise ValueError("Owner ATR requires a positive width and a target of twice that width")
+        return fixed + _owner_atr_exits(signal, fill_ticks, atr_ticks)
     orientation = 1 if signal.side == "LONG" else -1
     result: list[ExitPlan] = []
     if pip_size is not None:
@@ -200,3 +210,61 @@ def plan_exits(
             )
         )
     return tuple(result)
+
+
+def _owner_fixed_exit(
+    signal: Signal,
+    fill: Decimal,
+    tick_size: Decimal,
+    pip_size: Decimal | None,
+) -> tuple[ExitPlan, ...]:
+    if pip_size is None:
+        return ()
+    stop_width = pips_to_price(Decimal(20), pip_size=pip_size) / tick_size
+    target_width = pips_to_price(Decimal(40), pip_size=pip_size) / tick_size
+    if any(v != v.to_integral_value() for v in (stop_width, target_width, fill)):
+        return ()
+    if signal.side == "SHORT" and signal.mode == "trend":
+        bos_level = signal.bos_reference_ticks
+        if (
+            bos_level is None
+            or not bos_level.is_finite()
+            or not bos_level > signal.reference_price > 0
+        ):
+            return ()
+        stop, target = bos_level + stop_width, fill - target_width
+        ordered = 0 < target < fill < stop
+    elif signal.side == "LONG" and signal.mode == "countertrend":
+        stop, target = fill - stop_width, signal.midpoint
+        ordered = target.is_finite() and 0 < stop < fill < target
+    else:
+        return ()
+    if not ordered or any(v != v.to_integral_value() for v in (stop, target)):
+        return ()
+    return (ExitPlan(signal, "FIXED", fill, stop, target),)
+
+
+def _owner_atr_exits(signal: Signal, fill: Decimal, atr: Decimal) -> tuple[ExitPlan, ...]:
+    if signal.side == "SHORT" and signal.mode == "trend":
+        bos = signal.bos_reference_ticks
+        if bos is None or not bos.is_finite() or not bos > signal.reference_price > 0:
+            return ()
+        target = fill - 2 * atr
+        if not 0 < target < fill:
+            return ()
+        stop_a, stop_b = fill + atr, bos + atr
+    elif signal.side == "LONG" and signal.mode == "countertrend":
+        if not signal.midpoint.is_finite() or not 0 < fill - atr < fill < signal.midpoint:
+            return ()
+        stop_a = stop_b = fill - atr
+        target = fill + 2 * atr
+    else:
+        return ()
+    return tuple(
+        plan
+        for plan in (
+            ExitPlan(signal, "ATR_A", fill, stop_a, target),
+            ExitPlan(signal, "ATR_B", fill, stop_b, target),
+        )
+        if signal.side == "LONG" or plan.stop_ticks > fill
+    )

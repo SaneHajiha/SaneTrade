@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from infra.capture_continuity import inspect_snapshot
+from infra.capture_gap_audit import audit
 from infra.raw_replication import MT5_DTYPE, MT5_TICK, SOURCE, digest
 
 T = datetime(2026, 1, 1, tzinfo=UTC)
@@ -61,6 +62,11 @@ def test_only_subsequent_in_range_ticks_witness_partial_recovery(tmp_path):
         "REGRESSION",
         "STALE_AT_SNAPSHOT",
     ]
+    gap = a["receipt_anomalies"][0]
+    assert gap["before_context"]["request_start_label"] == 100
+    assert gap["after_context"]["request_start_label"] == 101
+    assert gap["before_context"]["received_at_utc"] == (T + timedelta(seconds=1)).isoformat()
+    assert gap["market_utc"] is None and gap["market_reason"] == "UNVERIFIED_DST"
     first, second, third, last = a["uncertain"]
     assert first["seconds_with_later_ticks"] == 1 and first["newest_witness_id"] == 4
     assert second["revisit"] == "NO_LATER_TICK_OBSERVED"
@@ -80,3 +86,28 @@ def test_missing_prefix_and_reject_corruption(tmp_path):
     db.close()
     with pytest.raises(ValueError, match="checksum"):
         inspect_snapshot(p, T)
+
+
+def test_identical_ticks_keep_multiplicity_inside_the_same_recovered_window(tmp_path):
+    p = tmp_path / "synthetic.db"
+    store(
+        p,
+        [
+            (1, 0, "CAPTURED", 120, [120]),
+            (2, 1, "CAPTURED", 100, [101, 101, 102]),
+            (3, 241, "CAPTURED", 130, [130]),
+            (4, 242, "CAPTURED", 101, [101, 101, 101, 102]),
+        ],
+    )
+    checksum = digest(p.read_bytes())
+    report = audit(p, pre_recent=1, post_recent=3, pre_backfill=2, post_backfill=4)
+    assert report["recent"]["status"] == "NO_SHARED_REQUEST_WINDOW"
+    assert report["backfill"]["before_ticks"] == 2
+    assert report["backfill"]["after_ticks"] == 3
+    assert report["backfill"]["common_ticks"] == 2
+    assert report["backfill"]["repeated_after"] == 2
+    assert report["backfill"]["after_only_ticks"] == 1
+    assert report["receipt_segments"]["receipt_breaks"] == 1
+    assert report["receipt_segments"]["longest_receipt_seconds"] == 1
+    assert report["receipt_segments"]["qualified_g1_seconds"] is None
+    assert report["missing_tick_count"] is None and digest(p.read_bytes()) == checksum

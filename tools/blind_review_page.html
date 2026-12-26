@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>نمونه‌گذاری خصوصی CX-055</title>
+<style>
+body{margin:1rem auto;max-width:64rem;padding:0 1rem;background:#111b28;color:#e8eff7;font:1rem/1.65 system-ui,sans-serif}
+h1,h2,p{margin:.65rem 0} header,.actions{display:flex;flex-wrap:wrap;gap:.55rem;align-items:center}
+fieldset{display:grid;min-inline-size:0;gap:.55rem;margin:.75rem 0;border:1px solid #718398}
+label,output{max-width:100%;overflow-wrap:anywhere}
+select,input,button{box-sizing:border-box;max-width:100%;padding:.4rem;font:inherit;border:1px solid #8da3ba;border-radius:.35rem}
+canvas{display:block;width:100%;height:auto;background:#182638} .rows{overflow-x:auto}
+table{width:100%;border-collapse:collapse}
+td,th{padding:.25rem;text-align:right;border-bottom:1px solid #53667b;white-space:nowrap}
+output{display:block;color:#ffdd91} bdi{overflow-wrap:anywhere} button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #67e8cf}
+</style>
+<h1>نمونه‌گذاری مرحله‌ای H4 و H1</h1>
+<p>با «کندل بعدی» پیش بروید. زمان وقوع کف در حد بازهٔ H1 ثبت می‌شود. ساعت خام بروکر
+<bdi>UNVERIFIED_DST</bdi> است و زمان دسترسی تاریخی معلوم نیست.</p>
+<header>
+<label for="cut">نمونه</label><select id="cut"></select>
+<button id="next" type="button">کندل بعدی</button>
+<button id="revision" type="button">شروع بازبینی با اطلاع قبلی</button>
+</header>
+<p id="cutoff" aria-live="polite"></p>
+<p id="context"></p>
+<h2 dir="ltr">H4</h2>
+<canvas id="chart-h4" width="800" height="160" role="img" aria-label="کندل‌های بستهٔ H4"></canvas>
+<h2 dir="ltr">H1</h2>
+<canvas id="chart-h1" width="800" height="190" role="img" aria-label="کندل‌های بستهٔ H1"></canvas>
+<details><summary>جدول کندل‌ها و زمان بسته‌شدن</summary><div class="rows">
+<table><thead><tr><th>تایم‌فریم</th><th>آغاز بروکر</th><th>بسته‌شدن بروکر</th>
+<th>باز</th><th>سقف</th><th>کف</th><th>کلوز</th></tr></thead><tbody id="bars"></tbody></table>
+</div></details>
+<form id="review">
+<fieldset><legend>ثبت B پیش از بازکردن کندل‌های بعدی</legend>
+<label>بازهٔ وقوع کف <select id="occurrence"></select></label>
+<label>قیمت B <input id="level" type="number" step="0.01" min="0.01"></label>
+<label>مرجع BOS <input id="reference" type="number" step="0.01" min="0.01"></label>
+<button id="lock" type="button">ثبت B و مرجع در همین گام</button>
+<p id="lock-summary"></p>
+</fieldset>
+<fieldset><legend>نتیجهٔ نمونه</legend>
+<label>نتیجه <select id="assessment">
+<option value="">انتخاب کنید</option>
+<option value="B_NOT_FORMED">B تشکیل نشد</option>
+<option value="NO_FRESH_BOS">B تأیید شد ولی BOS تازه نبود</option>
+<option value="INSUFFICIENT_DATA">داده کافی نیست</option>
+<option value="CONFIRMED">B و BOS تازه علامت‌گذاری شدند</option>
+</select></label>
+<label>کلوز کندل شکست <select id="break"></select></label>
+<label>دلیل کمبود <select id="shortfall">
+<option value="">انتخاب کنید</option><option value="H4_CONTEXT">زمینهٔ H4 ناکافی</option>
+<option value="H1_GAP">شکاف در کندل‌های H1</option><option value="NO_FOLLOWUP">پس از B کلوزی نبود</option>
+<option value="OTHER">دلیل دیگر در توضیح</option></select></label>
+<label>توضیح <input id="note" maxlength="500"></label>
+<button id="save" type="submit">ثبت نتیجه در دفتر</button>
+</fieldset>
+</form>
+<section class="actions" aria-label="دفتر نمونه‌ها">
+<button id="download" type="button">خروجی دسته‌ای JSON</button>
+<label>بازخوانی دفتر JSON <input id="import" type="file" accept=".json,application/json"></label>
+</section>
+<output id="message" aria-live="polite"></output>
+<p>هش نمونه <bdi id="hash"></bdi></p>
+<script type="application/json" id="data">__DATA__</script>
+<script>__SCRIPT__</script>
+</html>
