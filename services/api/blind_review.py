@@ -14,15 +14,17 @@ from services.api.owner_chart import PERIODS, Candle, chart
 PERIOD = PERIODS["H4"]
 HOUR = PERIODS["H1"]
 WINDOW = 4
+CONTEXT = 12
 
 
 class ReviewCut(BaseModel):
     cut_sha256: str
-    version: Literal[2] = 2
+    version: Literal[3] = 3
     dataset: Literal["xchief-h4-native"] = "xchief-h4-native"
     time_basis: Literal["UNVERIFIED_DST"] = "UNVERIFIED_DST"
     decision_label: int
     candles: tuple[Candle, ...]
+    h4_context: tuple[Candle, ...] = ()
     snapshot_sha256: tuple[str, ...]
     input_sha256: tuple[str, ...]
     h1_candles: tuple[Candle, ...]
@@ -30,6 +32,7 @@ class ReviewCut(BaseModel):
     h1_status: Literal["COMPLETE", "INCOMPLETE"]
     h1_method: Literal["NATIVE_H1", "NATIVE_M1_AGGREGATION", "MIXED"] | None
     historical_availability: None = None
+    price_step: Literal["0.01"] = "0.01"
 
 
 type Hour = tuple[Candle, str, Literal["NATIVE_H1", "NATIVE_M1_AGGREGATION"]]
@@ -125,6 +128,10 @@ def build_review_cuts(
             continue
         display = tuple(bar for bar, _, _ in sample[:-1])
         cutoff = sample[-1][0].time
+        earlier = observations[max(0, offset - CONTEXT) : offset]
+        # A nearby archive can include a weekend. An unrelated archive months away is not context.
+        context = [row for row in earlier if display[0].time - row[0].time <= 72 * HOUR]
+        lineage = context + sample
         matched: list[Hour] = []
         for parent, _, sources in sample[:-1]:
             stamps = range(parent.time, parent.time + PERIOD, HOUR)
@@ -138,8 +145,9 @@ def build_review_cuts(
             cut_sha256="",
             decision_label=cutoff,
             candles=display,
-            snapshot_sha256=tuple(sorted({digest for _, digest, _ in sample})),
-            input_sha256=tuple(sorted({digest for _, _, inputs in sample for digest in inputs})),
+            h4_context=tuple(bar for bar, _, _ in context),
+            snapshot_sha256=tuple(sorted({digest for _, digest, _ in lineage})),
+            input_sha256=tuple(sorted({digest for _, _, inputs in lineage for digest in inputs})),
             h1_candles=tuple(bar for bar, _, _ in matched),
             h1_input_sha256=tuple(sorted({digest for _, digest, _ in matched})),
             h1_status="COMPLETE" if complete else "INCOMPLETE",

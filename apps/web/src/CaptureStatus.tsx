@@ -95,7 +95,7 @@ export function CaptureStatus({ live, token, queueAllowed, onChange }: {
     <section className="chart" aria-labelledby="capture-title">
       <h2 id="capture-title">ضبط و انتقال تیک</h2>
       <p>{labels[capture.status]}</p>
-      <p>{capture.tick_flow==="RECENT_BATCH"?"دستهٔ تیک تازه رسیده است. این شاهد پیوستگی کامل نیست.":
+      <p>{capture.tick_flow==="RECENT_BATCH"?"دستهٔ تیک به‌تازگی دریافت شده است. زمان بازار جداگانه بررسی می‌شود.":
         capture.tick_flow==="EXPECTED_PAUSE"?"بازهٔ تعطیلی مستند بازار":capture.tick_flow==="QUIET"?"دریافت تیک نیازمند بررسی است.":
         "وضعیت جریان تیک نامشخص است. اتصال به‌تنهایی دریافت قیمت را ثابت نمی‌کند."}</p>
       {!!capture.reasons?.length && <ul>
@@ -109,8 +109,8 @@ export function CaptureStatus({ live, token, queueAllowed, onChange }: {
           <div><dt>شروع درخواست ضبط (UTC)</dt><dd><bdi>{observed.capture_started_utc ?? "—"}</bdi></dd></div>
           <div><dt>آخرین تیک، برچسب خام سرور (ms)</dt><dd><bdi>{observed.last_tick_server_msc ?? "—"}</bdi></dd></div>
           <div><dt>پنجره‌های نیازمند بررسی</dt><dd><bdi>{observed.unverified_windows}</bdi></dd></div>
-          <div><dt>آخرین دریافت دستهٔ تیک</dt><dd><bdi>{observed.last_tick_batch_receipt_utc ?? "—"}</bdi></dd></div>
-          <div><dt>آخرین انتقال به Core</dt><dd><bdi>{observed.transfer_utc ?? "—"}</bdi></dd></div>
+          <div><dt>آخرین دریافت دستهٔ تیک در Windows (UTC)</dt><dd><bdi>{observed.last_tick_batch_receipt_utc ?? "—"}</bdi></dd></div>
+          <div><dt>آخرین انتقال به Core (UTC)</dt><dd><bdi>{observed.transfer_utc ?? "—"}</bdi></dd></div>
           <div><dt>آخرین heartbeat ضبط</dt><dd><bdi>{observed.capture_utc ?? "—"}</bdi></dd></div>
           <div><dt>دسته‌های منتقل‌شده</dt><dd>{observed.replicated_batches}</dd></div>
           <div><dt>فضای آزاد Core</dt><dd dir="ltr">{(observed.core_free_bytes/2**30).toFixed(1)} GiB</dd></div>
