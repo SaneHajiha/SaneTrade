@@ -1,7 +1,35 @@
 import { expect, test } from "@playwright/test"
 
+test.beforeEach(async ({ page }) => {
+  await page.route("**/v1/capture-status", route => route.fulfill({ json: {
+    status:"unavailable",reasons:["projection_unavailable"],market:"UNKNOWN",tick_flow:"UNKNOWN"
+  } }))
+  await page.route("**/v1/auth/session", route => route.fulfill({ json: { production: false, role: null } }))
+})
+
+test("Production hides the dashboard until a server-verified session", async ({ page }) => {
+  let role: "owner" | null = null
+  await page.route("**/v1/auth/session", route => route.fulfill({ json: { production: true, role } }))
+  await page.route("**/v1/panel-readiness", route => route.fulfill({
+    json: { status: "ready", database: "reachable" },
+  }))
+  await page.route("**/v1/auth/logout", async route => {
+    role = null
+    await route.fulfill({ status: 204 })
+  })
+  await page.goto("/")
+  await expect(page.getByRole("button", { name: "ورود", exact: true })).toBeVisible()
+  await expect(page.getByText("پایش زیرساخت")).toHaveCount(0)
+  role = "owner"
+  await page.reload()
+  await expect(page.getByRole("button", { name: "خروج", exact: true })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "پایش زیرساخت" })).toBeVisible()
+  await page.getByRole("button", { name: "خروج", exact: true }).click()
+  await expect(page.getByText("پایش زیرساخت")).toHaveCount(0)
+})
+
 test("Persian layout, status, theme, and quote direction", async ({ page }) => {
-  await page.route("**/ready", route => route.fulfill({
+  await page.route("**/v1/panel-readiness", route => route.fulfill({
     json: { status: "ready", database: "reachable" },
   }))
   await page.goto("/")
@@ -16,7 +44,7 @@ test("Persian layout, status, theme, and quote direction", async ({ page }) => {
 for (const state of ["empty", "loading", "error", "degraded", "stale"] as const) {
   test("renders " + state, async ({ page }) => {
     await page.clock.install()
-    await page.route("**/ready", async route => {
+    await page.route("**/v1/panel-readiness", async route => {
       if (state === "loading") return
       const status = { empty: 204, error: 500, degraded: 503, stale: 200 }[state]
       if (state === "empty") {
@@ -36,3 +64,20 @@ for (const state of ["empty", "loading", "error", "degraded", "stale"] as const)
     await expect(region).toHaveAttribute("data-state", state)
   })
 }
+
+
+test("degraded capture and recovery remain separate from API readiness",async({page})=>{
+  await page.clock.install()
+  await page.route("**/v1/panel-readiness",r=>r.fulfill({json:{status:"ready",database:"reachable"}}))
+  let recovered=false
+  await page.route("**/v1/capture-status",r=>r.fulfill({json:recovered?
+    {status:"active",market:"CLOSED",tick_flow:"EXPECTED_PAUSE",reasons:[]}:
+    {status:"degraded",market:"UNKNOWN",tick_flow:"UNKNOWN",reasons:["tick_label_divergence","disk_headroom_low"]}}))
+  await page.goto("/")
+  await expect(page.getByText(/تاریخ تیک با زمان دریافت/)).toBeVisible()
+  await expect(page.getByText(/فضای ذخیره کم است/)).toBeVisible()
+  recovered=true
+  await page.clock.fastForward(16000)
+  await expect(page.getByText(/بازهٔ تعطیلی مستند بازار/)).toBeVisible()
+  await expect(page.getByText(/تاریخ تیک با زمان دریافت/)).toHaveCount(0)
+})

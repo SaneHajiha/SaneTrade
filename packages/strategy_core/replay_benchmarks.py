@@ -1,0 +1,126 @@
+"""Causal entry controls evaluated through the caller's common research replay."""
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from decimal import Decimal
+from random import Random
+from typing import Literal
+
+from packages.strategy_core.backtest import ReplayTrade
+from packages.strategy_core.events import BarClosed
+from packages.strategy_core.signals import Side, Signal
+
+type Baseline = Literal["momentum", "range_break", "mean_reversion"]
+type Replay = Callable[[tuple[Signal, ...]], tuple[ReplayTrade, ...]]
+
+BASELINES: tuple[Baseline, ...] = ("momentum", "range_break", "mean_reversion")
+
+
+def _validate(tape: tuple[BarClosed, ...], lookback: int) -> None:
+    if not 2 <= lookback < len(tape):
+        raise ValueError("The lookback must leave at least one baseline observation")
+    if any(
+        left.times.available_at >= right.times.available_at
+        for left, right in zip(tape, tape[1:], strict=False)
+    ):
+        raise ValueError("Control observations must be strictly ordered by availability")
+
+
+def _entry(name: str, index: int, bar: BarClosed, side: Side) -> Signal:
+    return Signal(
+        f"{name}-{index}",
+        bar.times.available_at,
+        side,
+        0,
+        "trend",
+        Decimal(bar.close_ticks),
+        Decimal(bar.close_ticks),
+    )
+
+
+def baseline_tapes(
+    tape: tuple[BarClosed, ...], *, lookback: int
+) -> dict[Baseline, tuple[Signal, ...]]:
+    _validate(tape, lookback)
+    results: dict[Baseline, list[Signal]] = {name: [] for name in BASELINES}
+    for index in range(lookback, len(tape)):
+        bar = tape[index]
+        history = tape[index - lookback : index]
+        low = min(item.low_ticks for item in history)
+        high = max(item.high_ticks for item in history)
+        momentum = bar.close_ticks - history[0].close_ticks
+        breakout = 1 if bar.close_ticks > high else -1 if bar.close_ticks < low else 0
+        mean_gap = sum(item.close_ticks for item in history) - bar.close_ticks * lookback
+        for name, direction in zip(BASELINES, (momentum, breakout, mean_gap), strict=True):
+            if direction:
+                results[name].append(_entry(name, index, bar, "LONG" if direction > 0 else "SHORT"))
+    return {name: tuple(entries) for name, entries in results.items()}
+
+
+@dataclass(frozen=True)
+class ReplaySummary:
+    outcomes: int
+    settled: int
+    net_r: Decimal | None
+    attempted_entries: int
+
+
+def summarize(trades: tuple[ReplayTrade, ...], attempted_entries: int) -> ReplaySummary:
+    net = tuple(trade.net_r for trade in trades if trade.net_r is not None)
+    return ReplaySummary(
+        len(trades), len(net), sum(net, Decimal(0)) if net else None, attempted_entries
+    )
+
+
+def matched_entry_null(
+    tape: tuple[BarClosed, ...],
+    candidate: tuple[Signal, ...],
+    replay: Replay,
+    *,
+    lookback: int,
+    seed: int,
+    repetitions: int,
+) -> tuple[ReplaySummary, ...]:
+    """Keep side counts and budget fixed. Repeat selection without reading price changes."""
+    _validate(tape, lookback)
+    if (
+        not 1 <= repetitions <= 2000
+        or not 1 <= len(candidate) <= len(tape) - lookback
+        or len(candidate) * repetitions > 200_000
+    ):
+        raise ValueError("Invalid matched-entry experiment budget")
+    rng = Random(seed)  # noqa: S311 - reproducible research randomization
+    directions = [record.side for record in candidate]
+    observations = []
+    for _ in range(repetitions):
+        selection = sorted(rng.sample(range(lookback, len(tape)), k=len(candidate)))
+        rng.shuffle(directions)
+        randomized = tuple(
+            _entry("null", index, tape[index], side)
+            for index, side in zip(selection, directions, strict=True)
+        )
+        observations.append(summarize(replay(randomized), len(randomized)))
+    return tuple(observations)
+
+
+def empirical_upper_tail(
+    observed: ReplaySummary, draws: tuple[ReplaySummary, ...]
+) -> Decimal | None:
+    if observed.net_r is None or not draws or any(row.net_r is None for row in draws):
+        return None
+    statistic = observed.net_r
+    at_least = sum(row.net_r >= statistic for row in draws if row.net_r is not None)
+    return Decimal(at_least + 1) / (len(draws) + 1)
+
+
+def holm_family(values: dict[Baseline, Decimal | None]) -> dict[Baseline, Decimal | None]:
+    """Keep unknown tests in the declared family while returning no p-value for them."""
+    ordered = sorted((value, name) for name, value in values.items() if value is not None)
+    result: dict[Baseline, Decimal | None] = dict.fromkeys(values)
+    lower_bound = Decimal(0)
+    for rank, (value, name) in enumerate(ordered):
+        if not value.is_finite() or not 0 <= value <= 1:
+            raise ValueError("Invalid probability")
+        lower_bound = min(Decimal(1), max(lower_bound, (len(values) - rank) * value))
+        result[name] = lower_bound
+    return result

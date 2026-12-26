@@ -1,0 +1,64 @@
+{
+  "as_of": "2026-12-22",
+  "purpose": "Research catalog. Recorded observations are limited to the reported account and sampling window.",
+  "sources": [
+    {
+      "broker": "xChief",
+      "role": "SOLE_CAPTURE_SOURCE",
+      "access": "PRIVATE_DEMO_READ_ONLY",
+      "public_specs": "https://www.xchief.com/trading-conditions/specifications/",
+      "public_account_terms": "https://www.xchief.com/trading-conditions/account-types/",
+      "legal_entity": null,
+      "server_id": null,
+      "account_mode": "DEMO",
+      "account_type": null,
+      "symbol": "XAUUSD.p",
+      "contract_size": "100",
+      "price_tick_size": "0.01",
+      "min_volume_lots": "0.01",
+      "volume_step_lots": "0.01",
+      "min_stop_distance_terminal_points": 0,
+      "session_hours_utc": null,
+      "utc_dst_status": "UNVERIFIED_DST",
+      "commission_per_side": null,
+      "swap_cash": null,
+      "provenance": "PRIVATE_S1_TERMINAL_METADATA_AND_INTEGRATION_SPREAD_SAMPLE",
+      "spread": {
+        "observations": 3159,
+        "recent_batches": 91,
+        "p50_ticks": 15,
+        "p90_ticks": 15,
+        "p99_ticks": 15
+      }
+    },
+    {
+      "broker": "Errante",
+      "role": "RESEARCH_ONLY",
+      "access": "ELIGIBILITY_AND_DATA_USE_NOT_CONFIRMED",
+      "public_specs": "https://errante.com/global-market/spot-metals/",
+      "public_access_policy": "https://errante.com/faq/",
+      "legal_documents": "https://errante.com/legal-documents/",
+      "legal_entity": null,
+      "server_id": null,
+      "account_mode": null,
+      "account_type": null,
+      "symbol": null,
+      "contract_size": null,
+      "price_tick_size": null,
+      "min_volume_lots": null,
+      "volume_step_lots": null,
+      "min_stop_distance_terminal_points": null,
+      "session_hours_utc": null,
+      "utc_dst_status": "UNVERIFIED",
+      "commission_per_side": null,
+      "swap_cash": null,
+      "provenance": "PUBLIC_LISTING_ONLY",
+      "public_listing": {
+        "symbol": "XAU/USD",
+        "contract_size": "100",
+        "min_lots": "0.01"
+      },
+      "spread": null
+    }
+  ]
+}

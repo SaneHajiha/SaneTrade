@@ -1,0 +1,11 @@
+services:
+  panel:
+    environment:
+      SANETRADE_OWNER_RESEARCH_CHART_ROOT: /research-charts
+    volumes:
+      - type: bind
+        source: ${SANETRADE_PREVIEW_RESEARCH_CHARTS:?Supply the private research snapshot directory}
+        target: /research-charts
+        read_only: true
+        bind:
+          create_host_path: false

@@ -1,0 +1,6 @@
+ARG PILOT_IMAGE
+ARG RELEASE_IMAGE
+FROM ${PILOT_IMAGE} AS pilot
+FROM ${RELEASE_IMAGE}
+COPY --from=pilot /opt/pilot /opt/pilot
+COPY tools/optuna_workspace_section.py /app/tools/optuna_workspace_section.py

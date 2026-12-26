@@ -5,6 +5,10 @@
 !services/
 !services/api/
 !services/api/**
+!packages/
+!packages/**
+!tools/
+!tools/optuna_workspace_section.py
 !apps/
 !apps/web/
 !apps/web/**

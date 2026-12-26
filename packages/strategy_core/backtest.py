@@ -1,0 +1,481 @@
+"""Deterministic tick fills and conservative M1 ambiguity for research portfolios."""
+
+from bisect import bisect_left
+from collections.abc import Iterable
+from dataclasses import dataclass, replace
+from datetime import datetime, timedelta
+from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
+from itertools import chain
+from typing import Literal
+
+from packages.data.timebase import utc
+from packages.strategy_core.costs import ObservedQuote, Rollover, Scenario, estimate_cost
+from packages.strategy_core.signals import ExitPlan, Signal, plan_exits
+from packages.strategy_core.signals import Portfolio as Portfolio
+
+type ExitReason = Literal["STOP", "TARGET", "OTHER_EXIT", "AMBIGUOUS", "OPEN", "BUSY", "UNFILLED"]
+type FillRejection = Literal[
+    "ENTRY_EXPIRED",
+    "ENTRY_DEVIATION",
+    "VOLUME",
+    "MARGIN",
+    "STOP_DISTANCE",
+    "NO_QUOTE",
+    "ATR_UNAVAILABLE",
+    "INVALID_EXIT_PLAN",
+]
+
+
+@dataclass(frozen=True)
+class ReplayTrade:
+    breakout_id: str
+    portfolio: Portfolio
+    reason: ExitReason
+    entry_at: datetime | None = None
+    exit_at: datetime | None = None
+    fill_ticks: Decimal | None = None
+    exit_ticks: Decimal | None = None
+    net_r: Decimal | None = None
+    net_cash: Decimal | None = None
+    total_cost_cash: Decimal | None = None
+    mfe_ticks: Decimal | None = None
+    mae_ticks: Decimal | None = None
+    filled_lots: Decimal | None = None
+    rejection: FillRejection | None = None
+    initial_risk_cash: Decimal | None = None
+    stop_ticks: Decimal | None = None
+    target_ticks: Decimal | None = None
+    gross_cash: Decimal | None = None
+    spread_cash: Decimal | None = None
+    commission_cash: Decimal | None = None
+    slippage_cash: Decimal | None = None
+    swap_cash_delta: Decimal | None = None
+
+
+@dataclass(frozen=True)
+class MinuteQuote:
+    opened_at: datetime
+    available_at: datetime
+    open_bid: int
+    high_bid: int
+    low_bid: int
+    spread_ticks: int
+
+    def __post_init__(self) -> None:
+        opened, available = utc(self.opened_at), utc(self.available_at)
+        if (
+            opened >= available
+            or self.spread_ticks < 0
+            or not self.low_bid <= self.open_bid <= self.high_bid
+        ):
+            raise ValueError("Invalid minute quote")
+        object.__setattr__(self, "opened_at", opened)
+        object.__setattr__(self, "available_at", available)
+
+
+@dataclass(frozen=True)
+class MinuteResolution:
+    reason: ExitReason
+    available_at: datetime | None
+    executable_ticks: Decimal | None
+    requires_tick: bool
+
+
+@dataclass(frozen=True)
+class SimulatedVenue:
+    """Explicit parameters for one replay. A venue snapshot is never inferred."""
+
+    min_lots: Decimal
+    max_lots: Decimal
+    lot_step: Decimal
+    margin_per_lot: Decimal
+    free_margin: Decimal
+    stop_distance_ticks: int
+
+    def __post_init__(self) -> None:
+        positive = (self.min_lots, self.max_lots, self.lot_step, self.margin_per_lot)
+        if (
+            not all(item.is_finite() and item > 0 for item in positive)
+            or self.min_lots > self.max_lots
+            or not self.free_margin.is_finite()
+            or self.free_margin < 0
+            or type(self.stop_distance_ticks) is not int
+            or self.stop_distance_ticks < 0
+        ):
+            raise ValueError("Invalid research venue snapshot")
+
+    def volume(self, requested: Decimal) -> Decimal | FillRejection:
+        if not self.min_lots <= requested <= self.max_lots:
+            return "VOLUME"
+        # Round down from the first tradable size to avoid increasing exposure.
+        steps = ((requested - self.min_lots) / self.lot_step).to_integral_value(
+            rounding=ROUND_FLOOR
+        )
+        lots = self.min_lots + steps * self.lot_step
+        return "MARGIN" if lots * self.margin_per_lot > self.free_margin else lots
+
+
+@dataclass(frozen=True)
+class ResearchAccount:
+    tick_size: Decimal
+    tick_value_per_lot: Decimal
+    lots: Decimal
+    risk_cash: Decimal
+    max_entry_ticks: Decimal
+    venue: SimulatedVenue | None = None
+
+    def __post_init__(self) -> None:
+        if (
+            not all(
+                item.is_finite() and item > 0
+                for item in (self.tick_size, self.tick_value_per_lot, self.lots, self.risk_cash)
+            )
+            or not self.max_entry_ticks.is_finite()
+            or self.max_entry_ticks < 0
+        ):
+            raise ValueError("Research account sizing must be explicit and finite")
+
+
+@dataclass(frozen=True)
+class RolloverEvent:
+    available_at: datetime
+    long: Rollover
+    short: Rollover
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "available_at", utc(self.available_at))
+
+
+def _fill(
+    side: str, opening: bool, quote: ObservedQuote, scenario: Scenario, *, slippage: bool = True
+) -> Decimal:
+    buy = (side == "LONG") == opening
+    center = Decimal(quote.ask_ticks + quote.bid_ticks) / 2
+    half_spread = Decimal(quote.ask_ticks - quote.bid_ticks) * scenario.spread_multiplier / 2
+    slip = (
+        (scenario.entry_slippage_ticks if opening else scenario.exit_slippage_ticks)
+        if slippage
+        else 0
+    )
+    return center + half_spread + slip if buy else center - half_spread - slip
+
+
+def _exit(
+    plan: ExitPlan,
+    entry: ObservedQuote,
+    future: Iterable[ObservedQuote],
+    scenario: Scenario,
+    account: ResearchAccount,
+    lots: Decimal,
+    rollovers: tuple[RolloverEvent, ...],
+    exit_after: datetime | None = None,
+) -> ReplayTrade:
+    orientation = 1 if plan.signal.side == "LONG" else -1
+    initial_risk = abs(plan.fill_ticks - plan.stop_ticks) * account.tick_value_per_lot * lots
+    favorable = adverse = Decimal(0)
+    # A position is exposed to the opposite side of the opening quote immediately.
+    for quote in chain((entry,), future):
+        trigger = _fill(plan.signal.side, False, quote, scenario, slippage=False)
+        executable = _fill(plan.signal.side, False, quote, scenario)
+        price = executable
+        if account.venue is not None:
+            price = price.to_integral_value(
+                rounding=ROUND_FLOOR if orientation == 1 else ROUND_CEILING
+            )
+        movement = orientation * (price - plan.fill_ticks)
+        favorable, adverse = max(favorable, movement), min(adverse, movement)
+        reason: ExitReason
+        if orientation * (trigger - plan.stop_ticks) <= 0:
+            reason = "STOP"
+        elif orientation * (trigger - plan.target_ticks) >= 0:
+            reason = "TARGET"
+        elif exit_after is not None and quote.available_at > exit_after:
+            reason = "OTHER_EXIT"
+        else:
+            continue
+        cost = estimate_cost(
+            scenario=scenario,
+            side=plan.signal.side,
+            signal_available_at=plan.signal.available_at,
+            entry=entry,
+            exit_quote=quote,
+            tick_value_per_lot=account.tick_value_per_lot,
+            lots=lots,
+            risk_cash=account.risk_cash,
+            rollovers=tuple(
+                item.long if orientation == 1 else item.short
+                for item in rollovers
+                if entry.available_at < item.available_at <= quote.available_at
+            ),
+        )
+        entry_without_grid = _fill(plan.signal.side, True, entry, scenario)
+        grid_cost = (
+            orientation
+            * (executable - price + plan.fill_ticks - entry_without_grid)
+            * account.tick_value_per_lot
+            * lots
+        )
+        return ReplayTrade(
+            plan.signal.breakout_id,
+            plan.portfolio,
+            reason,
+            entry.available_at,
+            quote.available_at,
+            plan.fill_ticks,
+            price,
+            net_r=(cost.net_cash - grid_cost) / account.risk_cash,
+            net_cash=cost.net_cash - grid_cost,
+            total_cost_cash=cost.total_cost_cash + grid_cost,
+            mfe_ticks=favorable,
+            mae_ticks=-adverse,
+            filled_lots=lots,
+            initial_risk_cash=initial_risk,
+            stop_ticks=plan.stop_ticks,
+            target_ticks=plan.target_ticks,
+            gross_cash=cost.net_cash + cost.total_cost_cash,
+            spread_cash=cost.spread_cash,
+            commission_cash=cost.commission_cash,
+            slippage_cash=cost.slippage_cash + grid_cost,
+            swap_cash_delta=cost.swap_cash_delta,
+        )
+    return ReplayTrade(
+        plan.signal.breakout_id,
+        plan.portfolio,
+        "OPEN",
+        entry.available_at,
+        fill_ticks=plan.fill_ticks,
+        mfe_ticks=favorable,
+        mae_ticks=-adverse,
+        filled_lots=lots,
+        initial_risk_cash=initial_risk,
+        stop_ticks=plan.stop_ticks,
+        target_ticks=plan.target_ticks,
+    )
+
+
+def _venue_plan(plan: ExitPlan, exit_side: Decimal, venue: SimulatedVenue) -> ExitPlan | None:
+    long = plan.signal.side == "LONG"
+    toward_tick = ROUND_CEILING if long else ROUND_FLOOR
+    toward_fill = ROUND_FLOOR if long else ROUND_CEILING
+    stop = plan.stop_ticks.to_integral_value(rounding=toward_tick)
+    target = plan.target_ticks.to_integral_value(rounding=toward_fill)
+    side = 1 if long else -1
+    if (
+        side * (exit_side - stop) < venue.stop_distance_ticks
+        or side * (target - exit_side) < venue.stop_distance_ticks
+        or side * (target - plan.fill_ticks) <= 0
+        or side * (plan.fill_ticks - stop) <= 0
+    ):
+        return None
+    return replace(plan, stop_ticks=stop, target_ticks=target)
+
+
+def tick_backtest(
+    signals: tuple[Signal, ...],
+    quotes: tuple[ObservedQuote, ...],
+    *,
+    scenario: Scenario,
+    account: ResearchAccount,
+    pip_size: Decimal | None,
+    entry_atr_ticks: dict[str, Decimal],
+    atr_reward_multiple: Decimal | None,
+    rollovers: tuple[RolloverEvent, ...],
+    observed_through: datetime | None = None,
+    rule_exits: dict[str, datetime] | None = None,
+    fixed_policy: Literal["LEGACY_SYNTHETIC", "OWNER_CANDIDATE"] = "LEGACY_SYNTHETIC",
+) -> tuple[ReplayTrade, ...]:
+    """Run separate portfolios with gross executable excursions through each observed exit."""
+    for tape in (
+        tuple(signal.available_at for signal in signals),
+        tuple(quote.available_at for quote in quotes),
+    ):
+        if any(left > right for left, right in zip(tape, tape[1:], strict=False)):
+            raise ValueError("Research input tape is not ordered by availability")
+    if len({signal.breakout_id for signal in signals}) != len(signals):
+        raise ValueError("Signal tape contains duplicate breakout identities")
+    exits = {key: utc(value) for key, value in (rule_exits or {}).items()}
+    starts = {s.breakout_id: s.available_at for s in signals}
+    if any(key not in starts or stamp <= starts[key] for key, stamp in exits.items()):
+        raise ValueError("Invalid rule exit availability")
+    times = tuple(quote.available_at for quote in quotes)
+    horizon = (
+        utc(observed_through) if observed_through is not None else (times[-1] if times else None)
+    )
+    if times and horizon is not None and times[-1] > horizon:
+        raise ValueError("Quote tape extends beyond the replay horizon")
+    venue = account.venue
+    lots = account.lots if venue is None else venue.volume(account.lots)
+    closed: dict[Portfolio, datetime | None] = {}
+    results: list[ReplayTrade] = []
+    owner_study = fixed_policy == "OWNER_CANDIDATE" and atr_reward_multiple == Decimal(2)
+    owner_portfolios: tuple[Portfolio, ...] = ("FIXED", "ATR_A", "ATR_B")
+    for signal in signals:
+        index = bisect_left(times, signal.available_at + scenario.entry_delay)
+        deadline = (
+            signal.available_at + scenario.entry_window
+            if scenario.entry_window is not None
+            else None
+        )
+        entry = quotes[index] if index < len(quotes) else None
+        expired = (
+            deadline is not None
+            and horizon is not None
+            and horizon >= deadline
+            and (entry is None or entry.available_at > deadline)
+        )
+        if entry is None and not expired:
+            if owner_study:
+                results.extend(
+                    ReplayTrade(signal.breakout_id, name, "UNFILLED", rejection="NO_QUOTE")
+                    for name in owner_portfolios
+                )
+            continue
+        fill = (
+            signal.reference_price
+            if expired or entry is None
+            else _fill(signal.side, True, entry, scenario)
+        )
+        if venue is not None:
+            fill = fill.to_integral_value(
+                rounding=ROUND_CEILING if signal.side == "LONG" else ROUND_FLOOR
+            )
+        variants = plan_exits(
+            signal,
+            fill,
+            tick_size=account.tick_size,
+            pip_size=pip_size,
+            atr_ticks=entry_atr_ticks.get(signal.breakout_id),
+            atr_reward_multiple=atr_reward_multiple,
+            fixed_policy=fixed_policy,
+        )
+        plans = {plan.portfolio: plan for plan in variants}
+        for portfolio in owner_portfolios if owner_study else tuple(plans):
+            if expired or entry is None:
+                results.append(
+                    ReplayTrade(
+                        signal.breakout_id, portfolio, "UNFILLED", rejection="ENTRY_EXPIRED"
+                    )
+                )
+                continue
+            until = closed.get(portfolio)
+            if portfolio in closed and (until is None or entry.available_at <= until):
+                results.append(ReplayTrade(signal.breakout_id, portfolio, "BUSY"))
+                continue
+            plan = plans.get(portfolio)
+            if plan is None:
+                missing = portfolio != "FIXED" and signal.breakout_id not in entry_atr_ticks
+                results.append(
+                    ReplayTrade(
+                        signal.breakout_id,
+                        portfolio,
+                        "UNFILLED",
+                        rejection="ATR_UNAVAILABLE" if missing else "INVALID_EXIT_PLAN",
+                    )
+                )
+                continue
+            # Compare protection to the immediately executable Bid (long) or Ask (short).
+            exit_side = _fill(signal.side, False, entry, scenario, slippage=False)
+            checked = plan if venue is None else _venue_plan(plan, exit_side, venue)
+            if fixed_policy == "OWNER_CANDIDATE" and not (
+                plan.stop_ticks < exit_side < plan.target_ticks
+                if plan.signal.side == "LONG"
+                else plan.target_ticks < exit_side < plan.stop_ticks
+            ):
+                checked = None
+            if abs(fill - signal.reference_price) > account.max_entry_ticks:
+                result = ReplayTrade(
+                    signal.breakout_id, plan.portfolio, "UNFILLED", rejection="ENTRY_DEVIATION"
+                )
+            elif isinstance(lots, str):
+                result = ReplayTrade(signal.breakout_id, plan.portfolio, "UNFILLED", rejection=lots)
+            elif checked is None:
+                result = ReplayTrade(
+                    signal.breakout_id, plan.portfolio, "UNFILLED", rejection="STOP_DISTANCE"
+                )
+            else:
+                result = _exit(
+                    checked,
+                    entry,
+                    (quotes[position] for position in range(index + 1, len(quotes))),
+                    scenario,
+                    account,
+                    lots,
+                    rollovers,
+                    exits.get(signal.breakout_id),
+                )
+                closed[plan.portfolio] = result.exit_at
+            results.append(result)
+    return tuple(results)
+
+
+def m1_first_touch(
+    plan: ExitPlan,
+    *,
+    open_bid: int,
+    high_bid: int,
+    low_bid: int,
+    spread_ticks: int,
+) -> ExitReason:
+    """A same-candle double touch is ambiguous after the opening quote."""
+    if spread_ticks < 0 or not low_bid <= open_bid <= high_bid:
+        raise ValueError("Invalid M1 quote")
+    long = plan.signal.side == "LONG"
+    shift = 0 if long else spread_ticks
+    opening, high, low = open_bid + shift, high_bid + shift, low_bid + shift
+    if (long and opening <= plan.stop_ticks) or (not long and opening >= plan.stop_ticks):
+        return "STOP"
+    if (long and opening >= plan.target_ticks) or (not long and opening <= plan.target_ticks):
+        return "TARGET"
+    stop = low <= plan.stop_ticks if long else high >= plan.stop_ticks
+    target = high >= plan.target_ticks if long else low <= plan.target_ticks
+    if stop and target:
+        return "AMBIGUOUS"
+    return "STOP" if stop else "TARGET" if target else "OPEN"
+
+
+def first_eligible_minute(
+    bars: tuple[MinuteQuote, ...], signal_at: datetime, delay: timedelta
+) -> MinuteQuote | None:
+    if delay < timedelta():
+        raise ValueError("Minute fill delay must be nonnegative")
+    threshold = utc(signal_at) + delay
+    if any(left.opened_at >= right.opened_at for left, right in zip(bars, bars[1:], strict=False)):
+        raise ValueError("Minute quotes must be ordered with unique starts")
+    return next((bar for bar in bars if bar.opened_at >= threshold), None)
+
+
+def resolve_minutes(
+    plan: ExitPlan, bars: tuple[MinuteQuote, ...], *, entry_at: datetime
+) -> MinuteResolution:
+    """Conservative first touch. An ambiguous minute is referred to an earlier tick tier."""
+    for bar in bars:
+        if bar.opened_at < utc(entry_at):
+            continue
+        reason = m1_first_touch(
+            plan,
+            open_bid=bar.open_bid,
+            high_bid=bar.high_bid,
+            low_bid=bar.low_bid,
+            spread_ticks=bar.spread_ticks,
+        )
+        if reason == "AMBIGUOUS":
+            return MinuteResolution(reason, bar.available_at, None, True)
+        if reason == "OPEN":
+            continue
+        opening = Decimal(bar.open_bid + (bar.spread_ticks if plan.signal.side == "SHORT" else 0))
+        at_open = m1_first_touch(
+            plan,
+            open_bid=bar.open_bid,
+            high_bid=bar.open_bid,
+            low_bid=bar.open_bid,
+            spread_ticks=bar.spread_ticks,
+        )
+        price = (
+            opening
+            if at_open != "OPEN"
+            else plan.stop_ticks
+            if reason == "STOP"
+            else plan.target_ticks
+        )
+        return MinuteResolution(reason, bar.available_at, price, False)
+    return MinuteResolution("OPEN", None, None, False)

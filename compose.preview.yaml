@@ -1,0 +1,67 @@
+services:
+  db:
+    image: postgres:16.16-bookworm@sha256:cd0e9518bda5f2ea667ff84d22795d089720c883f288e215d97ce57437e8ef37
+    environment:
+      POSTGRES_USER: sanetrade
+      POSTGRES_DB: sanetrade
+      POSTGRES_PASSWORD_FILE: /run/secrets/preview_password
+      TZ: UTC
+    secrets: [preview_password]
+    volumes: [preview_db:/var/lib/postgresql/data]
+    networks: [preview_database]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "sanetrade", "-d", "sanetrade"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  panel:
+    image: sanetrade-preview:${SANETRADE_REVISION:?Set the exact preview source commit}
+    build:
+      context: .
+      dockerfile: infra/Dockerfile.core
+      args:
+        SANETRADE_REVISION: ${SANETRADE_REVISION:?Set the exact preview source commit}
+    user: "10001:10001"
+    environment:
+      SANETRADE_STATIC_DIR: /app/web
+      SANETRADE_CAPTURE_STATUS_FILE: /capture/status.json
+      SANETRADE_DB_HOST: db
+      SANETRADE_DB_PORT: "5432"
+      SANETRADE_DB_PASSWORD_FILE: /run/secrets/preview_password
+    volumes:
+      - type: bind
+        source: /run/sanetrade-raw-replica
+        target: /capture
+        read_only: true
+    ports: ["127.0.0.1:8001:8000"]
+    networks: [preview, preview_database]
+    secrets: [preview_password]
+    depends_on:
+      db:
+        condition: service_healthy
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs: ["/tmp:size=32m,mode=1777,noexec,nosuid,nodev"]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "/app/.venv/bin/python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2).close()"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    logging:
+      driver: local
+      options: {max-size: "10m", max-file: "3"}
+networks:
+  preview_database:
+    internal: true
+  preview:
+    driver_opts:
+      com.docker.network.bridge.host_binding_ipv4: "127.0.0.1"
+      com.docker.network.bridge.enable_ip_masquerade: "false"
+secrets:
+  preview_password:
+    file: ${SANETRADE_PREVIEW_PASSWORD_FILE:?Supply the protected Preview database credential file}
+volumes:
+  preview_db:
