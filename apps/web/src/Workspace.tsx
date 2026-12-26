@@ -7,7 +7,7 @@ import type { components } from "./api-schema"
 import type { Session } from "./accountClient"
 import { SignalReview, signalStateAt, signalStatus } from "./SignalReview"
 import { ResearchLandscape } from "./ResearchLandscape"
-import { OwnerBacktestForm, OwnerBacktestResult } from "./OwnerBacktest"
+import { OwnerArchiveShortScan, OwnerBacktestForm, OwnerBacktestResult } from "./OwnerBacktest"
 
 type Schemas = components["schemas"]
 type Version = Schemas["Version"]
@@ -245,7 +245,7 @@ function SignedWorkspace({ session, preview }: { session: Session; preview:boole
     finally { setBusy(false) }
   }
 
-  async function exportRun(id: string, type: "csv" | "json") {
+  async function exportRun(id: string, type: "csv" | "json" | "xlsx") {
     setError("")
     try {
       const response = await fetch(`/v1/workspace/runs/${id}/report/${type}`, {
@@ -454,12 +454,15 @@ function SignedWorkspace({ session, preview }: { session: Session; preview:boole
           {run.status === "done" && (run.best || run.sampler === "owner_replay") && <>
             <button type="button" onClick={() => void exportRun(run.id, "csv")}>گزارش اجرا CSV</button>
             <button type="button" onClick={() => void exportRun(run.id, "json")}>گزارش اجرا JSON</button>
+            {run.sampler === "owner_replay" &&
+              <button type="button" onClick={() => void exportRun(run.id, "xlsx")}>گزارش اجرا Excel</button>}
           </>}
           {run.mode === "grid" && run.position > 0 && <ResearchLandscape rules={run.sampler==="optuna_rules"} run={run.id} token={token} />}
         </td>
       </tr>)}</tbody>
     </table></div> : !loading && !failed.includes("اجراها") && <p>اجرایی در صف ثبت نشده است.</p>}</>}
     {ownerBacktest && <OwnerBacktestResult report={ownerBacktest} />}
+    {!delegated && session.role === "owner" && <OwnerArchiveShortScan token={token} />}
     {!delegated && session.role === "owner" && !preview &&
       <a href="/v1/workspace/owner-workshop" download>دریافت ابزار خصوصی نمونه‌گذاری H1 و H4</a>}
     </div>

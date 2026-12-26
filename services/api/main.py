@@ -80,7 +80,8 @@ def _scoped_research(path: str, method: str) -> bool:
     if method == "GET":
         return (
             fullmatch(
-                rf"/v1/workspace/runs/{identifier}/(report/(csv|json)|landscape|owner-report)", path
+                rf"/v1/workspace/runs/{identifier}/(report/(csv|json|xlsx)|landscape|owner-report)",
+                path,
             )
             is not None
         )

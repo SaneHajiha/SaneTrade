@@ -1,4 +1,6 @@
-import type { FormEvent } from "react"
+import { useEffect, useRef, useState } from "react"
+import type { FormEvent, MouseEvent } from "react"
+import { accountCall } from "./accountClient"
 import type { components } from "./api-schema"
 
 type Version = components["schemas"]["Version"]
@@ -7,6 +9,92 @@ type Parameters = components["schemas"]["OwnerStudy-Input"]
 const fmt = new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 3 })
 const show = (value: string | number | null | undefined) =>
   value == null ? "—" : fmt.format(Number(value))
+
+function SettledCurve({ points }: {points: Report["portfolios"][number]["balance"]}) {
+  const graph = useRef<HTMLCanvasElement>(null)
+  const [selected, setSelected] = useState(0)
+  const index = Math.min(selected, points.length - 1)
+  const point = points[index]
+  useEffect(() => {
+    const canvas = graph.current
+    const context = canvas?.getContext("2d")
+    if (!canvas || !context || !points.length) return
+    const { width, height } = canvas
+    context.clearRect(0, 0, width, height)
+    const x = (n: number) => 12 + n * (width - 24) / Math.max(1, points.length - 1)
+    for (const [field, color, offset] of [["balance", "#149882", 0], ["drawdown", "#d36547", 1]] as const) {
+      const values = points.map(item => Number(item[field]))
+      const lo = Math.min(...values)
+      const hi = Math.max(...values)
+      context.lineWidth = 2
+      context.strokeStyle = color
+      context.beginPath()
+      values.forEach((value, n) => {
+        const y = (offset + 1) * height / 2 - 12 - (value - lo) / (hi - lo || 1) * (height / 2 - 24)
+        if (n === 0) context.moveTo(x(n), y)
+        else context.lineTo(x(n), y)
+      })
+      context.stroke()
+    }
+    context.strokeStyle = "#8092a7"
+    context.beginPath()
+    context.moveTo(x(index), 0)
+    context.lineTo(x(index), height)
+    context.stroke()
+  }, [points, index])
+  if (!point) return null
+  return <>
+    <canvas ref={graph} width={760} height={180} style={{width: "100%", height: "auto"}}
+      role="img" aria-label="نمودار مانده و افت مانده بعد از تسویه"/>
+    <label>انتخاب تسویه<input dir="ltr" type="range" min={0} max={points.length - 1}
+      value={index} onChange={event => setSelected(Number(event.target.value))}/></label>
+    <p aria-live="polite"><bdi>{point.at}</bdi> · مانده {show(point.balance)} · افت {show(point.drawdown)} USD</p>
+  </>
+}
+
+export function OwnerArchiveShortScan({ token }: { token: string }) {
+  const [report, setReport] = useState<components["schemas"]["ArchiveShortReport"] | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState("")
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const form = new FormData(event.currentTarget)
+    setBusy(true)
+    setError("")
+    setReport(null)
+    try {
+      setReport(await accountCall("/v1/workspace/archive-short-scan", "POST", {
+        start: String(form.get("start")), end: String(form.get("end")),
+        research_preset: "A_G1_RESEARCH", run_count: Number(form.get("count")),
+      }, token))
+    } catch { setError("خواندن بازهٔ پژوهشی ممکن نبود. تاریخ‌های موجود و حداکثر بازهٔ ۳۲ روز را بررسی کنید.") }
+    finally { setBusy(false) }
+  }
+  return <details>
+    <summary>بررسی فروش هم‌جهت روی تاریخچهٔ xChief</summary>
+    <p>H4 بومی، XAUUSD.p و برچسب خام بروکر. نتیجه فقط فرصت ساختاری است. محاسبهٔ اجرا و سود به شاهد Bid/Ask و ساعت معتبر نیاز دارد.</p>
+    <form className="chart-fields" onSubmit={submit}>
+      <label>آغاز آرشیو H4<input name="start" type="date" required /></label>
+      <label>پایان آرشیو H4<input name="end" type="date" required /></label>
+      <label>طول حرکت پژوهشی H4<input name="count" type="number" defaultValue={5} min={2} max={15} required /></label>
+      <button type="submit" disabled={busy}>{busy ? "در حال خواندن…" : "بررسی فرصت‌های فروش"}</button>
+    </form>
+    {error && <p role="alert">{error}</p>}
+    {report && <>
+      <p role="status"><bdi>{report.classification} · {report.time_basis}</bdi> · {show(report.eligible_bars)} کندل قابل بررسی · {show(report.gap_resets)} گسست</p>
+      <p>روزهای موجود <bdi>{report.snapshot_days.join("، ")}</bdi></p>
+      {report.candidates.length > 0 ? <div className="scroll-table"><table>
+        <caption>فرصت‌های فروش هم‌جهت، واحد قیمت</caption>
+        <thead><tr><th>کلوز به ساعت خام بروکر</th><th>کلوز</th><th>BOS</th><th>استاپ Fixed نظری</th></tr></thead>
+        <tbody>{report.candidates.map(item => <tr key={item.close_label_s}>
+          <th scope="row"><bdi>{new Date(item.close_label_s * 1000).toISOString().slice(0, 16).replace("T", " ")}</bdi></th>
+          <td>{show(item.close_ticks / 100)}</td><td>{show(item.bos_ticks / 100)}</td>
+          <td>{show(item.fixed_stop_ticks / 100)}</td>
+        </tr>)}</tbody>
+      </table></div> : <p>در بازه و فرضیهٔ انتخاب‌شده فرصت واجد شرایط ثبت نشد.</p>}
+    </>}
+  </details>
+}
 
 export function OwnerBacktestForm({ versions, busy, onRun }: {
   versions: Version[]
@@ -51,8 +139,20 @@ export function OwnerBacktestForm({ versions, busy, onRun }: {
 }
 
 export function OwnerBacktestResult({ report }: { report: Report }) {
-  return <section aria-label="نتیجهٔ بک‌تست سه‌پرتفویی">
+  function printReport(event: MouseEvent<HTMLButtonElement>) {
+    const report = event.currentTarget.closest("section")
+    const closed = [...(report?.querySelectorAll<HTMLDetailsElement>("details:not([open])") ?? [])]
+    closed.forEach(item => { item.open = true })
+    document.body.classList.add("owner-study-printing")
+    try { window.print() }
+    finally {
+      document.body.classList.remove("owner-study-printing")
+      closed.forEach(item => { item.open = false })
+    }
+  }
+  return <section className="owner-study-report" aria-label="نتیجهٔ بک‌تست سه‌پرتفویی">
     <h3>نتیجهٔ بک‌تست سه‌پرتفویی</h3>
+    <button className="owner-study-print-control" type="button" onClick={printReport}>چاپ یا ذخیرهٔ PDF</button>
     <p>دادهٔ مصنوعی · هزینهٔ فرضی · سرمایه <bdi>{show(report.parameters.capital)}</bdi> USD</p>
     <div className="scroll-table"><table>
       <thead><tr><th>پرتفوی</th><th>بسته</th><th>برد</th><th>باخت</th><th>درصد برد</th>
@@ -67,13 +167,25 @@ export function OwnerBacktestResult({ report }: { report: Report }) {
     </table></div>
     {report.portfolios.map(row => <details key={row.variant}><summary>دفتر معاملات <bdi>{row.variant}</bdi></summary>
       <p>میانگین حرکت مساعد {show(row.mean_mfe_ticks)} و نامساعد {show(row.mean_mae_ticks)} تیک. زمان نگهداری {show(row.mean_holding_seconds)} ثانیه.</p>
+      <p>ناخالص {show(row.gross_pnl)} · نسبت برد به باخت {show(row.realized_rr)} · دنبالهٔ برد {show(row.longest_winning_streak)} · دنبالهٔ باخت {show(row.longest_losing_streak)}</p>
+      <p>اسپرد {show(row.cost_components.spread)} · کمیسیون {show(row.cost_components.commission)} · لغزش {show(row.cost_components.slippage)} · اعتبار سوآپ {show(row.cost_components.swap_credit)}</p>
       <div className="scroll-table"><table>
-        <thead><tr><th>فرصت</th><th>خروجی</th><th>ورود (تیک)</th><th>خروج (تیک)</th><th>خالص USD</th></tr></thead>
+        <thead><tr><th>فرصت</th><th>خروجی</th><th>ورود (تیک)</th><th>حد ضرر</th><th>هدف</th><th>خروج (تیک)</th><th>خالص USD</th></tr></thead>
         <tbody>{row.trades.map(item => <tr key={item.breakout_id}>
           <th scope="row"><bdi>{item.breakout_id}</bdi></th><td><bdi>{item.reason}</bdi></td>
-          <td>{show(item.fill_ticks)}</td><td>{show(item.exit_ticks)}</td><td>{show(item.net_cash)}</td>
+          <td>{show(item.fill_ticks)}</td><td>{show(item.stop_ticks)}</td><td>{show(item.target_ticks)}</td>
+          <td>{show(item.exit_ticks)}</td><td>{show(item.net_cash)}</td>
         </tr>)}</tbody>
       </table></div>
+      {row.balance.length > 0 && <details><summary>مانده و افت پس از هر تسویه</summary>
+        <SettledCurve points={row.balance} />
+        <div className="scroll-table"><table>
+          <thead><tr><th>زمان مصنوعی UTC</th><th>مانده USD</th><th>افت USD</th></tr></thead>
+          <tbody>{row.balance.map((point, index) => <tr key={index}>
+            <th scope="row"><bdi>{point.at}</bdi></th><td>{show(point.balance)}</td><td>{show(point.drawdown)}</td>
+          </tr>)}</tbody>
+        </table></div>
+      </details>}
     </details>)}
     <p>شارپ، سورتینو، کالمار و ارزش روز پرتفوی برای این نمونه محاسبه نمی‌شوند. سری پیوستهٔ ارزش پرتفوی در دسترس نیست.</p>
   </section>

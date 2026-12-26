@@ -61,16 +61,23 @@ class PortfolioSummary(BaseModel):
     losses: int
     win_rate: Decimal | None
     gross_profit: Decimal | None
+    gross_pnl: Decimal | None
     net_profit: Decimal | None
     profit_factor: Decimal | None
     expectancy: Decimal | None
     mean_profit: Decimal | None
     mean_loss: Decimal | None
+    realized_rr: Decimal | None
+    longest_winning_streak: int
+    longest_losing_streak: int
     max_realized_drawdown: Decimal | None
     total_cost: Decimal | None
+    cost_components: dict[str, Decimal | None]
     mean_mfe_ticks: Decimal | None
     mean_mae_ticks: Decimal | None
     mean_holding_seconds: Decimal | None
+    settled_periods: dict[str, dict[str, Decimal]]
+    unavailable: dict[str, str]
     balance: tuple[SettledBalance, ...]
     trades: tuple[ReplayTrade, ...]
 
@@ -139,13 +146,25 @@ def _summary(
     nets = [trade.net_cash for trade in closed if trade.net_cash is not None]
     wins = [value for value in nets if value > 0]
     losses = [value for value in nets if value < 0]
+    gross = [trade.gross_cash for trade in closed if trade.gross_cash is not None]
+    longest_wins = longest_losses = gain = loss = 0
+    for value in nets:
+        gain = gain + 1 if value > 0 else 0
+        loss = loss + 1 if value < 0 else 0
+        longest_wins = max(longest_wins, gain)
+        longest_losses = max(longest_losses, loss)
     balance = high = capital
     curve = []
+    periods: dict[str, dict[str, Decimal]] = {"year": {}, "month": {}, "day": {}, "hour_utc": {}}
     for trade in closed:
         if trade.exit_at is not None and trade.net_cash is not None:
             balance += trade.net_cash
             high = max(high, balance)
             curve.append(SettledBalance(at=trade.exit_at, balance=balance, drawdown=high - balance))
+            label = trade.exit_at.isoformat()
+            for key, width in (("year", 4), ("month", 7), ("day", 10), ("hour_utc", 13)):
+                bucket = periods[key]
+                bucket[label[:width]] = bucket.get(label[:width], Decimal(0)) + trade.net_cash
     holds = [
         Decimal(str((trade.exit_at - trade.entry_at).total_seconds()))
         for trade in closed
@@ -161,12 +180,20 @@ def _summary(
         wins=len(wins),
         losses=len(losses),
         win_rate=Decimal(len(wins)) / len(nets) if nets else None,
-        gross_profit=sum(wins, Decimal(0)) if nets else None,
+        gross_profit=sum((value for value in gross if value > 0), Decimal(0)) if gross else None,
+        gross_pnl=sum(gross, Decimal(0)) if gross else None,
         net_profit=sum(nets, Decimal(0)) if nets else None,
         profit_factor=-sum(wins, Decimal(0)) / sum(losses, Decimal(0)) if losses else None,
         expectancy=sum(nets, Decimal(0)) / len(nets) if nets else None,
         mean_profit=sum(wins, Decimal(0)) / len(wins) if wins else None,
         mean_loss=sum(losses, Decimal(0)) / len(losses) if losses else None,
+        realized_rr=(
+            (sum(wins, Decimal(0)) / len(wins)) / -(sum(losses, Decimal(0)) / len(losses))
+            if wins and losses
+            else None
+        ),
+        longest_winning_streak=longest_wins,
+        longest_losing_streak=longest_losses,
         max_realized_drawdown=max((point.drawdown for point in curve), default=None),
         total_cost=sum((trade.total_cost_cash or Decimal(0) for trade in closed), Decimal(0))
         if closed
@@ -180,6 +207,26 @@ def _summary(
         if closed
         else None,
         mean_holding_seconds=sum(holds, Decimal(0)) / len(holds) if holds else None,
+        cost_components={
+            name: sum((getattr(trade, field) or Decimal(0) for trade in closed), Decimal(0))
+            if closed
+            else None
+            for name, field in (
+                ("spread", "spread_cash"),
+                ("commission", "commission_cash"),
+                ("slippage", "slippage_cash"),
+                ("swap_credit", "swap_cash_delta"),
+            )
+        },
+        settled_periods=periods,
+        unavailable={
+            **({"profit_factor": "NO_NEGATIVE_SETTLED_TRADES"} if not losses else {}),
+            **(
+                {"realized_rr": "REQUIRES_WINNING_AND_LOSING_TRADES"}
+                if not (wins and losses)
+                else {}
+            ),
+        },
         balance=tuple(curve),
         trades=ledger,
     )

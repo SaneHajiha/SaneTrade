@@ -551,6 +551,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/workspace/archive-short-scan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Owner Archive Scan */
+        post: operations["owner_archive_scan_v1_workspace_archive_short_scan_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/workspace/audit": {
         parameters: {
             query?: never;
@@ -1094,6 +1111,89 @@ export interface components {
         };
         /** @enum {string} */
         AdvisoryRole: "evidence" | "owner" | "smc" | "technical" | "volatility" | "macro" | "news" | "gold" | "order_flow" | "bull" | "bear" | "quant" | "researcher" | "optimizer" | "risk_explainer" | "critic" | "judge" | "summary";
+        /** ArchiveShortCandidate */
+        ArchiveShortCandidate: {
+            /** Bos Ticks */
+            bos_ticks: number;
+            /** Box Lower Ticks */
+            box_lower_ticks: number;
+            /** Box Upper Ticks */
+            box_upper_ticks: number;
+            /** Close Label S */
+            close_label_s: number;
+            /** Close Ticks */
+            close_ticks: number;
+            /** Fill Ticks */
+            fill_ticks?: null;
+            /** Fixed Stop Ticks */
+            fixed_stop_ticks: number;
+            /** Net Cash */
+            net_cash?: null;
+        };
+        /** ArchiveShortReport */
+        ArchiveShortReport: {
+            /**
+             * Broker
+             * @default xChief
+             * @constant
+             */
+            broker: "xChief";
+            /** Candidates */
+            candidates: components["schemas"]["ArchiveShortCandidate"][];
+            /**
+             * Classification
+             * @default RESEARCH_UNVERIFIED
+             * @constant
+             */
+            classification: "RESEARCH_UNVERIFIED";
+            /** Eligible Bars */
+            eligible_bars: number;
+            /**
+             * Fills Unavailable Reason
+             * @default NO_CAUSAL_EXECUTABLE_BID_ASK_OR_VERIFIED_CLOCK
+             * @constant
+             */
+            fills_unavailable_reason: "NO_CAUSAL_EXECUTABLE_BID_ASK_OR_VERIFIED_CLOCK";
+            /** Gap Resets */
+            gap_resets: number;
+            request: components["schemas"]["ArchiveShortRequest"];
+            /** Snapshot Days */
+            snapshot_days: string[];
+            /** Snapshot Sha256 */
+            snapshot_sha256: string[];
+            /**
+             * Symbol
+             * @default XAUUSD.p
+             * @constant
+             */
+            symbol: "XAUUSD.p";
+            /**
+             * Time Basis
+             * @default UNVERIFIED_DST
+             * @constant
+             */
+            time_basis: "UNVERIFIED_DST";
+        };
+        /** ArchiveShortRequest */
+        ArchiveShortRequest: {
+            /**
+             * End
+             * Format: date
+             */
+            end: string;
+            /**
+             * Research Preset
+             * @constant
+             */
+            research_preset: "A_G1_RESEARCH";
+            /** Run Count */
+            run_count: number;
+            /**
+             * Start
+             * Format: date
+             */
+            start: string;
+        };
         /** AuditRow */
         AuditRow: {
             /** Action */
@@ -2165,10 +2265,20 @@ export interface components {
             balance: components["schemas"]["SettledBalance"][];
             /** Busy */
             busy: number;
+            /** Cost Components */
+            cost_components: {
+                [key: string]: string | null;
+            };
             /** Expectancy */
             expectancy: string | null;
+            /** Gross Pnl */
+            gross_pnl: string | null;
             /** Gross Profit */
             gross_profit: string | null;
+            /** Longest Losing Streak */
+            longest_losing_streak: number;
+            /** Longest Winning Streak */
+            longest_winning_streak: number;
             /** Longs */
             longs: number;
             /** Losses */
@@ -2191,14 +2301,26 @@ export interface components {
             opportunities: number;
             /** Profit Factor */
             profit_factor: string | null;
+            /** Realized Rr */
+            realized_rr: string | null;
             /** Settled */
             settled: number;
+            /** Settled Periods */
+            settled_periods: {
+                [key: string]: {
+                    [key: string]: string;
+                };
+            };
             /** Shorts */
             shorts: number;
             /** Total Cost */
             total_cost: string | null;
             /** Trades */
             trades: components["schemas"]["ReplayTrade"][];
+            /** Unavailable */
+            unavailable: {
+                [key: string]: string;
+            };
             variant: components["schemas"]["Variant"];
             /** Win Rate */
             win_rate: string | null;
@@ -2353,6 +2475,8 @@ export interface components {
         ReplayTrade: {
             /** Breakout Id */
             breakout_id: string;
+            /** Commission Cash */
+            commission_cash?: string | null;
             /** Entry At */
             entry_at?: string | null;
             /** Exit At */
@@ -2363,6 +2487,8 @@ export interface components {
             fill_ticks?: string | null;
             /** Filled Lots */
             filled_lots?: string | null;
+            /** Gross Cash */
+            gross_cash?: string | null;
             /** Initial Risk Cash */
             initial_risk_cash?: string | null;
             /** Mae Ticks */
@@ -2376,6 +2502,16 @@ export interface components {
             portfolio: components["schemas"]["Portfolio"];
             reason: components["schemas"]["ExitReason"];
             rejection?: components["schemas"]["FillRejection"] | null;
+            /** Slippage Cash */
+            slippage_cash?: string | null;
+            /** Spread Cash */
+            spread_cash?: string | null;
+            /** Stop Ticks */
+            stop_ticks?: string | null;
+            /** Swap Cash Delta */
+            swap_cash_delta?: string | null;
+            /** Target Ticks */
+            target_ticks?: string | null;
             /** Total Cost Cash */
             total_cost_cash?: string | null;
         };
@@ -4087,6 +4223,39 @@ export interface operations {
             };
         };
     };
+    owner_archive_scan_v1_workspace_archive_short_scan_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ArchiveShortRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArchiveShortReport"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     audit_v1_workspace_audit_get: {
         parameters: {
             query?: never;
@@ -4753,7 +4922,7 @@ export interface operations {
             header?: never;
             path: {
                 key: string;
-                kind: "json" | "csv";
+                kind: "json" | "csv" | "xlsx";
             };
             cookie?: never;
         };

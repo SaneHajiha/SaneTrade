@@ -205,6 +205,165 @@
         ],
         "type": "string"
       },
+      "ArchiveShortCandidate": {
+        "additionalProperties": false,
+        "properties": {
+          "bos_ticks": {
+            "title": "Bos Ticks",
+            "type": "integer"
+          },
+          "box_lower_ticks": {
+            "title": "Box Lower Ticks",
+            "type": "integer"
+          },
+          "box_upper_ticks": {
+            "title": "Box Upper Ticks",
+            "type": "integer"
+          },
+          "close_label_s": {
+            "title": "Close Label S",
+            "type": "integer"
+          },
+          "close_ticks": {
+            "title": "Close Ticks",
+            "type": "integer"
+          },
+          "fill_ticks": {
+            "title": "Fill Ticks",
+            "type": "null"
+          },
+          "fixed_stop_ticks": {
+            "title": "Fixed Stop Ticks",
+            "type": "integer"
+          },
+          "net_cash": {
+            "title": "Net Cash",
+            "type": "null"
+          }
+        },
+        "required": [
+          "close_label_s",
+          "close_ticks",
+          "bos_ticks",
+          "fixed_stop_ticks",
+          "box_lower_ticks",
+          "box_upper_ticks"
+        ],
+        "title": "ArchiveShortCandidate",
+        "type": "object"
+      },
+      "ArchiveShortReport": {
+        "additionalProperties": false,
+        "properties": {
+          "broker": {
+            "const": "xChief",
+            "default": "xChief",
+            "title": "Broker",
+            "type": "string"
+          },
+          "candidates": {
+            "items": {
+              "$ref": "#/components/schemas/ArchiveShortCandidate"
+            },
+            "title": "Candidates",
+            "type": "array"
+          },
+          "classification": {
+            "const": "RESEARCH_UNVERIFIED",
+            "default": "RESEARCH_UNVERIFIED",
+            "title": "Classification",
+            "type": "string"
+          },
+          "eligible_bars": {
+            "title": "Eligible Bars",
+            "type": "integer"
+          },
+          "fills_unavailable_reason": {
+            "const": "NO_CAUSAL_EXECUTABLE_BID_ASK_OR_VERIFIED_CLOCK",
+            "default": "NO_CAUSAL_EXECUTABLE_BID_ASK_OR_VERIFIED_CLOCK",
+            "title": "Fills Unavailable Reason",
+            "type": "string"
+          },
+          "gap_resets": {
+            "title": "Gap Resets",
+            "type": "integer"
+          },
+          "request": {
+            "$ref": "#/components/schemas/ArchiveShortRequest"
+          },
+          "snapshot_days": {
+            "items": {
+              "format": "date",
+              "type": "string"
+            },
+            "title": "Snapshot Days",
+            "type": "array"
+          },
+          "snapshot_sha256": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Snapshot Sha256",
+            "type": "array"
+          },
+          "symbol": {
+            "const": "XAUUSD.p",
+            "default": "XAUUSD.p",
+            "title": "Symbol",
+            "type": "string"
+          },
+          "time_basis": {
+            "const": "UNVERIFIED_DST",
+            "default": "UNVERIFIED_DST",
+            "title": "Time Basis",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request",
+          "snapshot_days",
+          "snapshot_sha256",
+          "eligible_bars",
+          "gap_resets",
+          "candidates"
+        ],
+        "title": "ArchiveShortReport",
+        "type": "object"
+      },
+      "ArchiveShortRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "end": {
+            "format": "date",
+            "title": "End",
+            "type": "string"
+          },
+          "research_preset": {
+            "const": "A_G1_RESEARCH",
+            "title": "Research Preset",
+            "type": "string"
+          },
+          "run_count": {
+            "maximum": 15.0,
+            "minimum": 2.0,
+            "title": "Run Count",
+            "type": "integer"
+          },
+          "start": {
+            "format": "date",
+            "title": "Start",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start",
+          "end",
+          "research_preset",
+          "run_count"
+        ],
+        "title": "ArchiveShortRequest",
+        "type": "object"
+      },
       "AuditRow": {
         "properties": {
           "action": {
@@ -2955,6 +3114,20 @@
             "title": "Busy",
             "type": "integer"
           },
+          "cost_components": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Cost Components",
+            "type": "object"
+          },
           "expectancy": {
             "anyOf": [
               {
@@ -2966,6 +3139,17 @@
             ],
             "title": "Expectancy"
           },
+          "gross_pnl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gross Pnl"
+          },
           "gross_profit": {
             "anyOf": [
               {
@@ -2976,6 +3160,14 @@
               }
             ],
             "title": "Gross Profit"
+          },
+          "longest_losing_streak": {
+            "title": "Longest Losing Streak",
+            "type": "integer"
+          },
+          "longest_winning_streak": {
+            "title": "Longest Winning Streak",
+            "type": "integer"
           },
           "longs": {
             "title": "Longs",
@@ -3077,9 +3269,30 @@
             ],
             "title": "Profit Factor"
           },
+          "realized_rr": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Realized Rr"
+          },
           "settled": {
             "title": "Settled",
             "type": "integer"
+          },
+          "settled_periods": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "title": "Settled Periods",
+            "type": "object"
           },
           "shorts": {
             "title": "Shorts",
@@ -3102,6 +3315,13 @@
             },
             "title": "Trades",
             "type": "array"
+          },
+          "unavailable": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Unavailable",
+            "type": "object"
           },
           "variant": {
             "$ref": "#/components/schemas/Variant"
@@ -3133,16 +3353,23 @@
           "losses",
           "win_rate",
           "gross_profit",
+          "gross_pnl",
           "net_profit",
           "profit_factor",
           "expectancy",
           "mean_profit",
           "mean_loss",
+          "realized_rr",
+          "longest_winning_streak",
+          "longest_losing_streak",
           "max_realized_drawdown",
           "total_cost",
+          "cost_components",
           "mean_mfe_ticks",
           "mean_mae_ticks",
           "mean_holding_seconds",
+          "settled_periods",
+          "unavailable",
           "balance",
           "trades"
         ],
@@ -3557,6 +3784,17 @@
             "title": "Breakout Id",
             "type": "string"
           },
+          "commission_cash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commission Cash"
+          },
           "entry_at": {
             "anyOf": [
               {
@@ -3613,6 +3851,17 @@
               }
             ],
             "title": "Filled Lots"
+          },
+          "gross_cash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gross Cash"
           },
           "initial_risk_cash": {
             "anyOf": [
@@ -3684,6 +3933,61 @@
                 "type": "null"
               }
             ]
+          },
+          "slippage_cash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Slippage Cash"
+          },
+          "spread_cash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spread Cash"
+          },
+          "stop_ticks": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stop Ticks"
+          },
+          "swap_cash_delta": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Swap Cash Delta"
+          },
+          "target_ticks": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Ticks"
           },
           "total_cost_cash": {
             "anyOf": [
@@ -6695,6 +6999,44 @@
         "summary": "Ai Run"
       }
     },
+    "/v1/workspace/archive-short-scan": {
+      "post": {
+        "operationId": "owner_archive_scan_v1_workspace_archive_short_scan_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArchiveShortRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArchiveShortReport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Owner Archive Scan"
+      }
+    },
     "/v1/workspace/audit": {
       "get": {
         "operationId": "audit_v1_workspace_audit_get",
@@ -7581,7 +7923,8 @@
             "schema": {
               "enum": [
                 "json",
-                "csv"
+                "csv",
+                "xlsx"
               ],
               "title": "Kind",
               "type": "string"

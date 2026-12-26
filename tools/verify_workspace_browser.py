@@ -8,6 +8,7 @@ import secrets
 import shutil
 import socket
 import subprocess
+import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Thread
@@ -55,6 +56,7 @@ def verify() -> int:
 
 
 def _browser(url: str, folder: Path, static: Path) -> int:
+    worker_only = os.environ.get("SANETRADE_BROWSER_WORKER_ONLY") == "1"
     seed, salt = secrets.token_bytes(20), secrets.token_bytes(16)
     sample = secrets.token_urlsafe(24)
     auth_file = folder / "fixture.json"
@@ -111,6 +113,7 @@ def _browser(url: str, folder: Path, static: Path) -> int:
             static_dir=static,
             owner_research_chart_root=chart_root,
             managed_accounts=True,
+            research_worker_only=worker_only,
             # One loopback peer runs installation, owner, and analyst actions in one minute.
             rate_limit=300,
         )
@@ -122,6 +125,7 @@ def _browser(url: str, folder: Path, static: Path) -> int:
         port = sock.getsockname()[1]
         thread = Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
         thread.start()
+        worker: subprocess.Popen[bytes] | None = None
         try:
             for _ in range(100):
                 if server.started or not thread.is_alive():
@@ -129,6 +133,17 @@ def _browser(url: str, folder: Path, static: Path) -> int:
                 sleep(0.05)
             if not server.started:
                 raise RuntimeError("Browser fixture failed to bind")
+            spec = "workspace.spec.ts"
+            if worker_only:
+                spec = "owner-worker.spec.ts"
+                worker = subprocess.Popen(
+                    [sys.executable, "-m", "services.api.research_worker"],
+                    env={**os.environ, "SANETRADE_DATABASE_URL": url},
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+            elif os.environ.get("SANETRADE_SCREEN_DIR"):
+                spec = "terminal.spec.ts"
             return subprocess.run(
                 [
                     shutil.which("npm.cmd" if os.name == "nt" else "npm") or "npm",
@@ -136,9 +151,7 @@ def _browser(url: str, folder: Path, static: Path) -> int:
                     "apps/web",
                     "test",
                     "--",
-                    "terminal.spec.ts"
-                    if os.environ.get("SANETRADE_SCREEN_DIR")
-                    else "workspace.spec.ts",
+                    spec,
                 ],
                 env={
                     **os.environ,
@@ -150,6 +163,13 @@ def _browser(url: str, folder: Path, static: Path) -> int:
                 check=False,
             ).returncode
         finally:
+            if worker is not None:
+                worker.terminate()
+                try:
+                    worker.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    worker.kill()
+                    worker.wait()
             server.should_exit = True
             thread.join(10)
 

@@ -99,3 +99,17 @@ dd { margin: .25rem 0 0; font-weight: 700; }
 .scroll-table table { width: 100%; border-collapse: collapse; }
 .scroll-table caption { text-align: start; font-weight: 700; margin-block: .5rem; }
 .scroll-table th, .scroll-table td { text-align: start; padding: .55rem; border-block-end: 1px solid currentColor; }
+@media print {
+  body.owner-study-printing * { visibility: hidden; }
+  body.owner-study-printing .owner-study-report,
+  body.owner-study-printing .owner-study-report * { visibility: visible; }
+  body.owner-study-printing .owner-study-report {
+    position: absolute;
+    inset: 0 0 auto;
+    padding: 1rem;
+    color: #141414;
+    background: white;
+  }
+  body.owner-study-printing .owner-study-print-control { display: none; }
+  body.owner-study-printing .owner-study-report table { font-size: 10pt; }
+}

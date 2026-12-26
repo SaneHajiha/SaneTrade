@@ -61,10 +61,11 @@ export function DataCenter({ token, owner = false }: { token: string; owner?: bo
     {busy && <p role="status">در حال بررسی فراداده</p>}
     {message && <p role="alert">{message}</p>}
     {research && <div className="scroll-table"><table>
-      <caption>آرشیو پژوهشی · <bdi>UNVERIFIED_DST</bdi></caption>
-      <thead><tr><th>مجموعه</th><th>پروندهٔ معتبر</th><th>ردشده</th><th>کندل</th><th>فاصلهٔ داخل پرونده</th></tr></thead>
+      <caption>دادهٔ پژوهشی · <bdi>RESEARCH_UNVERIFIED · UNVERIFIED_DST</bdi></caption>
+      <thead><tr><th>مجموعه</th><th>روزهای دارای داده به ساعت بروکر</th><th>ردشده</th><th>کندل</th><th>فاصلهٔ داخل پرونده</th></tr></thead>
       <tbody>{research.map(item => <tr key={item.dataset}>
-        <th scope="row"><bdi>{item.dataset}</bdi></th><td>{item.valid_snapshots}</td>
+        <th scope="row"><bdi>{item.dataset}</bdi></th><td>{item.valid_snapshots ?
+          <details><summary>{item.valid_snapshots} روز ثبت‌شده</summary><bdi>{item.snapshot_days.join("، ")}</bdi></details> : "روز قابل استفاده یافت نشد"}</td>
         <td>{item.rejected_snapshots}</td><td>{item.candles}</td><td>{item.missing_slots_inside_snapshots}</td>
       </tr>)}</tbody>
     </table></div>}

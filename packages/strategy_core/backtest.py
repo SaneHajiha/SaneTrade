@@ -43,6 +43,13 @@ class ReplayTrade:
     filled_lots: Decimal | None = None
     rejection: FillRejection | None = None
     initial_risk_cash: Decimal | None = None
+    stop_ticks: Decimal | None = None
+    target_ticks: Decimal | None = None
+    gross_cash: Decimal | None = None
+    spread_cash: Decimal | None = None
+    commission_cash: Decimal | None = None
+    slippage_cash: Decimal | None = None
+    swap_cash_delta: Decimal | None = None
 
 
 @dataclass(frozen=True)
@@ -223,6 +230,13 @@ def _exit(
             mae_ticks=-adverse,
             filled_lots=lots,
             initial_risk_cash=initial_risk,
+            stop_ticks=plan.stop_ticks,
+            target_ticks=plan.target_ticks,
+            gross_cash=cost.net_cash + cost.total_cost_cash,
+            spread_cash=cost.spread_cash,
+            commission_cash=cost.commission_cash,
+            slippage_cash=cost.slippage_cash + grid_cost,
+            swap_cash_delta=cost.swap_cash_delta,
         )
     return ReplayTrade(
         plan.signal.breakout_id,
@@ -234,6 +248,8 @@ def _exit(
         mae_ticks=-adverse,
         filled_lots=lots,
         initial_risk_cash=initial_risk,
+        stop_ticks=plan.stop_ticks,
+        target_ticks=plan.target_ticks,
     )
 
 

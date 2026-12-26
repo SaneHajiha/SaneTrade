@@ -44,6 +44,7 @@ jobs:
           make ci
           # Local ephemeral auth, schema and charts. Never upload login or enrollment screens.
           SANETRADE_REPLAY_SHOTS="$RUNNER_TEMP/sanetrade-replay" uv run --locked python -m tools.verify_workspace_browser
+          SANETRADE_BROWSER_WORKER_ONLY=1 uv run --locked python -m tools.verify_workspace_browser
           SANETRADE_SCREEN_DIR="$RUNNER_TEMP/sanetrade-layout" SANETRADE_CHECK_LAYOUT=1 uv run --locked python -m tools.verify_workspace_browser
       - name: Create manifest
         if: always() && hashFiles('evidence/G0-E/ci-results.json') != ''

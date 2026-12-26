@@ -30,6 +30,11 @@ from packages.strategy_core.research_rules import (
 from packages.strategy_core.rule_experiment import RuleExperiment, RuleReport, run_experiment
 from packages.strategy_core.synthetic_workspace import simulate
 from services.api import optuna_pilot, paper, research_jobs
+from services.api.archive_short_scan import (
+    ArchiveShortReport,
+    ArchiveShortRequest,
+    archive_short_scan,
+)
 from services.api.audit import append_event
 from services.api.auth import Auth
 from services.api.history_replay import HistoryReport, HistoryRequest, history
@@ -37,6 +42,7 @@ from services.api.managed_auth import Permission
 from services.api.owner_chart import ChartSnapshot, Dataset, Frame, chart
 from services.api.owner_fixtures import OwnerFixture, ReviewedFixture, list_fixtures, save_fixture
 from services.api.owner_study import OwnerStudy, OwnerStudyReport, execute_owner_study
+from services.api.report_xlsx import SPEC, Cell, workbook
 from services.api.settings import Settings
 from services.api.workspace_advisory import (
     CouncilRequest,
@@ -227,6 +233,19 @@ def owner_workshop(request: Request) -> FileResponse:
         media_type="application/octet-stream",
         headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
     )
+
+
+@router.post("/archive-short-scan", response_model=ArchiveShortReport)
+def owner_archive_scan(request: Request, body: ArchiveShortRequest) -> ArchiveShortReport:
+    if getattr(request.state, "verified_role", None) != "owner" or _member(request):
+        raise HTTPException(403, "workspace_forbidden")
+    root: Path | None = request.app.state.settings.owner_research_chart_root
+    if root is None:
+        raise HTTPException(503, "research_chart_unconfigured")
+    try:
+        return archive_short_scan(root, body)
+    except (OSError, ValueError) as exc:
+        raise HTTPException(422, "research_history_invalid") from exc
 
 
 @router.get("/strategies", response_model=list[Version])
@@ -524,12 +543,14 @@ def owner_study_report(request: Request, key: UUID) -> OwnerStudyReport:
 
 
 @router.get("/runs/{key}/report/{kind}", response_class=Response)
-def run_report(request: Request, key: UUID, kind: Literal["json", "csv"]) -> Response:
+def run_report(request: Request, key: UUID, kind: Literal["json", "csv", "xlsx"]) -> Response:
     with _engine(request, READERS, {*MODE_READ.values(), *MODE_EXECUTE.values()}).connect() as conn:
         result = _find(conn, key, owner=_owner(request))
         _engine(request, READERS, {MODE_READ[result.mode], MODE_EXECUTE[result.mode]})
         if result.sampler == "owner_replay" and result.status == "done":
             return _owner_download(key, kind, _owner_report(conn, key))
+    if kind == "xlsx":
+        raise HTTPException(409, "spreadsheet_requires_owner_study")
     if result.status != "done" or result.best is None:
         raise HTTPException(409, "run_result_unavailable")
     report = result.model_dump(mode="json")
@@ -578,16 +599,16 @@ def run_report(request: Request, key: UUID, kind: Literal["json", "csv"]) -> Res
     return Response("\ufeff" + stream.getvalue(), media_type="text/csv", headers=headers)
 
 
-def _owner_download(key: UUID, kind: Literal["json", "csv"], report: OwnerStudyReport) -> Response:
+def _owner_download(
+    key: UUID, kind: Literal["json", "csv", "xlsx"], report: OwnerStudyReport
+) -> Response:
     headers = {
         "Content-Disposition": f'attachment; filename="sanetrade-research-{key}.{kind}"',
         "Cache-Control": "no-store",
     }
     if kind == "json":
         return Response(report.model_dump_json(), media_type="application/json", headers=headers)
-    stream = io.StringIO()
-    writer = csv.writer(stream)
-    writer.writerow(
+    rows: list[list[Cell]] = [
         [
             "portfolio",
             "provenance",
@@ -601,11 +622,13 @@ def _owner_download(key: UUID, kind: Literal["json", "csv"], report: OwnerStudyR
             "total_cost",
             "MFE",
             "MAE",
-        ]
-    )
+            "stop_ticks",
+            "target_ticks",
+        ],
+    ]
     for row in report.portfolios:
         for trade in row.trades:
-            writer.writerow(
+            rows.append(
                 [
                     row.variant,
                     report.provenance,
@@ -619,8 +642,45 @@ def _owner_download(key: UUID, kind: Literal["json", "csv"], report: OwnerStudyR
                     trade.total_cost_cash,
                     trade.mfe_ticks,
                     trade.mae_ticks,
+                    trade.stop_ticks,
+                    trade.target_ticks,
                 ]
             )
+    if kind == "xlsx":
+        summaries: list[list[Cell]] = [
+            [
+                "portfolio",
+                "provenance",
+                "costs",
+                "settled",
+                "gross_cash",
+                "net_cash",
+                "profit_factor",
+                "realized_drawdown",
+                "busy",
+            ]
+        ]
+        summaries.extend(
+            [
+                row.variant,
+                report.provenance,
+                report.costs,
+                row.settled,
+                row.gross_pnl,
+                row.net_profit,
+                row.profit_factor,
+                row.max_realized_drawdown,
+                row.busy,
+            ]
+            for row in report.portfolios
+        )
+        return Response(
+            workbook([("Summary", summaries), ("Trades", rows)]),
+            media_type=f"{SPEC}.sheet",
+            headers=headers,
+        )
+    stream = io.StringIO()
+    csv.writer(stream).writerows(rows)
     return Response("\ufeff" + stream.getvalue(), media_type="text/csv", headers=headers)
 
 
