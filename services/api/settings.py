@@ -31,6 +31,9 @@ class Settings(BaseSettings):
     auth_counter_file: Path | None = Field(default=None, exclude=True, repr=False)
     production_sessions: bool = False
     managed_accounts: bool = False
+    research_worker_only: bool = False
+    production_optuna_enabled: bool = False
+    owner_workshop_file: Path | None = None
 
     def connection_url(self) -> str | URL | None:
         if self.database_url is not None:

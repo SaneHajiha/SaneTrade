@@ -58,6 +58,7 @@ def replay_owner_portfolios(
     account: ResearchAccount,
     smoothing: Literal["sma_tr", "wilder"],
     observed_through: datetime | None = None,
+    research_sizing: bool = False,
 ) -> OwnerReplay:
     if not feed.data_use_approved or feed.provenance == "UNVERIFIED_DST":
         raise ValueError("Feed is not admitted for comparative replay")
@@ -67,7 +68,7 @@ def replay_owner_portfolios(
         c not in "0123456789abcdef" for c in feed.source_sha256
     ):
         raise ValueError("Replay feed requires a source SHA-256")
-    if account.lots != Decimal("0.01"):
+    if account.lots != Decimal("0.01") and not (research_sizing and feed.provenance == "SYNTHETIC"):
         raise ValueError("Owner replay requires a 0.01-lot portfolio")
     if account.venue is not None:
         venue_size = account.venue.volume(account.lots)

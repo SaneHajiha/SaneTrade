@@ -7,11 +7,12 @@ import json
 import subprocess
 from datetime import UTC, date, datetime
 from decimal import Decimal
+from pathlib import Path
 from typing import Literal, cast
 from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import Response
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
 from sqlalchemy import Connection, Engine, text
 from sqlalchemy.exc import SQLAlchemyError
@@ -35,6 +36,7 @@ from services.api.history_replay import HistoryReport, HistoryRequest, history
 from services.api.managed_auth import Permission
 from services.api.owner_chart import ChartSnapshot, Dataset, Frame, chart
 from services.api.owner_fixtures import OwnerFixture, ReviewedFixture, list_fixtures, save_fixture
+from services.api.owner_study import OwnerStudy, OwnerStudyReport, execute_owner_study
 from services.api.settings import Settings
 from services.api.workspace_advisory import (
     CouncilRequest,
@@ -56,6 +58,7 @@ router = APIRouter(prefix="/v1/workspace")
 WRITERS = {"owner", "researcher"}
 READERS = WRITERS | {"viewer", "operator"}
 type Mode = Literal["replay", "grid"]
+type Sampler = Literal["sequential", "optuna_grid", "optuna_rules", "owner_replay"]
 MODE_READ: dict[Mode, Permission] = {"replay": "backtest", "grid": "optimization"}
 MODE_EXECUTE: dict[Mode, Permission] = {
     "replay": "backtest_execute",
@@ -91,13 +94,19 @@ class RunRequest(BaseModel):
     id: UUID
     strategy_id: UUID
     mode: Literal["replay", "grid"]
-    sampler: Literal["sequential", "optuna_grid", "optuna_rules"] = "sequential"
+    sampler: Sampler = "sequential"
     experiment: RuleExperiment | None = None
+    owner_study: OwnerStudy | None = None
     seed: int = Field(ge=0, le=2**31 - 1)
     candidates: int = Field(ge=1, le=1000)
 
     @model_validator(mode="after")
     def replay_size(self) -> "RunRequest":
+        if self.sampler == "owner_replay":
+            if self.mode != "replay" or self.candidates != 1 or self.owner_study is None:
+                raise ValueError("The owner study is one explicitly configured replay")
+        elif self.owner_study is not None:
+            raise ValueError("Unexpected owner study parameters")
         if self.sampler == "optuna_rules":
             if self.mode != "grid" or self.candidates != 20 or self.experiment is None:
                 raise ValueError("Rule trials require an explicit tape and full grid")
@@ -154,7 +163,8 @@ class Run(BaseModel):
     id: UUID
     strategy_id: UUID
     mode: Literal["replay", "grid"]
-    sampler: Literal["sequential", "optuna_grid", "optuna_rules"] = "sequential"
+    sampler: Sampler = "sequential"
+    owner_study: OwnerStudy | None = None
     status: Literal["queued", "running", "cancelled", "failed", "done"]
     seed: int
     position: int
@@ -166,6 +176,7 @@ class Run(BaseModel):
 class PilotAvailability(BaseModel):
     grid: bool
     rules: bool
+    worker_only: bool = False
 
 
 class AuditRow(BaseModel):
@@ -201,6 +212,21 @@ def _engine(
     if database is None:
         raise HTTPException(503, "database_unconfigured")
     return database
+
+
+@router.get("/owner-workshop", response_class=FileResponse, include_in_schema=False)
+def owner_workshop(request: Request) -> FileResponse:
+    if getattr(request.state, "verified_role", None) != "owner" or _member(request):
+        raise HTTPException(403, "workspace_forbidden")
+    file: Path | None = request.app.state.settings.owner_workshop_file
+    if file is None or not file.is_file() or file.is_symlink() or file.stat().st_size > 1_000_000:
+        raise HTTPException(404, "owner_workshop_unavailable")
+    return FileResponse(
+        file,
+        filename="SaneTrade-CX055.html",
+        media_type="application/octet-stream",
+        headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
+    )
 
 
 @router.get("/strategies", response_model=list[Version])
@@ -385,6 +411,7 @@ def _runs(
         text("""
             SELECT r.id,r.strategy_id,r.mode,r.candidates,j.status,j.seed,j.position,
               j.checkpoint->'best' AS best,
+              j.checkpoint->'owner_study' AS owner_study,
               COALESCE(j.checkpoint->>'sampler','sequential') AS sampler
             FROM workspace_scoped_runs r JOIN research_jobs j ON j.id=r.id
             WHERE (CAST(:id AS uuid) IS NULL OR r.id=:id)
@@ -455,7 +482,10 @@ def runs(request: Request) -> list[Run]:
 
 
 def _pilot_enabled(request: Request) -> bool:
-    return not request.app.state.settings.production_sessions and optuna_pilot.runtime() is not None
+    settings: Settings = request.app.state.settings
+    if settings.production_sessions:
+        return settings.research_worker_only and settings.production_optuna_enabled
+    return optuna_pilot.runtime() is not None
 
 
 @router.get("/runs/pilot", response_model=PilotAvailability)
@@ -468,7 +498,29 @@ def pilot_availability(request: Request) -> PilotAvailability:
     else:
         grid = rules = getattr(request.state, "verified_role", None) in WRITERS
     available = grid and _pilot_enabled(request)
-    return PilotAvailability(grid=available, rules=available and rules)
+    return PilotAvailability(
+        grid=available,
+        rules=available and rules,
+        worker_only=request.app.state.settings.research_worker_only,
+    )
+
+
+def _owner_report(conn: Connection, key: UUID) -> OwnerStudyReport:
+    report = conn.scalar(
+        text("SELECT result->'owner_report' FROM research_jobs WHERE id=:key"), {"key": key}
+    )
+    if report is None:
+        raise HTTPException(409, "run_result_unavailable")
+    return OwnerStudyReport.model_validate(report)
+
+
+@router.get("/runs/{key}/owner-report", response_model=OwnerStudyReport)
+def owner_study_report(request: Request, key: UUID) -> OwnerStudyReport:
+    with _engine(request, READERS, {"backtest", "backtest_execute"}).connect() as conn:
+        run = _find(conn, key, owner=_owner(request))
+        if run.status != "done" or run.sampler != "owner_replay":
+            raise HTTPException(409, "run_result_unavailable")
+        return _owner_report(conn, key)
 
 
 @router.get("/runs/{key}/report/{kind}", response_class=Response)
@@ -476,6 +528,8 @@ def run_report(request: Request, key: UUID, kind: Literal["json", "csv"]) -> Res
     with _engine(request, READERS, {*MODE_READ.values(), *MODE_EXECUTE.values()}).connect() as conn:
         result = _find(conn, key, owner=_owner(request))
         _engine(request, READERS, {MODE_READ[result.mode], MODE_EXECUTE[result.mode]})
+        if result.sampler == "owner_replay" and result.status == "done":
+            return _owner_download(key, kind, _owner_report(conn, key))
     if result.status != "done" or result.best is None:
         raise HTTPException(409, "run_result_unavailable")
     report = result.model_dump(mode="json")
@@ -524,6 +578,52 @@ def run_report(request: Request, key: UUID, kind: Literal["json", "csv"]) -> Res
     return Response("\ufeff" + stream.getvalue(), media_type="text/csv", headers=headers)
 
 
+def _owner_download(key: UUID, kind: Literal["json", "csv"], report: OwnerStudyReport) -> Response:
+    headers = {
+        "Content-Disposition": f'attachment; filename="sanetrade-research-{key}.{kind}"',
+        "Cache-Control": "no-store",
+    }
+    if kind == "json":
+        return Response(report.model_dump_json(), media_type="application/json", headers=headers)
+    stream = io.StringIO()
+    writer = csv.writer(stream)
+    writer.writerow(
+        [
+            "portfolio",
+            "provenance",
+            "opportunity",
+            "outcome",
+            "entry_utc",
+            "exit_utc",
+            "entry_ticks",
+            "exit_ticks",
+            "net_cash",
+            "total_cost",
+            "MFE",
+            "MAE",
+        ]
+    )
+    for row in report.portfolios:
+        for trade in row.trades:
+            writer.writerow(
+                [
+                    row.variant,
+                    report.provenance,
+                    trade.breakout_id,
+                    trade.reason,
+                    trade.entry_at,
+                    trade.exit_at,
+                    trade.fill_ticks,
+                    trade.exit_ticks,
+                    trade.net_cash,
+                    trade.total_cost_cash,
+                    trade.mfe_ticks,
+                    trade.mae_ticks,
+                ]
+            )
+    return Response("\ufeff" + stream.getvalue(), media_type="text/csv", headers=headers)
+
+
 def _rule_hash(key: UUID, seed: int, rules: ResearchRules, body: RuleExperiment) -> str:
     data = [
         "rule-grid-v1",
@@ -567,7 +667,7 @@ def submit_run(request: Request, run: RunRequest) -> Run:
         existing = _runs(conn, run.id, owner=owner, modes=(run.mode,))
         if existing:
             if any(
-                getattr(existing[0], k) != v
+                existing[0].model_dump()[k] != v
                 for k, v in run.model_dump(exclude={"experiment"}).items()
             ) or (
                 rule_hash
@@ -589,7 +689,7 @@ def submit_run(request: Request, run: RunRequest) -> Run:
             raise HTTPException(404, "strategy_missing")
         if Draft.model_validate(spec).rules is not None and not rule_hash:
             raise HTTPException(409, "rule_draft_requires_policy_runner")
-        if run.sampler != "sequential" and not _pilot_enabled(request):
+        if run.sampler in ("optuna_grid", "optuna_rules") and not _pilot_enabled(request):
             raise HTTPException(503, "pilot_unavailable")
         queued = conn.execute(
             text("""
@@ -628,6 +728,8 @@ def submit_run(request: Request, run: RunRequest) -> Run:
             initial: dict[str, object] = {"sampler": run.sampler}
             if run.experiment:
                 initial["experiment"] = run.experiment.model_dump(mode="json")
+            if run.owner_study:
+                initial["owner_study"] = run.owner_study.model_dump(mode="json")
             conn.execute(
                 text("UPDATE research_jobs SET checkpoint=CAST(:data AS jsonb) WHERE id=:id"),
                 {"data": json.dumps(initial), "id": run.id},
@@ -659,6 +761,9 @@ def _process(engine: Engine, key: UUID, *, owner: str | None = None) -> Run:
         lease = research_jobs.claim(conn, 30, job_id=key)
         if lease is None:
             raise HTTPException(409, "run_not_available")
+    if run.sampler == "owner_replay":
+        return _process_owner_study(engine, run, lease, owner=owner)
+    with engine.connect() as conn:
         draft = Draft.model_validate(
             conn.scalar(
                 text(
@@ -800,6 +905,49 @@ def _process(engine: Engine, key: UUID, *, owner: str | None = None) -> Run:
         return _find(conn, key, owner=owner)
 
 
+def _process_owner_study(
+    engine: Engine, run: Run, lease: research_jobs.ResearchLease, *, owner: str | None
+) -> Run:
+    params = run.owner_study
+    if params is None:
+        raise HTTPException(409, "owner_study_missing")
+    plan = RunRequest(
+        id=run.id,
+        strategy_id=run.strategy_id,
+        mode="replay",
+        sampler="owner_replay",
+        seed=run.seed,
+        candidates=1,
+        owner_study=params,
+    )
+    identity = hashlib.sha256(
+        ("synthetic-workspace-v1:" + plan.model_dump_json(exclude={"id"})).encode()
+    ).hexdigest()
+    with engine.begin() as conn:
+        if identity != lease.input_sha256:
+            if not research_jobs.finish(conn, lease, {"reason": "input_drift"}, "failed"):
+                raise HTTPException(409, "run_lease_expired")
+            return _find(conn, run.id, owner=owner)
+    report = execute_owner_study(run.strategy_id, params, run.seed)
+    with engine.begin() as conn:
+        if not research_jobs.checkpoint(conn, lease, 1, lease.checkpoint, lease_seconds=30):
+            raise HTTPException(409, "run_lease_expired")
+        if not research_jobs.finish(
+            conn, lease, {"owner_report": report.model_dump(mode="json")}, "done"
+        ):
+            raise HTTPException(409, "run_lease_expired")
+        append_event(
+            conn,
+            "workspace.run.owner_replay",
+            {
+                "id": str(run.id),
+                "input_sha256": identity,
+                "provenance": report.provenance,
+            },
+        )
+        return _find(conn, run.id, owner=owner)
+
+
 @router.post("/runs/{key}/{action}", response_model=Run)
 def act(
     request: Request,
@@ -815,6 +963,8 @@ def act(
         if run.sampler == "optuna_rules" and action != "cancel":
             _engine(request, WRITERS, {"backtest_execute"})
         if action == "process":
+            if request.app.state.settings.research_worker_only:
+                raise HTTPException(409, "research_worker_only")
             return _process(engine, key, owner=owner)
         with engine.begin() as conn:
             transition = research_jobs.cancel if action == "cancel" else research_jobs.resume

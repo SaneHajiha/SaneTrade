@@ -845,6 +845,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/workspace/runs/{key}/owner-report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Owner Study Report */
+        get: operations["owner_study_report_v1_workspace_runs__key__owner_report_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/workspace/runs/{key}/report/{kind}": {
         parameters: {
             query?: never;
@@ -1904,6 +1921,153 @@ export interface components {
              */
             timeframe: "M1" | "M15" | "H1" | "H4";
         };
+        /** OwnerStudy */
+        "OwnerStudy-Input": {
+            /**
+             * Account
+             * @default XCHIEF_DEMO_SCENARIO
+             * @constant
+             */
+            account: "XCHIEF_DEMO_SCENARIO";
+            /**
+             * Broker
+             * @default xChief
+             * @constant
+             */
+            broker: "xChief";
+            /** Capital */
+            capital: number | string;
+            /** Commission Per Lot Side */
+            commission_per_lot_side: number | string;
+            /**
+             * Currency
+             * @default USD
+             * @constant
+             */
+            currency: "USD";
+            /**
+             * Lots
+             * @default 0.01
+             */
+            lots: number | string;
+            /** Slippage Ticks */
+            slippage_ticks: number;
+            /**
+             * Smoothing
+             * @enum {string}
+             */
+            smoothing: "sma_tr" | "wilder";
+            /** Spread Ticks */
+            spread_ticks: number;
+            /**
+             * Start
+             * Format: date
+             */
+            start: string;
+            /**
+             * Symbol
+             * @default XAUUSD.p
+             * @constant
+             */
+            symbol: "XAUUSD.p";
+            /**
+             * Timeframe
+             * @default H4
+             * @constant
+             */
+            timeframe: "H4";
+        };
+        /** OwnerStudy */
+        "OwnerStudy-Output": {
+            /**
+             * Account
+             * @default XCHIEF_DEMO_SCENARIO
+             * @constant
+             */
+            account: "XCHIEF_DEMO_SCENARIO";
+            /**
+             * Broker
+             * @default xChief
+             * @constant
+             */
+            broker: "xChief";
+            /** Capital */
+            capital: string;
+            /** Commission Per Lot Side */
+            commission_per_lot_side: string;
+            /**
+             * Currency
+             * @default USD
+             * @constant
+             */
+            currency: "USD";
+            /**
+             * Lots
+             * @default 0.01
+             */
+            lots: string;
+            /** Slippage Ticks */
+            slippage_ticks: number;
+            /**
+             * Smoothing
+             * @enum {string}
+             */
+            smoothing: "sma_tr" | "wilder";
+            /** Spread Ticks */
+            spread_ticks: number;
+            /**
+             * Start
+             * Format: date
+             */
+            start: string;
+            /**
+             * Symbol
+             * @default XAUUSD.p
+             * @constant
+             */
+            symbol: "XAUUSD.p";
+            /**
+             * Timeframe
+             * @default H4
+             * @constant
+             */
+            timeframe: "H4";
+        };
+        /** OwnerStudyReport */
+        OwnerStudyReport: {
+            /**
+             * Costs
+             * @default HYPOTHETICAL
+             * @constant
+             */
+            costs: "HYPOTHETICAL";
+            parameters: components["schemas"]["OwnerStudy-Output"];
+            /**
+             * Policy
+             * @default OWNER_1C_2C_RESEARCH
+             * @constant
+             */
+            policy: "OWNER_1C_2C_RESEARCH";
+            /** Portfolios */
+            portfolios: components["schemas"]["PortfolioSummary"][];
+            /**
+             * Provenance
+             * @default SYNTHETIC
+             * @constant
+             */
+            provenance: "SYNTHETIC";
+            /** Source Sha256 */
+            source_sha256: string;
+            /**
+             * Strategy Id
+             * Format: uuid
+             */
+            strategy_id: string;
+            /** Unavailable */
+            unavailable: {
+                [key: string]: string;
+            };
+        };
         /** @enum {string} */
         Panel: "live" | "research";
         /** PaperInput */
@@ -1974,6 +2138,11 @@ export interface components {
             grid: boolean;
             /** Rules */
             rules: boolean;
+            /**
+             * Worker Only
+             * @default false
+             */
+            worker_only: boolean;
         };
         /** @enum {string} */
         Portfolio: "FIXED" | "ATR" | "ATR_A" | "ATR_B";
@@ -1989,6 +2158,52 @@ export interface components {
             reason: string;
             /** Total Cost Cash */
             total_cost_cash: string | null;
+        };
+        /** PortfolioSummary */
+        PortfolioSummary: {
+            /** Balance */
+            balance: components["schemas"]["SettledBalance"][];
+            /** Busy */
+            busy: number;
+            /** Expectancy */
+            expectancy: string | null;
+            /** Gross Profit */
+            gross_profit: string | null;
+            /** Longs */
+            longs: number;
+            /** Losses */
+            losses: number;
+            /** Max Realized Drawdown */
+            max_realized_drawdown: string | null;
+            /** Mean Holding Seconds */
+            mean_holding_seconds: string | null;
+            /** Mean Loss */
+            mean_loss: string | null;
+            /** Mean Mae Ticks */
+            mean_mae_ticks: string | null;
+            /** Mean Mfe Ticks */
+            mean_mfe_ticks: string | null;
+            /** Mean Profit */
+            mean_profit: string | null;
+            /** Net Profit */
+            net_profit: string | null;
+            /** Opportunities */
+            opportunities: number;
+            /** Profit Factor */
+            profit_factor: string | null;
+            /** Settled */
+            settled: number;
+            /** Shorts */
+            shorts: number;
+            /** Total Cost */
+            total_cost: string | null;
+            /** Trades */
+            trades: components["schemas"]["ReplayTrade"][];
+            variant: components["schemas"]["Variant"];
+            /** Win Rate */
+            win_rate: string | null;
+            /** Wins */
+            wins: number;
         };
         ProbabilityReadiness: components["schemas"]["NoProbability"] | components["schemas"]["HistoricalFrequency"] | components["schemas"]["ModelProbability"];
         /** Problem */
@@ -2496,6 +2711,7 @@ export interface components {
              * @enum {string}
              */
             mode: "replay" | "grid";
+            owner_study?: components["schemas"]["OwnerStudy-Output"] | null;
             /** Position */
             position: number;
             /**
@@ -2504,12 +2720,8 @@ export interface components {
              * @constant
              */
             provenance: "SYNTHETIC";
-            /**
-             * Sampler
-             * @default sequential
-             * @enum {string}
-             */
-            sampler: "sequential" | "optuna_grid" | "optuna_rules";
+            /** @default sequential */
+            sampler: components["schemas"]["Sampler"];
             /** Seed */
             seed: number;
             /**
@@ -2538,12 +2750,9 @@ export interface components {
              * @enum {string}
              */
             mode: "replay" | "grid";
-            /**
-             * Sampler
-             * @default sequential
-             * @enum {string}
-             */
-            sampler: "sequential" | "optuna_grid" | "optuna_rules";
+            owner_study?: components["schemas"]["OwnerStudy-Input"] | null;
+            /** @default sequential */
+            sampler: components["schemas"]["Sampler"];
             /** Seed */
             seed: number;
             /**
@@ -2552,6 +2761,8 @@ export interface components {
              */
             strategy_id: string;
         };
+        /** @enum {string} */
+        Sampler: "sequential" | "optuna_grid" | "optuna_rules" | "owner_replay";
         /** Score */
         Score: {
             atr?: components["schemas"]["PortfolioMetrics"] | null;
@@ -2590,6 +2801,18 @@ export interface components {
             production: boolean;
             /** Role */
             role?: string | null;
+        };
+        /** SettledBalance */
+        SettledBalance: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Balance */
+            balance: string;
+            /** Drawdown */
+            drawdown: string;
         };
         /** @enum {string} */
         Side: "LONG" | "SHORT";
@@ -2781,6 +3004,8 @@ export interface components {
             /** Error Type */
             type: string;
         };
+        /** @enum {string} */
+        Variant: "FIXED" | "ATR_A" | "ATR_B";
         /** Version */
         Version: {
             /** Atr Ticks */
@@ -4478,6 +4703,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Landscape"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    owner_study_report_v1_workspace_runs__key__owner_report_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnerStudyReport"];
                 };
             };
             /** @description Validation Error */

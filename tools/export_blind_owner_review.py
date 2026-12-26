@@ -30,7 +30,9 @@ def main() -> None:
     cli.add_argument("output", type=Path, nargs="?")
     cli.add_argument("--h1-source", action="append", type=Path, default=[])
     cli.add_argument("--validate-notes", type=Path)
-    cli.add_argument("--archive-pr12", action="store_true", help="Validate the archived array format")
+    cli.add_argument(
+        "--archive-pr12", action="store_true", help="Validate the archived array format"
+    )
     args = cli.parse_args()
     if (args.validate_notes is None) == (args.output is None):
         cli.error("Choose either an HTML output or --validate-notes")

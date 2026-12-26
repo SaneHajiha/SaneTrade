@@ -130,9 +130,11 @@ def build_review_cuts(
         cutoff = sample[-1][0].time
         earlier = observations[max(0, offset - CONTEXT) : offset]
         # A nearby archive can include a weekend. An unrelated archive months away is not context.
-        context = earlier if archive_pr12 else [
-            row for row in earlier if display[0].time - row[0].time <= 72 * HOUR
-        ]
+        context = (
+            earlier
+            if archive_pr12
+            else [row for row in earlier if display[0].time - row[0].time <= 72 * HOUR]
+        )
         lineage = context + sample
         matched: list[Hour] = []
         for parent, _, sources in sample[:-1]:

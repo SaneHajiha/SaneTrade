@@ -29,6 +29,8 @@ services:
       SANETRADE_AUTH_FILE: /run/secrets/production_auth
       SANETRADE_AUTH_COUNTER_FILE: /auth-state/counters.sqlite3
       SANETRADE_MANAGED_ACCOUNTS: ${SANETRADE_MANAGED_ACCOUNTS:-false}
+      SANETRADE_RESEARCH_WORKER_ONLY: "${SANETRADE_RESEARCH_WORKER_ONLY:-false}"
+      SANETRADE_PRODUCTION_OPTUNA_ENABLED: "${SANETRADE_PRODUCTION_OPTUNA_ENABLED:-false}"
       SANETRADE_CAPTURE_STATUS_FILE: /capture/status.json
       SANETRADE_OWNER_RESEARCH_CHART_ROOT: /research-charts
     secrets: [production_password, production_auth]
@@ -65,6 +67,29 @@ services:
       interval: 5s
       timeout: 3s
       retries: 12
+  researcher:
+    profiles: [research]
+    image: sanetrade-research-release:${SANETRADE_REVISION:?Specify the tested development release}
+    command: ["/app/.venv/bin/python", "-m", "services.api.research_worker"]
+    user: "10001:10001"
+    environment:
+      SANETRADE_DB_HOST: db
+      SANETRADE_DB_PORT: "5432"
+      SANETRADE_DB_NAME: ${SANETRADE_PRODUCTION_DB_NAME:-sanetrade}
+      SANETRADE_DB_PASSWORD_FILE: /run/secrets/production_password
+      SANETRADE_RESEARCH_PYTHON: /opt/pilot/bin/python
+      OPENBLAS_NUM_THREADS: "1"
+      OMP_NUM_THREADS: "1"
+    secrets: [production_password]
+    networks: [production_database]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs: ["/tmp:size=32m,mode=1777,noexec,nosuid,nodev"]
+    cpus: 0.6
+    mem_limit: 384m
+    pids_limit: 32
+    restart: unless-stopped
 networks:
   production_database:
     internal: true

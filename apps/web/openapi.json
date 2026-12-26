@@ -2446,6 +2446,256 @@
         "title": "OwnerFixture",
         "type": "object"
       },
+      "OwnerStudy-Input": {
+        "additionalProperties": false,
+        "properties": {
+          "account": {
+            "const": "XCHIEF_DEMO_SCENARIO",
+            "default": "XCHIEF_DEMO_SCENARIO",
+            "title": "Account",
+            "type": "string"
+          },
+          "broker": {
+            "const": "xChief",
+            "default": "xChief",
+            "title": "Broker",
+            "type": "string"
+          },
+          "capital": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 10000000.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Capital"
+          },
+          "commission_per_lot_side": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Commission Per Lot Side"
+          },
+          "currency": {
+            "const": "USD",
+            "default": "USD",
+            "title": "Currency",
+            "type": "string"
+          },
+          "lots": {
+            "anyOf": [
+              {
+                "maximum": 0.1,
+                "minimum": 0.01,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "default": "0.01",
+            "title": "Lots"
+          },
+          "slippage_ticks": {
+            "maximum": 20.0,
+            "minimum": 0.0,
+            "title": "Slippage Ticks",
+            "type": "integer"
+          },
+          "smoothing": {
+            "enum": [
+              "sma_tr",
+              "wilder"
+            ],
+            "title": "Smoothing",
+            "type": "string"
+          },
+          "spread_ticks": {
+            "maximum": 50.0,
+            "minimum": 0.0,
+            "title": "Spread Ticks",
+            "type": "integer"
+          },
+          "start": {
+            "format": "date",
+            "title": "Start",
+            "type": "string"
+          },
+          "symbol": {
+            "const": "XAUUSD.p",
+            "default": "XAUUSD.p",
+            "title": "Symbol",
+            "type": "string"
+          },
+          "timeframe": {
+            "const": "H4",
+            "default": "H4",
+            "title": "Timeframe",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start",
+          "capital",
+          "spread_ticks",
+          "commission_per_lot_side",
+          "slippage_ticks",
+          "smoothing"
+        ],
+        "title": "OwnerStudy",
+        "type": "object"
+      },
+      "OwnerStudy-Output": {
+        "additionalProperties": false,
+        "properties": {
+          "account": {
+            "const": "XCHIEF_DEMO_SCENARIO",
+            "default": "XCHIEF_DEMO_SCENARIO",
+            "title": "Account",
+            "type": "string"
+          },
+          "broker": {
+            "const": "xChief",
+            "default": "xChief",
+            "title": "Broker",
+            "type": "string"
+          },
+          "capital": {
+            "title": "Capital",
+            "type": "string"
+          },
+          "commission_per_lot_side": {
+            "title": "Commission Per Lot Side",
+            "type": "string"
+          },
+          "currency": {
+            "const": "USD",
+            "default": "USD",
+            "title": "Currency",
+            "type": "string"
+          },
+          "lots": {
+            "default": "0.01",
+            "title": "Lots",
+            "type": "string"
+          },
+          "slippage_ticks": {
+            "maximum": 20.0,
+            "minimum": 0.0,
+            "title": "Slippage Ticks",
+            "type": "integer"
+          },
+          "smoothing": {
+            "enum": [
+              "sma_tr",
+              "wilder"
+            ],
+            "title": "Smoothing",
+            "type": "string"
+          },
+          "spread_ticks": {
+            "maximum": 50.0,
+            "minimum": 0.0,
+            "title": "Spread Ticks",
+            "type": "integer"
+          },
+          "start": {
+            "format": "date",
+            "title": "Start",
+            "type": "string"
+          },
+          "symbol": {
+            "const": "XAUUSD.p",
+            "default": "XAUUSD.p",
+            "title": "Symbol",
+            "type": "string"
+          },
+          "timeframe": {
+            "const": "H4",
+            "default": "H4",
+            "title": "Timeframe",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start",
+          "capital",
+          "spread_ticks",
+          "commission_per_lot_side",
+          "slippage_ticks",
+          "smoothing"
+        ],
+        "title": "OwnerStudy",
+        "type": "object"
+      },
+      "OwnerStudyReport": {
+        "properties": {
+          "costs": {
+            "const": "HYPOTHETICAL",
+            "default": "HYPOTHETICAL",
+            "title": "Costs",
+            "type": "string"
+          },
+          "parameters": {
+            "$ref": "#/components/schemas/OwnerStudy-Output"
+          },
+          "policy": {
+            "const": "OWNER_1C_2C_RESEARCH",
+            "default": "OWNER_1C_2C_RESEARCH",
+            "title": "Policy",
+            "type": "string"
+          },
+          "portfolios": {
+            "items": {
+              "$ref": "#/components/schemas/PortfolioSummary"
+            },
+            "title": "Portfolios",
+            "type": "array"
+          },
+          "provenance": {
+            "const": "SYNTHETIC",
+            "default": "SYNTHETIC",
+            "title": "Provenance",
+            "type": "string"
+          },
+          "source_sha256": {
+            "title": "Source Sha256",
+            "type": "string"
+          },
+          "strategy_id": {
+            "format": "uuid",
+            "title": "Strategy Id",
+            "type": "string"
+          },
+          "unavailable": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Unavailable",
+            "type": "object"
+          }
+        },
+        "required": [
+          "strategy_id",
+          "parameters",
+          "source_sha256",
+          "portfolios",
+          "unavailable"
+        ],
+        "title": "OwnerStudyReport",
+        "type": "object"
+      },
       "Panel": {
         "enum": [
           "live",
@@ -2608,6 +2858,11 @@
           "rules": {
             "title": "Rules",
             "type": "boolean"
+          },
+          "worker_only": {
+            "default": false,
+            "title": "Worker Only",
+            "type": "boolean"
           }
         },
         "required": [
@@ -2685,6 +2940,213 @@
           "mae_ticks"
         ],
         "title": "PortfolioMetrics",
+        "type": "object"
+      },
+      "PortfolioSummary": {
+        "properties": {
+          "balance": {
+            "items": {
+              "$ref": "#/components/schemas/SettledBalance"
+            },
+            "title": "Balance",
+            "type": "array"
+          },
+          "busy": {
+            "title": "Busy",
+            "type": "integer"
+          },
+          "expectancy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expectancy"
+          },
+          "gross_profit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gross Profit"
+          },
+          "longs": {
+            "title": "Longs",
+            "type": "integer"
+          },
+          "losses": {
+            "title": "Losses",
+            "type": "integer"
+          },
+          "max_realized_drawdown": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Realized Drawdown"
+          },
+          "mean_holding_seconds": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean Holding Seconds"
+          },
+          "mean_loss": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean Loss"
+          },
+          "mean_mae_ticks": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean Mae Ticks"
+          },
+          "mean_mfe_ticks": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean Mfe Ticks"
+          },
+          "mean_profit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean Profit"
+          },
+          "net_profit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net Profit"
+          },
+          "opportunities": {
+            "title": "Opportunities",
+            "type": "integer"
+          },
+          "profit_factor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profit Factor"
+          },
+          "settled": {
+            "title": "Settled",
+            "type": "integer"
+          },
+          "shorts": {
+            "title": "Shorts",
+            "type": "integer"
+          },
+          "total_cost": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Cost"
+          },
+          "trades": {
+            "items": {
+              "$ref": "#/components/schemas/ReplayTrade"
+            },
+            "title": "Trades",
+            "type": "array"
+          },
+          "variant": {
+            "$ref": "#/components/schemas/Variant"
+          },
+          "win_rate": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Win Rate"
+          },
+          "wins": {
+            "title": "Wins",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "variant",
+          "opportunities",
+          "busy",
+          "settled",
+          "longs",
+          "shorts",
+          "wins",
+          "losses",
+          "win_rate",
+          "gross_profit",
+          "net_profit",
+          "profit_factor",
+          "expectancy",
+          "mean_profit",
+          "mean_loss",
+          "max_realized_drawdown",
+          "total_cost",
+          "mean_mfe_ticks",
+          "mean_mae_ticks",
+          "mean_holding_seconds",
+          "balance",
+          "trades"
+        ],
+        "title": "PortfolioSummary",
         "type": "object"
       },
       "ProbabilityReadiness": {
@@ -4062,6 +4524,16 @@
             "title": "Mode",
             "type": "string"
           },
+          "owner_study": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OwnerStudy-Output"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "position": {
             "title": "Position",
             "type": "integer"
@@ -4073,14 +4545,8 @@
             "type": "string"
           },
           "sampler": {
-            "default": "sequential",
-            "enum": [
-              "sequential",
-              "optuna_grid",
-              "optuna_rules"
-            ],
-            "title": "Sampler",
-            "type": "string"
+            "$ref": "#/components/schemas/Sampler",
+            "default": "sequential"
           },
           "seed": {
             "title": "Seed",
@@ -4148,15 +4614,19 @@
             "title": "Mode",
             "type": "string"
           },
+          "owner_study": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OwnerStudy-Input"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "sampler": {
-            "default": "sequential",
-            "enum": [
-              "sequential",
-              "optuna_grid",
-              "optuna_rules"
-            ],
-            "title": "Sampler",
-            "type": "string"
+            "$ref": "#/components/schemas/Sampler",
+            "default": "sequential"
           },
           "seed": {
             "maximum": 2147483647.0,
@@ -4179,6 +4649,15 @@
         ],
         "title": "RunRequest",
         "type": "object"
+      },
+      "Sampler": {
+        "enum": [
+          "sequential",
+          "optuna_grid",
+          "optuna_rules",
+          "owner_replay"
+        ],
+        "type": "string"
       },
       "Score": {
         "properties": {
@@ -4322,6 +4801,30 @@
           "production"
         ],
         "title": "SessionStatus",
+        "type": "object"
+      },
+      "SettledBalance": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "balance": {
+            "title": "Balance",
+            "type": "string"
+          },
+          "drawdown": {
+            "title": "Drawdown",
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "balance",
+          "drawdown"
+        ],
+        "title": "SettledBalance",
         "type": "object"
       },
       "Side": {
@@ -4757,6 +5260,14 @@
         ],
         "title": "ValidationError",
         "type": "object"
+      },
+      "Variant": {
+        "enum": [
+          "FIXED",
+          "ATR_A",
+          "ATR_B"
+        ],
+        "type": "string"
       },
       "Version": {
         "additionalProperties": false,
@@ -7007,6 +7518,46 @@
           }
         },
         "summary": "Landscape"
+      }
+    },
+    "/v1/workspace/runs/{key}/owner-report": {
+      "get": {
+        "operationId": "owner_study_report_v1_workspace_runs__key__owner_report_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnerStudyReport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Owner Study Report"
       }
     },
     "/v1/workspace/runs/{key}/report/{kind}": {

@@ -1,0 +1,11 @@
+services:
+  panel:
+    environment:
+      SANETRADE_OWNER_WORKSHOP_FILE: /owner-workshop/review.html
+    volumes:
+      - type: bind
+        source: ${SANETRADE_PRODUCTION_WORKSHOP:?Specify the private CX-055 export}
+        target: /owner-workshop/review.html
+        read_only: true
+        bind:
+          create_host_path: false
