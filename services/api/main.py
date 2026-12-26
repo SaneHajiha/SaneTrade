@@ -79,7 +79,9 @@ def _scoped_research(path: str, method: str) -> bool:
     identifier = r"[a-fA-F0-9-]{36}"
     if method == "GET":
         return (
-            fullmatch(rf"/v1/workspace/runs/{identifier}/(report/(csv|json)|landscape)", path)
+            fullmatch(
+                rf"/v1/workspace/runs/{identifier}/(report/(csv|json)|landscape|owner-report)", path
+            )
             is not None
         )
     return (
