@@ -43,6 +43,11 @@ function validPrice(raw) {
     && Number(raw) > 0 && Number(raw) <= 1000000;
 }
 
+function asciiPrice(raw) {
+  return raw.trim().replace(/[۰-۹٠-٩]/g, digit => String(digit.charCodeAt(0) & 15))
+    .replace("٫", ".");
+}
+
 function lockProblem(cut, at, locked) {
   const bar = prefix(cut, at).h1.find(item => item.time === locked.occurrence_start);
   if (!bar || locked.occurrence_end !== bar.time + HOUR || !validStep(cut, locked.identified_label) ||
@@ -164,6 +169,12 @@ function draw(canvas, bars, period, start, at, low, high) {
     chart.fillRect(x - width / 2, Math.min(y(bar.open), y(bar.close)), width,
       Math.max(2, Math.abs(y(bar.open) - y(bar.close))));
   }
+  chart.fillStyle = "#ffdd91";
+  for (let index = 1; index < bars.length; index++) {
+    if (bars[index].time - bars[index - 1].time > period) {
+      chart.fillText("//", (bars[index - 1].time + period - start) * scale, 14);
+    }
+  }
 }
 
 function setChoices(field, choices) {
@@ -247,7 +258,7 @@ byId("lock").addEventListener("click", () => {
   const state = draft(cut);
   const occurrence = Number(byId("occurrence").value);
   const locked = {occurrence_start: occurrence, occurrence_end: occurrence + HOUR,
-    identified_label: state.at, level: byId("level").value, reference: byId("reference").value};
+    identified_label: state.at, level: byId("level").value, reference: asciiPrice(byId("reference").value)};
   const problem = lockProblem(cut, state.at, locked);
   if (problem) { notify(problem); return; }
   state.lock = locked;

@@ -59,7 +59,7 @@ for (const width of [390, 1280]) {
     await advance(page, 2)
     await page.locator("#occurrence").selectOption(String(start + hour))
     await page.locator("#level").fill("1.00")
-    await page.locator("#reference").fill("3404")
+    await page.locator("#reference").fill("۳۴۰۴")
     await page.locator("#lock").click()
     await expect(page.locator("#message")).toContainText("برابر کف")
     await expect(page.locator("#lock-summary")).toBeEmpty()

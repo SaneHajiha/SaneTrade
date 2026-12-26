@@ -7,6 +7,7 @@ from pathlib import Path
 
 from services.api.blind_review import ReviewCut, build_review_cuts
 from services.api.blind_review_notes import ReviewNotes, validate_notes
+from services.api.review_notes import validate_batch as validate_archived_batch
 
 ASSETS = Path(__file__).resolve().parent
 
@@ -29,16 +30,25 @@ def main() -> None:
     cli.add_argument("output", type=Path, nargs="?")
     cli.add_argument("--h1-source", action="append", type=Path, default=[])
     cli.add_argument("--validate-notes", type=Path)
+    cli.add_argument("--archive-pr12", action="store_true", help="Validate the archived array format")
     args = cli.parse_args()
     if (args.validate_notes is None) == (args.output is None):
         cli.error("Choose either an HTML output or --validate-notes")
-    cuts = build_review_cuts(args.root, history_sources=args.h1_source)
+    if args.archive_pr12 and not args.validate_notes:
+        cli.error("--archive-pr12 is only for validating preserved records")
+    cuts = build_review_cuts(
+        args.root, history_sources=args.h1_source, archive_pr12=args.archive_pr12
+    )
     if len(cuts) != 10:
         raise ValueError("Ten review cuts are not available")
     if args.validate_notes:
         if args.validate_notes.stat().st_size > 250_000:
             raise ValueError("Review notes file exceeds the workshop limit")
         try:
+            if args.archive_pr12:
+                archived = validate_archived_batch(args.validate_notes.read_bytes(), cuts)
+                print(json.dumps({"valid_notes": len(archived), "format": "ARCHIVE_PR12"}))
+                return
             payload = ReviewNotes.model_validate_json(args.validate_notes.read_bytes())
             validate_notes(payload, cuts)
         except ValueError as exc:

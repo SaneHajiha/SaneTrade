@@ -95,7 +95,7 @@ def _review_hours(sources: Sequence[Path]) -> dict[int, Hour]:
 
 
 def build_review_cuts(
-    root: Path, count: int = 10, *, history_sources: Sequence[Path] = ()
+    root: Path, count: int = 10, *, history_sources: Sequence[Path] = (), archive_pr12: bool = False
 ) -> tuple[ReviewCut, ...]:
     if not 1 <= count <= 10:
         raise ValueError("The initial review supports up to ten cuts")
@@ -130,7 +130,9 @@ def build_review_cuts(
         cutoff = sample[-1][0].time
         earlier = observations[max(0, offset - CONTEXT) : offset]
         # A nearby archive can include a weekend. An unrelated archive months away is not context.
-        context = [row for row in earlier if display[0].time - row[0].time <= 72 * HOUR]
+        context = earlier if archive_pr12 else [
+            row for row in earlier if display[0].time - row[0].time <= 72 * HOUR
+        ]
         lineage = context + sample
         matched: list[Hour] = []
         for parent, _, sources in sample[:-1]:
@@ -153,9 +155,13 @@ def build_review_cuts(
             h1_status="COMPLETE" if complete else "INCOMPLETE",
             h1_method=next(iter(methods)) if len(methods) == 1 else "MIXED" if methods else None,
         )
+        metadata = cut.model_dump(mode="json", exclude={"cut_sha256"})
+        if archive_pr12:
+            metadata["context_h4"] = metadata.pop("h4_context")
+            del metadata["price_step"]
         identity = hashlib.sha256(
             json.dumps(
-                cut.model_dump(mode="json", exclude={"cut_sha256"}),
+                metadata,
                 sort_keys=True,
                 separators=(",", ":"),
             ).encode()
