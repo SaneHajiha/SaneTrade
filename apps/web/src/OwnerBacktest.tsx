@@ -76,7 +76,7 @@ export function OwnerArchiveShortScan({ token }: { token: string }) {
     <form className="chart-fields" onSubmit={submit}>
       <label>آغاز آرشیو H4<input name="start" type="date" required /></label>
       <label>پایان آرشیو H4<input name="end" type="date" required /></label>
-      <label>طول حرکت پژوهشی H4<input name="count" type="number" defaultValue={5} min={2} max={15} required /></label>
+      <label>تعداد کندل حرکت H4<input name="count" type="number" defaultValue={5} min={2} max={15} required /></label>
       <button type="submit" disabled={busy}>{busy ? "در حال خواندن…" : "بررسی فرصت‌های فروش"}</button>
     </form>
     {error && <p role="alert">{error}</p>}

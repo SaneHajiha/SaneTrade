@@ -141,7 +141,7 @@ test("workspace round trip with real API and PostgreSQL", async ({ page, browser
   await workspace.getByText("بازپخش قواعد روی تاریخچهٔ خصوصی").click()
   await workspace.getByLabel("آغاز تاریخچه").fill("2026-03-17")
   await workspace.getByLabel("تعداد روز تقویمی").fill("1")
-  await workspace.getByLabel("طول حرکت پژوهشی").fill("2")
+  await workspace.getByLabel("طول حرکت پژوهشی", { exact: true }).fill("2")
   await workspace.getByLabel(/اجرای فرضیهٔ پژوهشی/).check()
   await workspace.getByRole("button",{name:"اجرای تاریخچه"}).click()
   await expect(workspace.getByText(/5 گام پژوهشی/)).toBeVisible()
