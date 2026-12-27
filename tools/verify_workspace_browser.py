@@ -105,6 +105,9 @@ def _browser(url: str, folder: Path, static: Path) -> int:
     ]
     content = json.dumps(more).encode()
     (next_day / (hashlib.sha256(content).hexdigest() + ".json")).write_bytes(content)
+    selected_archive = os.environ.get("SANETRADE_BROWSER_ARCHIVE_ROOT")
+    if selected_archive:
+        chart_root = Path(selected_archive).resolve(strict=True)
     app = make_app(
         Settings(
             database_url=url,
@@ -135,10 +138,14 @@ def _browser(url: str, folder: Path, static: Path) -> int:
                 raise RuntimeError("Browser fixture failed to bind")
             spec = "workspace.spec.ts"
             if worker_only:
-                spec = "owner-worker.spec.ts"
+                spec = "historical-worker.spec.ts" if selected_archive else "owner-worker.spec.ts"
                 worker = subprocess.Popen(
                     [sys.executable, "-m", "services.api.research_worker"],
-                    env={**os.environ, "SANETRADE_DATABASE_URL": url},
+                    env={
+                        **os.environ,
+                        "SANETRADE_DATABASE_URL": url,
+                        "SANETRADE_OWNER_RESEARCH_CHART_ROOT": str(chart_root),
+                    },
                     stdout=subprocess.DEVNULL,
                     stderr=subprocess.DEVNULL,
                 )

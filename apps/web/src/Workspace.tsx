@@ -7,7 +7,7 @@ import type { components } from "./api-schema"
 import type { Session } from "./accountClient"
 import { SignalReview, signalStateAt, signalStatus } from "./SignalReview"
 import { ResearchLandscape } from "./ResearchLandscape"
-import { OwnerArchiveShortScan, OwnerBacktestForm, OwnerBacktestResult } from "./OwnerBacktest"
+import { HistoricalBacktestForm, OwnerArchiveShortScan, OwnerBacktestForm, OwnerBacktestResult } from "./OwnerBacktest"
 
 type Schemas = components["schemas"]
 type Version = Schemas["Version"]
@@ -71,7 +71,7 @@ function SignedWorkspace({ session, preview }: { session: Session; preview:boole
   const [ruleCheck, setRuleCheck] = useState<Schemas["RuleEvaluation"] | null>(null)
   const [pilot,pilotMode]=useState(false)
   const [pilotAvailability, setPilotAvailability] = useState<Schemas["PilotAvailability"] | null>(null)
-  const [ownerBacktest, setOwnerBacktest] = useState<Schemas["OwnerStudyReport"] | null>(null)
+  const [ownerBacktest, setOwnerBacktest] = useState<Schemas["OwnerStudyReport"] | Schemas["HistoricalReport"] | null>(null)
   const [type, setType] = useState<"replay" | "grid">("grid")
   const write = session.role === "owner" || session.role === "researcher"
   const inspectAudit = session.role === "owner" || session.role === "operator"
@@ -394,6 +394,12 @@ function SignedWorkspace({ session, preview }: { session: Session; preview:boole
     </div>
     <div hidden={focus!=="all"&&focus!=="runs"}>
     {runRead && <><h3>صف اجرای پژوهش</h3>
+    {backtest && !delegated && session.role === "owner" && <HistoricalBacktestForm
+      versions={versions} busy={busy} onRun={(strategy_id, historical_study) => {
+        setOwnerBacktest(null)
+        void mutate("/v1/workspace/runs", {id: crypto.randomUUID(), mode: "replay",
+          sampler: "historical_research", strategy_id, seed: 0, candidates: 1, historical_study})
+      }} />}
     {backtest && <OwnerBacktestForm versions={versions} busy={busy} onRun={(strategy_id, seed, owner_study) => {
       setOwnerBacktest(null)
       void mutate("/v1/workspace/runs", {id: crypto.randomUUID(), mode: "replay",
@@ -419,11 +425,14 @@ function SignedWorkspace({ session, preview }: { session: Session; preview:boole
       <button type="submit" disabled={busy}>ثبت اجرا</button>
     </form>}
     {runs.length ? <div className="scroll-table"><table>
-      <caption>پیشرفت و نتایج مصنوعی</caption>
+      <caption>پیشرفت و نتایج اجراهای پژوهشی</caption>
       <thead><tr><th scope="col">نسخه</th><th scope="col">وضعیت</th><th scope="col">پیشرفت</th><th scope="col">Fixed / ATR</th><th scope="col">کنترل</th></tr></thead>
       <tbody>{runs.map(run => <tr key={run.id}>
         <th scope="row">{versions.find(v => v.id === run.strategy_id)?.title ?? "نسخهٔ پژوهشی"}</th>
-        <td>{labels[run.status]} {run.sampler==="owner_replay" && "· سه پرتفوی"} {run.sampler==="optuna_grid" && <bdi>Optuna</bdi>} {run.sampler==="optuna_rules" && <bdi>Optuna DSL</bdi>}</td><td><progress aria-label="پیشرفت ترکیب‌ها" max={run.candidates} value={run.position} />
+        <td>{labels[run.status]} {run.sampler==="owner_replay" && "· سه پرتفوی مصنوعی"} {run.sampler==="historical_research" && "· تاریخچهٔ xChief"} {run.sampler==="optuna_grid" && <bdi>Optuna</bdi>} {run.sampler==="optuna_rules" && <bdi>Optuna DSL</bdi>}
+          {run.failure_reason && <p>{run.failure_reason === "research_chart_unconfigured" ? "دسترسی آرشیو برای Worker تنظیم نشده است." :
+            run.failure_reason === "input_drift" ? "پارامترها یا نسخهٔ قواعد با درخواست اولیه همسان نیست." : "برای این بازه دادهٔ کافی وجود ندارد یا اعتبار آرشیو تأیید نشد."}</p>}
+        </td><td><progress aria-label="پیشرفت ترکیب‌ها" max={run.candidates} value={run.position} />
           {" "}{format.format(run.position)} / {format.format(run.candidates)}</td>
         <td><bdi>{run.best?.fixed_net_r ?? "—"} / {run.best?.atr_net_r ?? "—"}</bdi>
           {run.sampler==="optuna_rules" && <p>{run.best?"ضریب منتخب در نمونه "+run.best.candidate:
@@ -451,10 +460,15 @@ function SignedWorkspace({ session, preview }: { session: Session; preview:boole
             void request<Schemas["OwnerStudyReport"]>(token, `/v1/workspace/runs/${run.id}/owner-report`)
               .then(setOwnerBacktest).catch(() => setError("نتیجهٔ بک‌تست قابل خواندن نیست."))
           }}>مشاهدهٔ نتیجهٔ سه پرتفوی</button>}
-          {run.status === "done" && (run.best || run.sampler === "owner_replay") && <>
+          {run.status === "done" && run.sampler === "historical_research" && <button type="button" onClick={() => {
+            setError("")
+            void request<Schemas["HistoricalReport"]>(token, `/v1/workspace/runs/${run.id}/historical-report`)
+              .then(setOwnerBacktest).catch(() => setError("نتیجهٔ بک‌تست تاریخی قابل خواندن نیست."))
+          }}>مشاهدهٔ نتیجهٔ تاریخی</button>}
+          {run.status === "done" && (run.best || run.sampler === "owner_replay" || run.sampler === "historical_research") && <>
             <button type="button" onClick={() => void exportRun(run.id, "csv")}>گزارش اجرا CSV</button>
             <button type="button" onClick={() => void exportRun(run.id, "json")}>گزارش اجرا JSON</button>
-            {run.sampler === "owner_replay" &&
+            {(run.sampler === "owner_replay" || run.sampler === "historical_research") &&
               <button type="button" onClick={() => void exportRun(run.id, "xlsx")}>گزارش اجرا Excel</button>}
           </>}
           {run.mode === "grid" && run.position > 0 && <ResearchLandscape rules={run.sampler==="optuna_rules"} run={run.id} token={token} />}

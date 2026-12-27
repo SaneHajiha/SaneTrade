@@ -15,11 +15,17 @@ from packages.strategy_core.events import BarClosed
 from packages.strategy_core.research_rules import (
     ClosedObservation,
     ResearchRules,
+    RuleCheck,
     StrictModel,
     evaluate_group,
 )
 from packages.strategy_core.runs import RunPolicy
-from packages.strategy_core.structure import StructurePolicy, StructureState, step_structure
+from packages.strategy_core.structure import (
+    BoxVersion,
+    StructurePolicy,
+    StructureState,
+    step_structure,
+)
 from services.api.owner_chart import PERIODS, Candle, Frame, chart
 
 # Observed xChief XAUUSD.p tick increment in the sanitized S1 snapshot.
@@ -47,6 +53,11 @@ class HistoricalStep(StrictModel):
     events: list[str]
     action: Literal["ENTER", "EXIT", "HOLD", "WAIT", "MISSING"]
     missing: list[str]
+    entry_check: RuleCheck
+    exit_check: RuleCheck
+    short_bos_ticks: int | None
+    short_box: BoxVersion | None
+    active_box: BoxVersion | None
 
 
 class HistoryReport(StrictModel):
@@ -73,23 +84,28 @@ def price(value: float) -> int:
     return int(ticks)
 
 
-def history(root: Path, key: UUID, rules: ResearchRules, body: HistoryRequest) -> HistoryReport:
-    period: Frame = "H4" if body.dataset == "xchief-h4-native" else "M1"
-    if period == "M1" and body.days != 1:
-        raise ValueError("M1 replay is limited to one file")
-    folder = root / body.dataset
+def collect(
+    root: Path,
+    dataset: Literal["xchief-h4-native", "xchief-m1-derived"],
+    start: date,
+    days: int,
+    through_label: int | None = None,
+) -> tuple[list[Candle], list[str], list[str], list[str], list[date]]:
+    period: Frame = "H4" if dataset == "xchief-h4-native" else "M1"
+    folder = root / dataset
     if folder.is_symlink() or not folder.resolve().is_relative_to(root.resolve()):
         raise ValueError("Unexpected chart root")
     series: list[Candle] = []
     snapshots = []
     sources = set()
     quality = set()
-    if (date.max - body.start).days < body.days - 1:
+    observed_days = []
+    if not 1 <= days <= 366 or (date.max - start).days < days - 1:
         raise ValueError("End date out of range")
-    for offset in range(body.days):
-        day = body.start + timedelta(days=offset)
+    for offset in range(days):
+        day = start + timedelta(days=offset)
         try:
-            snapshot = chart(folder, period, day, body.dataset)
+            snapshot = chart(folder, period, day, dataset)
         except FileNotFoundError:
             continue
         if snapshot.time_basis != "UNVERIFIED_DST" or not snapshot.quality:
@@ -97,16 +113,24 @@ def history(root: Path, key: UUID, rules: ResearchRules, body: HistoryRequest) -
         snapshots.append(snapshot.source_sha256)
         sources.update(snapshot.input_sha256)
         quality.add(snapshot.quality)
+        observed_days.append(day)
         series.extend(
-            x
-            for x in snapshot.candles
-            if body.through_label is None or x.time <= body.through_label
+            x for x in snapshot.candles if through_label is None or x.time <= through_label
         )
+    return series, snapshots, sorted(sources), sorted(quality), observed_days
+
+
+def trace(
+    series: list[Candle],
+    period: Frame,
+    rules: ResearchRules,
+    run_count: int,
+) -> tuple[list[HistoricalStep], int, int]:
     if len(series) < 2:
         raise ValueError("At least two successive observations required")
     # Preset must be explicitly selected. Its parameters never change a baseline.
     policy = StructurePolicy(
-        RunPolicy("A", body.run_count, Decimal("0.1"), "immediate_prev", True, None, None, False),
+        RunPolicy("A", run_count, Decimal("0.1"), "immediate_prev", True, None, None, False),
         "G1",
         "ignore",
         "wick",
@@ -136,6 +160,7 @@ def history(root: Path, key: UUID, rules: ResearchRules, body: HistoryRequest) -
         at = datetime(2000, 1, 1, tzinfo=UTC) + timedelta(seconds=i + 1)
         o, h, low, c = map(price, (bar.open, bar.high, bar.low, bar.close))
         closed = BarClosed(EventTimes(at, at, at), at - timedelta(seconds=1), o, h, low, c)
+        prior = state
         state, events = step_structure(state, closed, policy, atr_ticks=None)
         names = [e.kind for e in events]
         if previous is not None:
@@ -162,7 +187,26 @@ def history(root: Path, key: UUID, rules: ResearchRules, body: HistoryRequest) -
                 "mitigation": None if "MITIGATION_AMBIGUOUS" in names else "MITIGATION" in names,
             },
         )
-        check = evaluate_group(rules.exit if active else rules.entry, row, tuple(past[-64:]))
+        previous_rows = tuple(past[-64:])
+        entry = evaluate_group(rules.entry, row, previous_rows)
+        exit_check = evaluate_group(rules.exit, row, previous_rows)
+        check = exit_check if active else entry
+        short_bos = None
+        short_box = prior.active or box
+        if (
+            short_box is not None
+            and short_box.direction == "DOWN"
+            and any(event.kind == "BOS" and event.direction == "DOWN" for event in events)
+        ):
+            lower = (
+                prior.active.lower
+                if prior.active is not None
+                else prior.pending.geometry.lower
+                if prior.pending is not None
+                else None
+            )
+            if lower is not None and c < lower:
+                short_bos = lower
         action: Literal["ENTER", "EXIT", "HOLD", "WAIT", "MISSING"]
         if check.outcome == "MISSING":
             action = "MISSING"
@@ -185,18 +229,38 @@ def history(root: Path, key: UUID, rules: ResearchRules, body: HistoryRequest) -
                 events=names,
                 action=action,
                 missing=check.missing,
+                entry_check=entry,
+                exit_check=exit_check,
+                short_bos_ticks=short_bos,
+                short_box=short_box if short_bos is not None else None,
+                active_box=box,
             )
         )
     if not steps:
         raise ValueError("Missing adjacent labels")
+    return steps, gaps, interrupted
+
+
+def history(root: Path, key: UUID, rules: ResearchRules, body: HistoryRequest) -> HistoryReport:
+    period: Frame = "H4" if body.dataset == "xchief-h4-native" else "M1"
+    if period == "M1" and body.days != 1:
+        raise ValueError("M1 replay is limited to one file")
+    series, snapshots, sources, quality, _ = collect(
+        root,
+        body.dataset,
+        body.start,
+        body.days,
+        body.through_label,
+    )
+    steps, gaps, interrupted = trace(series, period, rules, body.run_count)
     report = HistoryReport(
         strategy=key,
         request=body,
         rules=rules,
         timeframe=period,
-        quality=sorted(quality),
+        quality=quality,
         snapshots=snapshots,
-        source_hashes=sorted(sources),
+        source_hashes=sources,
         trace_sha256="",
         steps=steps,
         gap_reset_count=gaps,
