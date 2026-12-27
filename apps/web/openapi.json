@@ -1340,6 +1340,52 @@
         "title": "CreateUser",
         "type": "object"
       },
+      "DailyResearchCoverage": {
+        "properties": {
+          "candles": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Candles"
+          },
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "missing_slots": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Missing Slots"
+          },
+          "status": {
+            "enum": [
+              "AVAILABLE",
+              "MISSING",
+              "REJECTED"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "day",
+          "status"
+        ],
+        "title": "DailyResearchCoverage",
+        "type": "object"
+      },
       "Dataset": {
         "enum": [
           "reviewed",
@@ -3672,6 +3718,17 @@
             "title": "Balance",
             "type": "array"
           },
+          "best_trade": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Best Trade"
+          },
           "busy": {
             "title": "Busy",
             "type": "integer"
@@ -3722,6 +3779,17 @@
               }
             ],
             "title": "Gross Profit"
+          },
+          "initial_capital": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Initial Capital"
           },
           "longest_losing_streak": {
             "title": "Longest Losing Streak",
@@ -3846,6 +3914,17 @@
             "title": "Settled",
             "type": "integer"
           },
+          "settled_balance": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Settled Balance"
+          },
           "settled_periods": {
             "additionalProperties": {
               "additionalProperties": {
@@ -3902,6 +3981,17 @@
           "wins": {
             "title": "Wins",
             "type": "integer"
+          },
+          "worst_trade": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Worst Trade"
           }
         },
         "required": [
@@ -4611,6 +4701,13 @@
           "dataset": {
             "$ref": "#/components/schemas/ResearchDataset"
           },
+          "days": {
+            "items": {
+              "$ref": "#/components/schemas/DailyResearchCoverage"
+            },
+            "title": "Days",
+            "type": "array"
+          },
           "missing_slots_inside_snapshots": {
             "title": "Missing Slots Inside Snapshots",
             "type": "integer"
@@ -4648,7 +4745,8 @@
           "rejected_snapshots",
           "candles",
           "missing_slots_inside_snapshots",
-          "snapshot_days"
+          "snapshot_days",
+          "days"
         ],
         "title": "ResearchCoverage",
         "type": "object"
