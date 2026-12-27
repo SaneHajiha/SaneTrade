@@ -9,6 +9,12 @@ const labels = {
   degraded: "ضبط یا فضای ذخیره در وضعیت محدود", stale: "شاهد تازهٔ ضبط یا انتقال دریافت نشد",
 }
 
+const markets = {
+  OPEN: "بازهٔ باز مستند بازار",
+  CLOSED: "بازهٔ تعطیلی مستند بازار",
+  UNKNOWN: "وضعیت تقویم بازار نامشخص است",
+}
+
 const reasons: Record<string, string> = {
   tick_label_divergence: "تاریخ تیک با زمان دریافت بیش از ۳۶ ساعت فاصله دارد. بازیابی تاریخچه یا اختلاف ساعت را بررسی کنید.",
   tick_label_missing: "برچسب زمانی تیک موجود نیست.",
@@ -27,10 +33,16 @@ function Metric({icon, label, value}:{icon:Glyph; label:string; value?:number|nu
   return <div><dt><Icon name={icon}/>{label}</dt><dd>{value == null ? "—" : count.format(value)}</dd></div>
 }
 
-function Stamp({value}:{value?:string|null}) {
+function UtcStamp({value}:{value?:string|null}) {
   if (!value || Number.isNaN(Date.parse(value))) return <>—</>
   const iso = new Date(value).toISOString()
-  return <time dir="ltr" dateTime={iso} title={value}>{iso.slice(0,10)} <b>{iso.slice(11,19)}</b></time>
+  return <time dir="ltr" dateTime={iso} title={value}>{iso.slice(0,10)} <b>{iso.slice(11,23)}</b></time>
+}
+
+function BrokerLabel({value}:{value?:number|null}) {
+  if (value == null || !Number.isSafeInteger(value) || value <= 0 || value > 8.64e15) return <>—</>
+  const iso = new Date(value).toISOString()
+  return <bdi dir="ltr" title={String(value)}>{iso.slice(0,23).replace("T"," ")}</bdi>
 }
 
 export function CaptureStatus({ live, token, queueAllowed, onChange }: {
@@ -117,22 +129,24 @@ export function CaptureStatus({ live, token, queueAllowed, onChange }: {
         <span className="stream-flag" data-stream={capture.status}>{labels[capture.status]}</span>
       </div>
       <p>{capture.tick_flow==="RECENT_BATCH"?"دستهٔ تیک به‌تازگی دریافت شده است. زمان بازار جداگانه بررسی می‌شود.":
-        capture.tick_flow==="EXPECTED_PAUSE"?"بازهٔ تعطیلی مستند بازار":capture.tick_flow==="QUIET"?"دریافت تیک نیازمند بررسی است.":
+        capture.tick_flow==="EXPECTED_PAUSE"?"وقفهٔ دریافت تیک در این بازه انتظار می‌رود.":capture.tick_flow==="QUIET"?"دریافت تیک نیازمند بررسی است.":
         "وضعیت جریان تیک نامشخص است. اتصال به‌تنهایی دریافت قیمت را ثابت نمی‌کند."}</p>
       {!!capture.reasons?.length && <ul>
         {capture.reasons.map(reason => <li key={reason}>{reasons[reason] ?? "وضعیت ضبط نیازمند بررسی است"}</li>)}
       </ul>}
       <dl className="reading-list">
-        <div><dt>آخرین دریافت در Windows <bdi>(UTC)</bdi></dt><dd><Stamp value={observed?.last_tick_batch_receipt_utc}/></dd></div>
-        <div><dt>انتقال به Core <bdi>(UTC)</bdi></dt><dd><Stamp value={observed?.transfer_utc}/></dd></div>
-        <div><dt>آخرین نبض ضبط <bdi>(UTC)</bdi></dt><dd><Stamp value={observed?.capture_utc}/></dd></div>
+        <div><dt>تقویم بازار</dt><dd>{markets[capture.market]}</dd></div>
+        <div><dt>دریافت آخرین دستهٔ تیک در Windows <bdi>(UTC)</bdi></dt><dd><UtcStamp value={observed?.last_tick_batch_receipt_utc}/></dd></div>
+        <div><dt>آخرین انتقال به Core <bdi>(UTC)</bdi></dt><dd><UtcStamp value={observed?.transfer_utc}/></dd></div>
+        <div><dt>آخرین نبض ضبط <bdi>(UTC)</bdi></dt><dd><UtcStamp value={observed?.capture_utc}/></dd></div>
       </dl>
       </section>
       <section className="chart">
         <div className="chart-heading"><h2>زمان و فضای ذخیره</h2><Icon name="time"/></div>
         <dl className="reading-list">
-          <div><dt>ساعت بروکر</dt><dd className="unverified">تأییدنشده (DST)</dd></div>
-          <div><dt>زمان آخرین مظنهٔ ترمینال</dt><dd><bdi dir="ltr">{observed?.terminal_quote_label_ms && Math.abs(observed.terminal_quote_label_ms)<8.64e15?new Date(observed.terminal_quote_label_ms).toISOString().slice(0,19).replace("T"," "):"—"}</bdi></dd></div>
+          <div><dt>آفست ساعت بروکر</dt><dd className="unverified">تأییدنشده (DST)</dd></div>
+          <div><dt>آخرین تیک، ساعت خام بروکر</dt><dd><BrokerLabel value={observed?.last_tick_server_msc}/></dd></div>
+          <div><dt>آخرین مظنهٔ ترمینال، ساعت خام بروکر</dt><dd><BrokerLabel value={observed?.terminal_quote_label_ms}/></dd></div>
           <div><dt>فضای آزاد Core</dt><dd dir="ltr">{observed?.core_free_bytes==null?"—":(observed.core_free_bytes/2**30).toFixed(1)+" GiB"}</dd></div>
           <div><dt>فضای آزاد Windows</dt><dd dir="ltr">{observed?.windows_free_bytes==null?"—":(observed.windows_free_bytes/2**30).toFixed(1)+" GiB"}</dd></div>
         </dl>
@@ -141,7 +155,7 @@ export function CaptureStatus({ live, token, queueAllowed, onChange }: {
       <details className="capture-details"><summary>جزئیات فنی ضبط و همگام‌سازی</summary>
       {observed ? <dl className="reading-list">
         <div><dt>مسیر آخرین مشاهده</dt><dd>{observed.observation_lane==="recent"?"دریافت اخیر هم‌زمان با جبران تاریخچه":observed.observation_lane==="contiguous"?"دریافت پیوسته":"نامشخص"}</dd></div>
-        <div><dt>شروع درخواست ضبط (UTC)</dt><dd><bdi dir="ltr">{observed.capture_started_utc??"—"}</bdi></dd></div>
+        <div><dt>شروع درخواست ضبط <bdi>(UTC)</bdi></dt><dd><UtcStamp value={observed.capture_started_utc}/></dd></div>
         <div><dt>آخرین تیک، برچسب خام سرور (ms)</dt><dd><bdi>{observed.last_tick_server_msc??"—"}</bdi></dd></div>
         <div><dt>اختلاف ساعت Windows و Core</dt><dd>{observed.windows_minus_core_ms && capture.status!=="stale"
           ? <bdi dir="ltr">[{observed.windows_minus_core_ms.join(", ")}] ms</bdi>:"اندازه‌گیری تازه نداریم"}</dd></div>
