@@ -25,8 +25,8 @@ class Boundary extends Component<{children:ReactNode},{failed:boolean}> {
   render(){return this.state.failed ? <div role="alert">بارگیری بخش ناموفق بود. <button onClick={()=>location.reload()}>بارگیری دوباره</button></div>:this.props.children}
 }
 
-export function Terminal({session,views,themeButton,health,logout}:{
-  session:Session;views:Partial<Record<Key,ReactNode>>;themeButton:ReactNode;health:ReactNode;logout:ReactNode
+export function Terminal({session,views,themeButton,health,logout,installApp}:{
+  session:Session;views:Partial<Record<Key,ReactNode>>;themeButton:ReactNode;health:ReactNode;logout:ReactNode;installApp:ReactNode
 }) {
   const links = items.filter(([id])=>!!views[id])
   const [route,setRoute]=useState(location.hash.slice(1))
@@ -74,6 +74,7 @@ export function Terminal({session,views,themeButton,health,logout}:{
   return <div className={"terminal"+(compact?" compact":"")+(mobile?" opened":"")}>
     <a className="skip" href="#content" onClick={e=>{e.preventDefault();title.current?.focus()}}>رفتن به محتوا</a>
     <aside id="rail"><Brand/><nav aria-label="بخش‌های پنل">{chooser(links)}</nav>
+      {installApp}
       <div className="rail-foot"><bdi>xChief</bdi><span>فقط خواندنی</span></div>
     </aside>
     {mobile && <button className="scrim" onClick={()=>open(false)} aria-label="بستن فهرست"/>}

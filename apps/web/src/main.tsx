@@ -17,6 +17,7 @@ import type { Session } from "./accountClient"
 import type { components } from "./api-schema"
 import "./style.css"
 import "./terminal.css"
+import { useInstallApp } from "./InstallApp"
 import { Brand, Terminal } from "./Terminal"
 
 type State = keyof typeof fa
@@ -26,6 +27,7 @@ const timeFormat = new Intl.DateTimeFormat("fa-IR", {
 })
 
 function App() {
+  const installApp = useInstallApp()
   const [session, setSession] = useState<Session | null>(null)
   const [production, setProduction] = useState<boolean | null>(null)
   const [capture,observe]=useState<components["schemas"]["CaptureStatus"] | null>(null)
@@ -166,7 +168,7 @@ function App() {
       <bdi>XAUUSD.p</bdi><span>{capture?.market==="CLOSED"?"بازار بسته":capture?.market==="OPEN"?"بازار باز":"بازار نامشخص"}</span><span>MT5 · {mt}</span>
       <span>{capture?.status==="active"?"ضبط فعال":capture?.status==="stale"?"دادهٔ کهنه":"داده بررسی شود"}</span>
     </div>
-    return <Terminal session={session} themeButton={themeButton} health={health}
+    return <Terminal installApp={installApp} session={session} themeButton={themeButton} health={health}
       logout={<Logout session={session} setSession={()=>{observe(null);setSession(null)}}/>}
       views={{
         capture: !access?status:access.includes("dashboard")&&<ManagedDashboard session={session} theme={theme}/>,
@@ -180,7 +182,7 @@ function App() {
       }}/>
   }
   return <div className={showData?"sandbox":"entry"}>
-    <header className="top"><Brand/>{themeButton}</header>
+    <header className="top"><Brand/><div className="entry-actions">{installApp}{themeButton}</div></header>
     <main>
       {expired && <p role="status">نشست پایان یافته است. دوباره وارد شوید.</p>}
       {!showData && <div className="entry-copy"><bdi>SANETRADE / TERMINAL</bdi><h1>ورود به فضای کار</h1>
