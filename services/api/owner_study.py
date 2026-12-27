@@ -63,6 +63,10 @@ class PortfolioSummary(BaseModel):
     gross_profit: Decimal | None
     gross_pnl: Decimal | None
     net_profit: Decimal | None
+    initial_capital: Decimal | None = None
+    settled_balance: Decimal | None = None
+    best_trade: Decimal | None = None
+    worst_trade: Decimal | None = None
     profit_factor: Decimal | None
     expectancy: Decimal | None
     mean_profit: Decimal | None
@@ -158,16 +162,29 @@ def summarize_portfolio(
         longest_losses = max(longest_losses, loss)
     balance = high = capital
     curve = []
-    periods: dict[str, dict[str, Decimal]] = {"year": {}, "month": {}, "day": {}, "hour_utc": {}}
+    periods: dict[str, dict[str, Decimal]] = {
+        "year": {},
+        "month": {},
+        "week": {},
+        "day": {},
+        "hour_utc": {},
+    }
     for trade in closed:
         if trade.exit_at is not None and trade.net_cash is not None:
             balance += trade.net_cash
             high = max(high, balance)
             curve.append(SettledBalance(at=trade.exit_at, balance=balance, drawdown=high - balance))
             label = trade.exit_at.isoformat()
-            for key, width in (("year", 4), ("month", 7), ("day", 10), ("hour_utc", 13)):
+            year, week, _ = trade.exit_at.isocalendar()
+            for key, period in (
+                ("year", label[:4]),
+                ("month", label[:7]),
+                ("week", f"{year}-W{week:02d}"),
+                ("day", label[:10]),
+                ("hour_utc", label[:13]),
+            ):
                 bucket = periods[key]
-                bucket[label[:width]] = bucket.get(label[:width], Decimal(0)) + trade.net_cash
+                bucket[period] = bucket.get(period, Decimal(0)) + trade.net_cash
     holds = [
         Decimal(str((trade.exit_at - trade.entry_at).total_seconds()))
         for trade in closed
@@ -187,6 +204,10 @@ def summarize_portfolio(
         gross_profit=sum((value for value in gross if value > 0), Decimal(0)) if gross else None,
         gross_pnl=sum(gross, Decimal(0)) if gross else None,
         net_profit=sum(nets, Decimal(0)) if nets else None,
+        initial_capital=capital,
+        settled_balance=balance,
+        best_trade=max(nets, default=None),
+        worst_trade=min(nets, default=None),
         profit_factor=-sum(wins, Decimal(0)) / sum(losses, Decimal(0)) if losses else None,
         expectancy=sum(nets, Decimal(0)) / len(nets) if nets else None,
         mean_profit=sum(wins, Decimal(0)) / len(wins) if wins else None,
@@ -224,6 +245,7 @@ def summarize_portfolio(
         },
         settled_periods=periods,
         unavailable={
+            **({"trade_statistics": "NO_SETTLED_TRADES"} if not nets else {}),
             **({"profit_factor": "NO_NEGATIVE_SETTLED_TRADES"} if not losses else {}),
             **(
                 {"realized_rr": "REQUIRES_WINNING_AND_LOSING_TRADES"}

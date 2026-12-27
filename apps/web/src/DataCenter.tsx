@@ -2,6 +2,37 @@ import { useState } from "react"
 import type { FormEvent } from "react"
 import type { components } from "./api-schema"
 
+type ResearchCoverage = components["schemas"]["ResearchCoverage"]
+
+function ArchiveCalendar({ coverage }: {coverage: ResearchCoverage[]}) {
+  const h4 = coverage.find(item => item.timeframe === "H4")
+  const m1 = coverage.find(item => item.timeframe === "M1")
+  const minutes = new Map((m1?.days ?? []).map(day => [day.day, day]))
+  function display(day: ResearchCoverage["days"][number] | undefined) {
+    if (!day || day.status === "MISSING") return "موجود نیست"
+    if (day.status === "REJECTED") return "رد اعتبارسنجی"
+    return day.missing_slots
+      ? `${day.candles} کندل، ${day.missing_slots} فاصلهٔ داخلی`
+      : `${day.candles} کندل`
+  }
+  return <section aria-label="تقویم کیفیت داده">
+    <p>تاریخ‌ها برچسب تقویمی بروکرند. نبود فایل در این تقویم علت تعطیلی بازار یا وقفهٔ ضبط را تعیین نمی‌کند.</p>
+    <div className="scroll-table"><table>
+      <caption>پوشش روزانهٔ آرشیو پژوهشی</caption>
+      <thead><tr><th scope="col">روز</th><th scope="col">H4 بومی</th><th scope="col">M1 مشتق‌شده</th>
+        <th scope="col">H1 و Tick اجرایی</th><th scope="col">DST و آمادگی اجرای مالی</th></tr></thead>
+      <tbody>{(h4?.days ?? []).map(day => <tr key={day.day}>
+        <th scope="row"><bdi>{day.day}</bdi></th>
+        <td>{display(day)}</td><td>{display(minutes.get(day.day))}</td>
+        <td>در این کاتالوگ بررسی نشده</td>
+        <td>{day.status === "MISSING" ? "ساختار H4 موجود نیست" :
+          day.status === "REJECTED" ? "ساختار H4 اعتبارسنجی نشد" :
+          "UNVERIFIED_DST · نیازمند شاهد UTC و M1/Bid/Ask"}</td>
+      </tr>)}</tbody>
+    </table></div>
+  </section>
+}
+
 export function DataCenter({ token, owner = false }: { token: string; owner?: boolean }) {
   const [rows, setRows] = useState<components["schemas"]["ChunkPage"] | null>(null)
   const [research, setResearch] = useState<components["schemas"]["ResearchCoverage"][] | null>(null)
@@ -60,7 +91,7 @@ export function DataCenter({ token, owner = false }: { token: string; owner?: bo
     </form>
     {busy && <p role="status">در حال بررسی فراداده</p>}
     {message && <p role="alert">{message}</p>}
-    {research && <div className="scroll-table"><table>
+    {research && <><div className="scroll-table"><table>
       <caption>دادهٔ پژوهشی · <bdi>RESEARCH_UNVERIFIED · UNVERIFIED_DST</bdi></caption>
       <thead><tr><th>مجموعه</th><th>روزهای دارای داده به ساعت بروکر</th><th>ردشده</th><th>کندل</th><th>فاصلهٔ داخل پرونده</th></tr></thead>
       <tbody>{research.map(item => <tr key={item.dataset}>
@@ -68,7 +99,7 @@ export function DataCenter({ token, owner = false }: { token: string; owner?: bo
           <details><summary>{item.valid_snapshots} روز ثبت‌شده</summary><bdi>{item.snapshot_days.join("، ")}</bdi></details> : "روز قابل استفاده یافت نشد"}</td>
         <td>{item.rejected_snapshots}</td><td>{item.candles}</td><td>{item.missing_slots_inside_snapshots}</td>
       </tr>)}</tbody>
-    </table></div>}
+    </table></div><ArchiveCalendar coverage={research}/></>}
     {rows && <>
       <p>ردیف‌های این صفحه {rows.page_coverage.rows} · بسته‌های ردشده {rows.rejected_chunks}</p>
       {rows.chunks.length ? <div className="scroll-table"><table>
