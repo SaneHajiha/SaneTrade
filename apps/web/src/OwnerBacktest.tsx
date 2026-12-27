@@ -119,7 +119,7 @@ export function OwnerBacktestForm({ versions, busy, onRun }: {
       smoothing: form.get("owner_smoothing") === "wilder" ? "wilder" : "sma_tr",
     })
   }
-  return <section aria-label="بک‌تست سه‌پرتفویی">
+  return <section className="study-form synthetic" aria-label="بک‌تست سه‌پرتفویی">
     <h3>بک‌تست سه‌پرتفویی</h3>
     <p>دادهٔ مصنوعی، XAUUSD.p و ساختار H4. هزینه‌ها فرضی‌اند. اجرای تاریخی معتبر به داده و شاهد هزینه نیاز دارد.</p>
     {!allowed.length ? <p>برای شروع، یک نسخهٔ پژوهشی در بخش استراتژی‌ها ذخیره کنید.</p> :
@@ -163,7 +163,7 @@ export function HistoricalBacktestForm({ versions, busy, onRun }: {
       spread_basis: form.get("spread_basis") === "FIXED_SCENARIO" ? "FIXED_SCENARIO" : "OBSERVED",
     })
   }
-  return <section aria-label="بک‌تست تاریخچهٔ xChief">
+  return <section className="study-form historical" aria-label="بک‌تست تاریخچهٔ xChief">
     <h3>بک‌تست تاریخچهٔ xChief · XAUUSD.p</h3>
     <p>نسخهٔ قواعد و بازهٔ آرشیو را انتخاب کنید. نتیجهٔ نقدی فقط برای بازهٔ دارای ساعت بازبینی‌شده و پوشش کامل M1 و Bid/Ask ارائه می‌شود.</p>
     {allowed.length ? <form className="chart-fields" onSubmit={submit}>

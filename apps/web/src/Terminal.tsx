@@ -1,3 +1,4 @@
+import { Icon } from "./Visuals"
 import { Component, Suspense, useEffect, useRef, useState, type ReactNode } from "react"
 import type { Session } from "./accountClient"
 
@@ -29,11 +30,21 @@ export function Terminal({session,views,themeButton,health,logout,installApp}:{
   session:Session;views:Partial<Record<Key,ReactNode>>;themeButton:ReactNode;health:ReactNode;logout:ReactNode;installApp:ReactNode
 }) {
   const links = items.filter(([id])=>!!views[id])
-  const [route,setRoute]=useState(location.hash.slice(1))
+  const [route,setRoute]=useState(location.hash.slice(1).split("/")[0])
   const selected=links.find(([id])=>id===route) ?? links[0]
   const [visited,visit]=useState<string[]>([])
   const [compact,shrink]=useState(false)
   const [mobile,open]=useState(false)
+  const [narrow,setNarrow]=useState(()=>matchMedia("(max-width: 930px)").matches)
+  useEffect(()=>{
+    const size = matchMedia("(max-width: 930px)")
+    function resize(){
+      setNarrow(size.matches)
+      open(false)
+    }
+    size.addEventListener("change",resize)
+    return ()=>size.removeEventListener("change",resize)
+  },[])
   const [query,search]=useState("")
   const searchBox=useRef<HTMLInputElement>(null)
   const title=useRef<HTMLHeadingElement>(null)
@@ -44,16 +55,17 @@ export function Terminal({session,views,themeButton,health,logout,installApp}:{
     search("")
     open(false)
     window.scrollTo(0,0)
-    title.current?.focus()
+    requestAnimationFrame(()=>title.current?.focus())
   }
   useEffect(()=>{
     visit(ids=>ids.includes(active)?ids:[...ids,active])
   },[active])
   useEffect(()=>{
-    function navigate(){setRoute(location.hash.slice(1));window.scrollTo(0,0)}
+    if (mobile) document.querySelector<HTMLButtonElement>(".rail-close")?.focus()
+    function navigate(){setRoute(location.hash.slice(1).split("/")[0]);open(false);search("");window.scrollTo(0,0)}
     function command(e:KeyboardEvent){
-      if(e.key==="Escape"){search("");open(false)}
-      if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"){
+      if(e.key==="Escape"){search("");open(false);if(mobile)requestAnimationFrame(()=>document.getElementById("nav-toggle")?.focus())}
+      if(!mobile&&(e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"){
         e.preventDefault()
         searchBox.current?.focus()
       }
@@ -61,7 +73,7 @@ export function Terminal({session,views,themeButton,health,logout,installApp}:{
     window.addEventListener("hashchange",navigate)
     window.addEventListener("keydown",command)
     return ()=>{window.removeEventListener("hashchange",navigate);window.removeEventListener("keydown",command)}
-  },[])
+  },[mobile])
   const matches=links.filter(([,name])=>name.includes(query.trim()))
   const chooser=(list:typeof links)=>list.map(([id,label,group,path],i)=><div key={id}>
     {group!==list[i-1]?.[2] && <small>{group}</small>}
@@ -71,30 +83,36 @@ export function Terminal({session,views,themeButton,health,logout,installApp}:{
       <span>{label}</span>
     </button>
   </div>)
+  useEffect(()=>{
+    document.title=selected[1]+" | SaneTrade"
+    return ()=>{document.title="SaneTrade"}
+  },[selected])
   return <div className={"terminal"+(compact?" compact":"")+(mobile?" opened":"")}>
     <a className="skip" href="#content" onClick={e=>{e.preventDefault();title.current?.focus()}}>رفتن به محتوا</a>
-    <aside id="rail"><Brand/><nav aria-label="بخش‌های پنل">{chooser(links)}</nav>
+    <aside id="rail"><Brand/>
+      {mobile && <button className="rail-close" aria-label="بستن منو" onClick={()=>{open(false);requestAnimationFrame(()=>document.getElementById("nav-toggle")?.focus())}}><Icon name="close"/></button>}<nav aria-label="بخش‌های پنل">{chooser(links)}</nav>
       {installApp}
-      <div className="rail-foot"><bdi>xChief</bdi><span>فقط خواندنی</span></div>
+      <div className="rail-foot"><Icon name="shield" size={16}/><span>حالت فقط خواندنی</span><bdi>xChief</bdi></div>
     </aside>
     {mobile && <button className="scrim" onClick={()=>open(false)} aria-label="بستن فهرست"/>}
-    <div className="desk">
+    <div className="desk" inert={mobile}>
       <header className="bar">
-        <button id="nav-toggle" aria-label="فهرست بخش‌ها" aria-controls="rail" aria-expanded={mobile}
-          onClick={()=>matchMedia("(max-width: 930px)").matches?open(!mobile):shrink(!compact)}>☰</button>
+        <button id="nav-toggle" aria-label="فهرست بخش‌ها" aria-controls="rail" aria-expanded={narrow?mobile:!compact}
+          onClick={()=>narrow?open(!mobile):shrink(!compact)}><Icon name={mobile?"close":"menu"}/></button>
         <div className="finder" onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))search("")}}>
-          <input ref={searchBox} type="search" value={query} aria-label="جست‌وجوی بخش‌ها" placeholder="جست‌وجو  ·  Ctrl K" onChange={e=>search(e.target.value)}
+          <Icon name="search" size={17}/><input ref={searchBox} type="search" value={query} aria-label="جست‌وجوی بخش‌ها" placeholder="جست‌وجوی بخش‌ها" onChange={e=>search(e.target.value)}
             onKeyDown={e=>{if(e.key==="Enter"&&matches.length)go(matches[0][0])}}/>
+          <kbd dir="ltr">Ctrl K</kbd>
           {query && <div className="matches">{matches.length?chooser(matches):"بخشی پیدا نشد."}</div>}
         </div>
         {health}
         {views.notification && <button aria-label="مرکز پیام" onClick={()=>go("notification")}><svg width="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><path d={items[5][3]}/></svg></button>}
         {themeButton}
-        <button className="role" onClick={()=>go("security")}><bdi>{session.role}</bdi></button>
+        <button className="role" onClick={()=>go("security")}><Icon name="user" size={16}/><bdi>{session.role}</bdi></button>
         {logout}
       </header>
       <main id="content">
-        <div className="trail"><span>{selected[2]}</span> / <h1 tabIndex={-1} ref={title}>{selected[1]}</h1></div>
+        <div className="trail"><span>{selected[2]}</span><Icon name="left" size={15}/><h1 tabIndex={-1} ref={title}>{selected[1]}</h1></div>
         {links.map(([id])=>(id===active||visited.includes(id)||id==="capture") &&
           <div className="pane" key={id} hidden={id!==active}>
             <Boundary><Suspense fallback={<p role="status">در حال بارگیری…</p>}>

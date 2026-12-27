@@ -61,6 +61,15 @@ function SignedWorkspace({ session, preview }: { session: Session; preview:boole
   const [busy, setBusy] = useState(false)
   const [loading, setLoading] = useState(true)
   const [focus,choose]=useState("all")
+  useEffect(()=>{
+    function readSection(){
+      const [page,section]=location.hash.slice(1).split("/")
+      if(page==="workspace") choose(["runs","strategies","signals","ai","audit"].includes(section)?section:"all")
+    }
+    readSection()
+    window.addEventListener("hashchange",readSection)
+    return ()=>window.removeEventListener("hashchange",readSection)
+  },[])
   const [failed,unavailable]=useState<string[]>([])
   const [reload, setReload] = useState(0)
   const [parent, setParent] = useState("")
@@ -291,7 +300,7 @@ function SignedWorkspace({ session, preview }: { session: Session; preview:boole
       {([["all","همه",true],["strategies","نسخه‌ها و قواعد",strategies],["runs","بک‌تست و بهینه‌سازی",runRead],
         ["signals","سیگنال و سناریو",signalRead],["ai","شورای پژوهش",aiRead],["audit","ممیزی",inspectAudit]] as const)
         .map(([id,label,allowed])=>allowed&&<button type="button" key={id} aria-pressed={focus===id}
-          onClick={()=>choose(id)}>{label}</button>)}
+          onClick={()=>{choose(id); location.hash=id==="all"?"workspace":"workspace/"+id}}>{label}</button>)}
     </div>
     {failed.length>0&&<p role="alert">دریافت این بخش‌ها ناموفق بود. دوباره به‌روزرسانی کنید. {failed.join("، ")}</p>}
     <button className="theme" type="button" onClick={() => { setError(""); setReload(i => i + 1) }}>به‌روزرسانی فهرست</button>
@@ -394,6 +403,8 @@ function SignedWorkspace({ session, preview }: { session: Session; preview:boole
     </div>
     <div hidden={focus!=="all"&&focus!=="runs"}>
     {runRead && <><h3>صف اجرای پژوهش</h3>
+    {backtest && !delegated && session.role==="owner" && !versions.some(v=>v.rules) && !loading &&
+      <a className="strategy-link" href="#workspace/strategies">ساخت نسخهٔ دارای قواعد ورود و خروج ←</a>}
     {backtest && !delegated && session.role === "owner" && <HistoricalBacktestForm
       versions={versions} busy={busy} onRun={(strategy_id, historical_study) => {
         setOwnerBacktest(null)
@@ -550,9 +561,9 @@ function SignedWorkspace({ session, preview }: { session: Session; preview:boole
 }
 
 export function Workspace({ session,preview=false }: { session: Session | null;preview?:boolean }) {
-  return <section className="chart" aria-labelledby="workspace-title">
+  return <section className="chart workspace" aria-labelledby="workspace-title">
     <h2 id="workspace-title">فضای اجرای پژوهش</h2>
-    <p>نسخه‌های آزمایشی، بک‌تست روی دادهٔ مصنوعی و صف پردازش دسته‌ای</p>
+    <p>نسخهٔ استراتژی را ذخیره کنید و نتیجهٔ هر اجرا را در صف پژوهش ببینید.</p>
     {session ? <SignedWorkspace preview={preview} key={session.access_token} session={session} /> :
       <p>برای ذخیرهٔ نسخه و اجرای پژوهش، ورود دومرحله‌ای لازم است.</p>}
   </section>

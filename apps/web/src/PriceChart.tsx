@@ -38,7 +38,7 @@ export function PriceChart({ theme, session }: {
     const chart = createChart(container.current, {
       autoSize: true, height: 330,
       layout: { attributionLogo: true },
-      timeScale: { timeVisible: true, secondsVisible: false },
+      timeScale: { timeVisible: true, secondsVisible: false, lockVisibleTimeRangeOnResize: true },
     })
     api.current = chart
     chart.subscribeClick(event => {
@@ -65,10 +65,10 @@ export function PriceChart({ theme, session }: {
       timeZone: nativeClock ? "UTC" : zone, month: "short", day: "numeric", hour: "2-digit", minute: "2-digit",
     })
     const format = (time: Time) => typeof time === "number" ? timeLabel.format(time * 1000) : ""
-    const border = isDark ? "#233040" : "#c2cfca"
+    const border = isDark ? "#233543" : "#e0e7eb"
     api.current?.applyOptions({
       layout: {
-        background: { type: ColorType.Solid, color: isDark ? "#131b27" : "#ffffff" },
+        background: { type: ColorType.Solid, color: isDark ? "#101d2a" : "#ffffff" },
         textColor: isDark ? "#e7f2ef" : "#1b302e",
       },
       grid: { vertLines: { color: border }, horzLines: { color: border } },
@@ -80,7 +80,17 @@ export function PriceChart({ theme, session }: {
 
   useEffect(() => {
     series.current?.setData(replay === null ? bars : bars.slice(0, replay))
-    api.current?.timeScale().fitContent()
+    const node = container.current
+    if (!node || !bars.length) return
+    // A hidden pane has no chart width until its first layout after opening.
+    const resize = new ResizeObserver(([entry]) => {
+      if (entry.contentRect.width > 0) {
+        api.current?.timeScale().fitContent()
+        resize.disconnect()
+      }
+    })
+    resize.observe(node)
+    return () => resize.disconnect()
   }, [bars, replay])
 
   useEffect(() => {
@@ -255,12 +265,17 @@ export function PriceChart({ theme, session }: {
           </select>
         </label>}
       </div>
-      {session && !bars.length && <button className="theme" type="button" onClick={()=>setSource(syntheticChart)}>نمایش نمونهٔ مصنوعی</button>}
+      {session && !bars.length && <div className="chart-placeholder">
+        <bdi>XAUUSD.p</bdi>
+        <strong>نمودار آمادهٔ بارگذاری است</strong>
+        <p>{session.role==="owner"?"تاریخ آرشیو را انتخاب کنید یا از پایین صفحه فایل خود را باز کنید.":"از پایین صفحه فایل کندل‌ها را انتخاب کنید."}</p>
+        <button className="theme" type="button" onClick={()=>{setMessage("");setSource(syntheticChart)}}>نمایش نمونهٔ مصنوعی</button>
+      </div>}
       {shown && <div dir="ltr" className="ohlc"><strong>{source.synthetic?"SYNTHETIC":coreSource?"XAUUSD.p":"LOCAL"}</strong>
         <span>{period}</span><span>O {displayPrice(shown.open)}</span><span>H {displayPrice(shown.high)}</span>
         <span>L {displayPrice(shown.low)}</span><span>C {displayPrice(shown.close)}</span>
       </div>}
-      <div ref={container} className="chart-surface" dir="ltr" data-testid="candlestick-chart" />
+      <div ref={container} hidden={!!session && !bars.length} className="chart-surface" dir="ltr" data-testid="candlestick-chart" />
       <p data-testid="candle-summary">تعداد کندل‌ها <bdi dir="ltr">{bars.length}</bdi></p>
       <div className="chart-fields">
         <button type="button" disabled={!bars.length} onClick={() => {

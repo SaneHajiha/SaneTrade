@@ -17,6 +17,8 @@ import type { Session } from "./accountClient"
 import type { components } from "./api-schema"
 import "./style.css"
 import "./terminal.css"
+import "./experience.css"
+import { Icon, MarketArt } from "./Visuals"
 import { useInstallApp } from "./InstallApp"
 import { Brand, Terminal } from "./Terminal"
 
@@ -98,6 +100,7 @@ function App() {
   useEffect(() => {
     document.documentElement.dataset.theme = theme
     localStorage.setItem("sanetrade-theme", theme)
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", theme === "dark" ? "#0a121b" : "#f4f7fa")
   }, [theme])
 
   useEffect(() => {
@@ -123,39 +126,69 @@ function App() {
     }
   }, [attempt, showData])
 
+  useEffect(() => {
+    if (!session || !showData) return
+    function refreshOverview() {
+      if (!document.hidden && (!location.hash || location.hash === "#capture")) retry(i => i + 1)
+    }
+    const timer = setInterval(refreshOverview, 45_000)
+    window.addEventListener("hashchange", refreshOverview)
+    document.addEventListener("visibilitychange", refreshOverview)
+    return () => {
+      clearInterval(timer)
+      window.removeEventListener("hashchange", refreshOverview)
+      document.removeEventListener("visibilitychange", refreshOverview)
+    }
+  }, [session, showData])
+
   const { state, observed } = result
   const themeButton=<button className="theme" onClick={()=>setTheme(theme==="dark"?"light":"dark")}
-    aria-label={theme==="dark"?"پوستهٔ روشن":"پوستهٔ تیره"}>{theme==="dark"?"☼":"☾"}</button>
+    aria-label={theme==="dark"?"پوستهٔ روشن":"پوستهٔ تیره"}><Icon name={theme==="dark"?"sun":"moon"}/></button>
   const security=<SecurityPanel session={session} setSession={value=>{observe(null);setExpired(false);setSession(value)}} managed={managed}/>
-  const status=<> <section className="intro">
-          <div className="context"><bdi>XAUUSD</bdi><span> / </span><bdi>xChief</bdi></div>
-          <h2>پایش زیرساخت</h2>
-          <p>وضعیت API و اتصال پایگاه داده</p>
-        </section>
-        <section className="status" aria-label="وضعیت سامانه">
-          <div role="status" aria-live="polite" data-state={state}>
-            <div className="status-title"><span className="lamp" /> <h2>{fa[state][0]}</h2></div>
-            <p>{fa[state][1]}</p>
-          </div>
-          <button type="button" onClick={() => retry(attempt + 1)}
-            disabled={state === "loading"}>به‌روزرسانی</button>
-        </section>
-        <dl className="facts">
-          <div><dt>آخرین بررسی</dt><dd>{observed === null ? "—" : timeFormat.format(observed)}
-            {observed !== null && <small> تهران</small>}</dd></div>
-          <div><dt>نماد بروکر</dt><dd><bdi>XAUUSD.p</bdi></dd></div>
-          <div><dt>آخرین قیمت</dt><dd><bdi dir="ltr" data-testid="quote">—</bdi><small> نرخ زنده در دسترس نیست</small></dd></div>
-        </dl>
+  const status=<div className="overview">
+    {session && <section className="market-cover">
+      <MarketArt/>
+      <small className="illustration-note">نمودار نمایشی</small>
+      <div className="cover-content">
+        <bdi dir="ltr">xChief · H4</bdi>
+        <h2>طلای جهانی <bdi>XAUUSD.p</bdi></h2>
+        <div className="market-actions">
+          <a href="#price-chart"><Icon name="chart"/>نمودار و بازپخش</a>
+          <a href="#workspace/runs"><Icon name="test"/>بک‌تست</a>
+        </div>
+      </div>
+    </section>}
+    <section className="service-panel">
+      <div className="chart-heading">
+        <h2>پایش زیرساخت</h2>
+        <button type="button" className="theme refresh" onClick={()=>retry(i=>i+1)}
+          disabled={state==="loading"}><Icon name="refresh" size={16}/>به‌روزرسانی</button>
+      </div>
+      <div className="service-state" role="status" aria-live="polite" data-state={state}>
+        <div className="status-title"><span className="lamp"/><strong>{fa[state][0]}</strong></div>
+        <p>{fa[state][1]}</p>
+      </div>
+      <dl className="service-times">
+        <div><dt>آخرین بررسی سرویس</dt><dd>{observed === null ? "—" : timeFormat.format(observed)}
+          {observed !== null && <small> تهران</small>}</dd></div>
+        <div><dt>قیمت زنده</dt><dd><bdi dir="ltr" data-testid="quote">—</bdi><small> در دسترس نیست</small></dd></div>
+      </dl>
+    </section>
         <CaptureStatus live={production === true} token={session?.access_token ?? ""}
           onChange={observe} queueAllowed={session?.role === "owner" || session?.role === "operator"} />
-</>
-  const help=        <section className="chart" aria-labelledby="help-title">
+</div>
+  const help=<section className="chart help-page" aria-labelledby="help-title">
           <h2 id="help-title">راهنمای اتصال و پژوهش</h2>
+          {session?.role==="owner" && <nav className="help-links" aria-label="دسترسی سریع">
+            <a href="#price-chart"><Icon name="chart"/>بازپخش نمودار</a>
+            <a href="#workspace/strategies"><Icon name="stack"/>ساخت استراتژی</a>
+            <a href="#workspace/runs"><Icon name="test"/>بک‌تست و بهینه‌سازی</a>
+          </nav>}
           <ol>
             {production === false && <li>برای Preview از تونل مدیریتی SSH به پورت محلی <bdi>18001</bdi> استفاده کنید.</li>}
             <li>در Windows، ترمینال xChief را با دسترسی Investor باز بگذارید و وضعیت ضبط را در داشبورد بررسی کنید.</li>
             <li>برای ذخیرهٔ نسخه، پردازش یا دیدن دفتر ممیزی، هویت محلی و TOTP را خصوصی ثبت کنید.</li>
-            <li>در فضای پژوهش نسخه بسازید، بذر و تعداد ترکیب را وارد کنید و پیشرفت هر دسته را بررسی کنید.</li>
+            <li>در «استراتژی و اجرا» نسخهٔ دارای قواعد ورود و خروج را ذخیره کنید. سپس در «بک‌تست و بهینه‌سازی» داده‌های تاریخی یا مصنوعی را انتخاب کنید. نتیجهٔ «فقط ساختار» بیانگر سود یا زیان نیست.</li>
             <li>کلید ارائه‌دهندهٔ AI و توکن بله را مستقیم در محل خصوصی مدیر ثبت کنید. فرم‌های پژوهش و سیگنال برای اعتبارنامه کاربرد ندارند.</li>
           </ol>
         </section>
@@ -164,7 +197,7 @@ function App() {
     const owner=session.role==="owner"
     const mt= capture?.status==="stale"?"کهنه":capture?.observation?.capture_state==="CONNECTED"?"متصل":
       capture?.observation?.capture_state==="DISCONNECTED"?"قطع":"نامشخص"
-    const health=!access && <div className="feed">
+    const health=!access && <div className="feed" data-stream={capture?.status}>
       <bdi>XAUUSD.p</bdi><span>{capture?.market==="CLOSED"?"بازار بسته":capture?.market==="OPEN"?"بازار باز":"بازار نامشخص"}</span><span>MT5 · {mt}</span>
       <span>{capture?.status==="active"?"ضبط فعال":capture?.status==="stale"?"دادهٔ کهنه":"داده بررسی شود"}</span>
     </div>
@@ -183,10 +216,18 @@ function App() {
   }
   return <div className={showData?"sandbox":"entry"}>
     <header className="top"><Brand/><div className="entry-actions">{installApp}{themeButton}</div></header>
+    {!showData && <aside className="entry-art" aria-hidden="true">
+      <div className="art-copy"><bdi dir="ltr">XAUUSD.p <i/> H4</bdi>
+        <strong>تحلیل و بازپخش بازار طلا</strong>
+        <p>نمودار، آزمون استراتژی و مقایسهٔ نتایج</p>
+      </div>
+      <MarketArt/>
+    </aside>}
     <main>
       {expired && <p role="status">نشست پایان یافته است. دوباره وارد شوید.</p>}
-      {!showData && <div className="entry-copy"><bdi>SANETRADE / TERMINAL</bdi><h1>ورود به فضای کار</h1>
-        <p>رمز حساب و کد برنامهٔ احراز هویت را وارد کنید.</p></div>}
+      {!showData && <div className="entry-copy"><span className="entry-badge"><Icon name="shield" size={25}/></span>
+        <h1>ورود به حساب کاربری</h1>
+        <p>برای ورود به <bdi>SaneTrade</bdi> مشخصات حساب خود را وارد کنید.</p></div>}
       {security}
       {showData && <Suspense fallback={<p>بارگیری…</p>}>{status}<PriceChart theme={theme} session={null}/>
         <ResearchPanel theme={theme}/><Workspace session={null}/>{help}</Suspense>}
