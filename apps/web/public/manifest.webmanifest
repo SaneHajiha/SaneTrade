@@ -1,0 +1,18 @@
+{
+  "id": "/",
+  "name": "SaneTrade",
+  "short_name": "SaneTrade",
+  "description": "پنل فارسی پایش بازار و پژوهش استراتژی‌های معاملاتی",
+  "lang": "fa",
+  "dir": "rtl",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0c121c",
+  "theme_color": "#0c121c",
+  "icons": [
+    { "src": "/icons/sanetrade-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icons/sanetrade-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icons/sanetrade-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
