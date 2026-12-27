@@ -4,8 +4,9 @@ import argparse
 import json
 import os
 import sqlite3
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing
+from contextlib import closing, contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from time import sleep
@@ -210,25 +211,32 @@ def channel_tick(
         sleep(0.1)
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--private-directory", type=Path, required=True)
-    parser.add_argument("--history", type=Path, required=True)
-    parser.add_argument("--interval", type=int, default=0, choices=(0, 30))
-    args = parser.parse_args()
-    settings = Settings()
-    if not settings.notification_activation_enabled:
-        return
-    private = args.private_directory
-    queue = private / "operational-delivery.sqlite3"
-    if (
-        private.is_symlink()
-        or queue.is_symlink()
-        or (os.name == "posix" and private.stat().st_mode & 0o077)
-    ):
-        raise SystemExit("Private notification directory required")
-    if os.name == "posix":
-        os.umask(0o077)
+@contextmanager
+def dispatcher_lease(private: Path) -> Iterator[None]:
+    # Preview and Production share the same private token/queue mount.
+    # Keep a dedicated SQLite lock so neither delivery database is locked by this guard.
+    lock = private / "dispatcher-lock.sqlite3"
+    if lock.is_symlink():
+        raise SystemExit("Private dispatcher lock required")
+    with closing(sqlite3.connect(lock, isolation_level=None, timeout=0)) as connection:
+        try:
+            connection.execute("BEGIN EXCLUSIVE")
+        except sqlite3.OperationalError as exc:
+            if exc.sqlite_errorcode in {sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED}:
+                raise SystemExit(
+                    "A notification dispatcher already owns the shared queue"
+                ) from None
+            raise
+        yield
+
+
+def _process(
+    settings: Settings,
+    private: Path,
+    queue: Path,
+    history: Path,
+    interval: int,
+) -> None:
     database = connect(settings)
     if database is None:
         raise SystemExit("Notification preferences database is unavailable")
@@ -257,12 +265,35 @@ def main() -> None:
                 for completed in work:
                     completed.result()
             with closing(open_queue(queue)) as delivery:
-                write_history(delivery, args.history)
-            if not args.interval:
+                write_history(delivery, history)
+            if not interval:
                 return
-            sleep(args.interval)
+            sleep(interval)
     finally:
         database.dispose()
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--private-directory", type=Path, required=True)
+    parser.add_argument("--history", type=Path, required=True)
+    parser.add_argument("--interval", type=int, default=0, choices=(0, 30))
+    args = parser.parse_args()
+    settings = Settings()
+    if not settings.notification_activation_enabled:
+        return
+    private = args.private_directory
+    queue = private / "operational-delivery.sqlite3"
+    if (
+        private.is_symlink()
+        or queue.is_symlink()
+        or (os.name == "posix" and private.stat().st_mode & 0o077)
+    ):
+        raise SystemExit("Private notification directory required")
+    if os.name == "posix":
+        os.umask(0o077)
+    with dispatcher_lease(private):
+        _process(settings, private, queue, args.history, args.interval)
 
 
 if __name__ == "__main__":

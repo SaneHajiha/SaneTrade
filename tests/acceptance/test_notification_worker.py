@@ -1,13 +1,25 @@
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
 
+import pytest
 from pydantic import SecretStr
 
 from services.api import bot_delivery
 from services.api.bot_delivery import Bot, open_queue
 from services.api.capture_status import CaptureStatus
 from services.api.notification_center import ChannelPreferences, DeliveryHistory, WeeklyHealth
-from services.api.notification_worker import scheduled, tick, write_history
+from services.api.notification_worker import dispatcher_lease, scheduled, tick, write_history
+
+
+def test_notification_dispatcher_holds_one_lease_per_shared_directory(tmp_path):
+    with dispatcher_lease(tmp_path):
+        with pytest.raises(SystemExit, match="already owns"):
+            with dispatcher_lease(tmp_path):
+                pytest.fail("The second dispatcher acquired the shared queue")
+        with closing(open_queue(tmp_path / "operations.sqlite3")):
+            pass
+    with dispatcher_lease(tmp_path):
+        pass
 
 
 def test_restart_deduplicates_an_active_incident_and_recovers(tmp_path, monkeypatch):
