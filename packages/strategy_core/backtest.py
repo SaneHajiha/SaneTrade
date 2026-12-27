@@ -1,11 +1,11 @@
 """Deterministic tick fills and conservative M1 ambiguity for research portfolios."""
 
 from bisect import bisect_left
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
-from itertools import chain
+from itertools import chain, pairwise
 from typing import Literal
 
 from packages.data.timebase import utc
@@ -272,7 +272,7 @@ def _venue_plan(plan: ExitPlan, exit_side: Decimal, venue: SimulatedVenue) -> Ex
 
 def tick_backtest(
     signals: tuple[Signal, ...],
-    quotes: tuple[ObservedQuote, ...],
+    quotes: Sequence[ObservedQuote],
     *,
     scenario: Scenario,
     account: ResearchAccount,
@@ -283,25 +283,24 @@ def tick_backtest(
     observed_through: datetime | None = None,
     rule_exits: dict[str, datetime] | None = None,
     fixed_policy: Literal["LEGACY_SYNTHETIC", "OWNER_CANDIDATE"] = "LEGACY_SYNTHETIC",
+    fixed_spread_ticks: int | None = None,
 ) -> tuple[ReplayTrade, ...]:
     """Run separate portfolios with gross executable excursions through each observed exit."""
-    for tape in (
-        tuple(signal.available_at for signal in signals),
-        tuple(quote.available_at for quote in quotes),
+    if any(left.available_at > right.available_at for left, right in pairwise(signals)) or any(
+        left.available_at > right.available_at for left, right in pairwise(quotes)
     ):
-        if any(left > right for left, right in zip(tape, tape[1:], strict=False)):
-            raise ValueError("Research input tape is not ordered by availability")
+        raise ValueError("Research input tape is not ordered by availability")
+    if fixed_spread_ticks is not None and fixed_spread_ticks < 0:
+        raise ValueError("Negative scenario spread")
     if len({signal.breakout_id for signal in signals}) != len(signals):
         raise ValueError("Signal tape contains duplicate breakout identities")
     exits = {key: utc(value) for key, value in (rule_exits or {}).items()}
     starts = {s.breakout_id: s.available_at for s in signals}
     if any(key not in starts or stamp <= starts[key] for key, stamp in exits.items()):
         raise ValueError("Invalid rule exit availability")
-    times = tuple(quote.available_at for quote in quotes)
-    horizon = (
-        utc(observed_through) if observed_through is not None else (times[-1] if times else None)
-    )
-    if times and horizon is not None and times[-1] > horizon:
+    last = quotes[-1].available_at if quotes else None
+    horizon = utc(observed_through) if observed_through is not None else last
+    if last is not None and horizon is not None and last > horizon:
         raise ValueError("Quote tape extends beyond the replay horizon")
     venue = account.venue
     lots = account.lots if venue is None else venue.volume(account.lots)
@@ -309,14 +308,25 @@ def tick_backtest(
     results: list[ReplayTrade] = []
     owner_study = fixed_policy == "OWNER_CANDIDATE" and atr_reward_multiple == Decimal(2)
     owner_portfolios: tuple[Portfolio, ...] = ("FIXED", "ATR_A", "ATR_B")
+
+    def executable_quote(index: int) -> ObservedQuote:
+        quote = quotes[index]
+        if fixed_spread_ticks is None:
+            return quote
+        return ObservedQuote(
+            quote.available_at, quote.bid_ticks, quote.bid_ticks + fixed_spread_ticks
+        )
+
     for signal in signals:
-        index = bisect_left(times, signal.available_at + scenario.entry_delay)
+        index = bisect_left(
+            quotes, signal.available_at + scenario.entry_delay, key=lambda quote: quote.available_at
+        )
         deadline = (
             signal.available_at + scenario.entry_window
             if scenario.entry_window is not None
             else None
         )
-        entry = quotes[index] if index < len(quotes) else None
+        entry = executable_quote(index) if index < len(quotes) else None
         expired = (
             deadline is not None
             and horizon is not None
@@ -396,7 +406,7 @@ def tick_backtest(
                 result = _exit(
                     checked,
                     entry,
-                    (quotes[position] for position in range(index + 1, len(quotes))),
+                    (executable_quote(position) for position in range(index + 1, len(quotes))),
                     scenario,
                     account,
                     lots,

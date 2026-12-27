@@ -8,6 +8,7 @@ import subprocess
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
+from time import monotonic
 from typing import Literal, cast
 from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
@@ -775,10 +776,14 @@ def _historical_sheets(report: HistoricalReport) -> list[tuple[str, list[list[Ce
             "longest_win_streak",
             "longest_loss_streak",
             "total_cost_cash",
+            "initial_capital",
+            "settled_balance",
+            "best_trade",
+            "worst_trade",
         ]
     ]
     balances: list[list[Cell]] = [["portfolio", "settled_at_utc", "balance_usd", "drawdown_usd"]]
-    monthly: list[list[Cell]] = [["portfolio", "month", "net_cash"]]
+    periods: list[list[Cell]] = [["portfolio", "period_type", "utc_period", "net_cash"]]
     for row in report.portfolios:
         metrics.append(
             [
@@ -791,20 +796,25 @@ def _historical_sheets(report: HistoricalReport) -> list[tuple[str, list[list[Ce
                 row.longest_winning_streak,
                 row.longest_losing_streak,
                 row.total_cost,
+                row.initial_capital,
+                row.settled_balance,
+                row.best_trade,
+                row.worst_trade,
             ]
         )
         balances.extend(
             [[row.variant, point.at, point.balance, point.drawdown] for point in row.balance]
         )
-        monthly.extend(
-            [[row.variant, month, value] for month, value in row.settled_periods["month"].items()]
-        )
+        for period_type, values in row.settled_periods.items():
+            periods.extend(
+                [[row.variant, period_type, key, value] for key, value in values.items()]
+            )
     return [
         ("Provenance", metadata),
         ("Candidates", candidates),
         ("Research metrics", metrics),
         ("Settled balance", balances),
-        ("Monthly", monthly),
+        ("Periods", periods),
     ]
 
 
@@ -1150,6 +1160,18 @@ def _process_historical_study(
     params = run.historical_study
     report = None
     reason = "input_drift"
+    last_renewed = monotonic()
+
+    def renew_historical_lease() -> None:
+        nonlocal last_renewed
+        if monotonic() - last_renewed >= 5:
+            with engine.begin() as conn:
+                if not research_jobs.checkpoint(
+                    conn, lease, lease.position, lease.checkpoint, lease_seconds=180
+                ):
+                    raise HTTPException(409, "run_lease_expired")
+            last_renewed = monotonic()
+
     if chart_root is None:
         reason = "research_chart_unconfigured"
     elif (
@@ -1164,7 +1186,9 @@ def _process_historical_study(
         )
     ):
         try:
-            report = historical_study(chart_root, run.strategy_id, rules, params)
+            report = historical_study(
+                chart_root, run.strategy_id, rules, params, heartbeat=renew_historical_lease
+            )
         except (ValueError, OSError):
             reason = "invalid_or_missing_historical_evidence"
     with engine.begin() as conn:

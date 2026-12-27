@@ -2,16 +2,17 @@
 
 import hashlib
 import json
-from bisect import bisect_right
+from bisect import bisect_left, bisect_right
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from itertools import groupby
 from pathlib import Path
-from typing import Literal, Self
+from typing import Annotated, Literal, Self
 from uuid import UUID
 
-from pydantic import AwareDatetime, Field, model_validator
+from pydantic import AwareDatetime, Field, TypeAdapter, model_validator
 
 from packages.data.timebase import EventTimes, utc
 from packages.strategy_core.atr import ClosedRange
@@ -30,6 +31,7 @@ from packages.strategy_core.signals import Signal
 from services.api.history_replay import HistoricalStep, collect, price, trace
 from services.api.owner_chart import PERIODS, Candle
 from services.api.owner_study import OwnerStudy, PortfolioSummary, summarize_portfolio
+from services.api.quote_chunks import Chunk, QuoteChunks
 
 MAX_WITNESS_BYTES = 4_000_000
 TICK_FLAG_BID = 2
@@ -117,10 +119,9 @@ class RolloverRow(StrictModel):
     multiplier: Literal[1, 3]
 
 
-class ExecutionWitness(StrictModel):
+class WitnessHeader(StrictModel):
     """Prepared independently from native records and mounted read-only by deployment."""
 
-    schema_version: Literal[1, 2]
     source: Literal["XCHIEF_XAUUSD_P_REVIEWED"]
     covered_from: AwareDatetime
     covered_through: AwareDatetime
@@ -129,10 +130,14 @@ class ExecutionWitness(StrictModel):
     native_h4_sha256: list[str] = Field(min_length=1, max_length=366)
     tick_value_per_lot: Decimal = Field(gt=0, le=100)
     minutes: list[ExecutionMinute] = Field(min_length=1, max_length=10_000)
-    ticks: list[TickRow] = Field(min_length=1, max_length=50_000)
     h1: list[ExecutionBar] = Field(default_factory=list, max_length=200)
     approved_lows: list[CounterBuy] = Field(default_factory=list, max_length=200)
     rollovers: list[RolloverRow] = Field(max_length=32)
+
+
+class ExecutionWitness(WitnessHeader):
+    schema_version: Literal[1, 2]
+    ticks: list[TickRow] = Field(min_length=1, max_length=50_000)
 
     @model_validator(mode="after")
     def native_volume_evidence(self) -> Self:
@@ -142,6 +147,26 @@ class ExecutionWitness(StrictModel):
         ):
             raise ValueError("Native volume requires tick flags and independent quote row counts")
         return self
+
+
+class ChunkedExecutionWitness(WitnessHeader):
+    schema_version: Literal[3]
+    chunks: list[Chunk] = Field(min_length=1, max_length=8192)
+
+    @model_validator(mode="after")
+    def match_declared_counts(self) -> Self:
+        counts = [minute.quote_rows for minute in self.minutes]
+        if any(count is None for count in counts) or sum(
+            count for count in counts if count is not None
+        ) != sum(chunk.rows for chunk in self.chunks):
+            raise ValueError("Chunk rows must match independent minute quote counts")
+        return self
+
+
+type Witness = Annotated[
+    ExecutionWitness | ChunkedExecutionWitness, Field(discriminator="schema_version")
+]
+WITNESS = TypeAdapter(Witness)
 
 
 class HistoricalReport(StrictModel):
@@ -167,7 +192,7 @@ class HistoricalReport(StrictModel):
     unavailable: dict[str, str]
 
 
-def _witness(root: Path, params: HistoricalStudy) -> tuple[ExecutionWitness, str] | None:
+def _witness(root: Path, params: HistoricalStudy) -> tuple[Witness, str, Path] | None:
     directory = root / "xchief-execution-reviewed" / f"{params.start}_{params.end}"
     if not directory.resolve().is_relative_to(root.resolve()) or directory.is_symlink():
         raise ValueError("Unexpected witness location")
@@ -181,7 +206,7 @@ def _witness(root: Path, params: HistoricalStudy) -> tuple[ExecutionWitness, str
     digest = hashlib.sha256(raw).hexdigest()
     if len(raw) > MAX_WITNESS_BYTES or digest != files[0].stem:
         raise ValueError("Invalid execution witness digest or size")
-    return ExecutionWitness.model_validate_json(raw), digest
+    return WITNESS.validate_json(raw), digest, directory
 
 
 def _stamp(label: int, offset: int) -> datetime:
@@ -206,10 +231,12 @@ def _prices(row: Candle) -> tuple[int, int, int, int]:
 
 
 def _validated_quotes(
-    witness: ExecutionWitness,
+    witness: Witness,
     h4: list[Candle],
     snapshots: list[str],
-) -> tuple[ObservedQuote, ...]:
+    directory: Path | None = None,
+    heartbeat: Callable[[], None] | None = None,
+) -> Sequence[ObservedQuote]:
     start, end = utc(witness.covered_from), utc(witness.covered_through)
     if (
         witness.native_h4_sha256 != snapshots
@@ -223,28 +250,40 @@ def _validated_quotes(
         or any(b.time - a.time != PERIODS["H4"] for a, b in zip(h4, h4[1:], strict=False))
     ):
         raise ValueError("Execution witness does not cover the native H4 window")
-    quotes = tuple(ObservedQuote(item.at, item.bid, item.ask) for item in witness.ticks)
-    if any(a.available_at > b.available_at for a, b in zip(quotes, quotes[1:], strict=False)):
-        raise ValueError("Tick order must preserve equal-timestamp observations")
-    groups = groupby(
-        zip(quotes, witness.ticks, strict=True),
-        key=lambda pair: pair[0].available_at.replace(second=0, microsecond=0),
-    )
+    quotes: Sequence[ObservedQuote]
+    pairs: Iterator[tuple[ObservedQuote, int | None]]
+    if isinstance(witness, ChunkedExecutionWitness):
+        if directory is None:
+            raise ValueError("Chunked witness directory is missing")
+        chunked = QuoteChunks(directory / "chunks", witness.chunks, heartbeat=heartbeat)
+        quotes = chunked
+        pairs = ((ObservedQuote(row.at, row.bid, row.ask), row.flags) for row in chunked.records())
+    else:
+        inline = tuple(ObservedQuote(row.at, row.bid, row.ask) for row in witness.ticks)
+        quotes = inline
+        pairs = ((quote, row.flags) for quote, row in zip(inline, witness.ticks, strict=True))
+    groups = groupby(pairs, key=lambda pair: pair[0].available_at.replace(second=0, microsecond=0))
+    previous = start
     for index, (minute, group) in enumerate(zip(witness.minutes, groups, strict=True)):
         stamp, ticks = group
-        pairs = tuple(ticks)
-        bids = [quote.bid_ticks for quote, _ in pairs]
-        if witness.schema_version == 2:
-            if minute.quote_rows != len(pairs):
-                raise ValueError("Native M1 and independent quote counts differ")
-            volume = sum(bool(row.flags and row.flags & TICK_FLAG_BID) for _, row in pairs)
-        else:
-            volume = len(pairs)
+        first = high = low = last = count = volume = 0
+        for quote, flags in ticks:
+            if quote.available_at < previous or quote.ask_ticks > 10**12:
+                raise ValueError("Tick order or price violates witness contract")
+            previous = quote.available_at
+            last = quote.bid_ticks
+            if not count:
+                first = low = high = last
+            low, high = min(low, last), max(high, last)
+            count += 1
+            volume += witness.schema_version == 1 or bool(flags and flags & TICK_FLAG_BID)
+        if witness.schema_version != 1 and minute.quote_rows != count:
+            raise ValueError("Native M1 and independent quote counts differ")
         if (
             utc(minute.opened_at) != start + index * MINUTE
             or stamp != utc(minute.opened_at)
             or minute.tick_volume != volume
-            or minute.ohlc != (bids[0], max(bids), min(bids), bids[-1])
+            or minute.ohlc != (first, high, low, last)
         ):
             raise ValueError("Native M1 and tick coverage differ")
     for index, bar in enumerate(h4):
@@ -307,8 +346,8 @@ def _signals(
     steps: list[HistoricalStep],
     bars: list[Candle],
     candidates: list[Candidate],
-    witness: ExecutionWitness,
-    raw_quotes: tuple[ObservedQuote, ...],
+    witness: WitnessHeader,
+    raw_quotes: Sequence[ObservedQuote],
 ) -> list[Signal]:
     offset = witness.utc_offset_minutes
     by_label = {row.close_label_s: row for row in steps}
@@ -334,9 +373,6 @@ def _signals(
     h1 = {
         utc(row.opened_at) + HOUR: _candle(utc(row.opened_at), row.ohlc, "H1") for row in witness.h1
     }
-    quotes_by_time: dict[datetime, ObservedQuote] = {}
-    for observed_quote in raw_quotes:
-        quotes_by_time.setdefault(observed_quote.available_at, observed_quote)
     used = set()
     for item in witness.approved_lows:
         at = utc(item.confirmation)
@@ -350,13 +386,15 @@ def _signals(
         signal = None
         label = int((at + timedelta(minutes=offset)).timestamp())
         identity = f"h1-long-{label}"
-        quote = quotes_by_time.get(at)
+        quote_index = bisect_left(raw_quotes, at, key=lambda quote: quote.available_at)
+        quote = raw_quotes[quote_index] if quote_index < len(raw_quotes) else None
         if (
             candle
             and previous
             and confirmation_row
             and box
             and quote
+            and quote.available_at == at
             and at < label_times[row_index] + 4 * HOUR
         ):
             index = int((box.created_at - datetime(2000, 1, 1, tzinfo=UTC)).total_seconds()) - 1
@@ -390,11 +428,11 @@ def _signals(
 
 def _portfolios(
     params: HistoricalStudy,
-    witness: ExecutionWitness,
+    witness: WitnessHeader,
     h4: list[Candle],
     steps: list[HistoricalStep],
     signals: list[Signal],
-    quotes: tuple[ObservedQuote, ...],
+    quotes: Sequence[ObservedQuote],
 ) -> list[PortfolioSummary]:
     h4_candles = tuple(
         _candle(_stamp(row.time, witness.utc_offset_minutes), _prices(row), "H4") for row in h4
@@ -402,11 +440,6 @@ def _portfolios(
     atr = closed_h4_atr_at(
         h4_candles, tuple(row.available_at for row in signals), smoothing=params.smoothing
     )
-    if params.spread_basis == "FIXED_SCENARIO":
-        quotes = tuple(
-            ObservedQuote(row.available_at, row.bid_ticks, row.bid_ticks + params.spread_ticks)
-            for row in quotes
-        )
     exits = [
         _stamp(row.close_label_s, witness.utc_offset_minutes)
         for row in steps
@@ -455,6 +488,7 @@ def _portfolios(
         observed_through=witness.covered_through,
         rule_exits=rules_exits,
         fixed_policy="OWNER_CANDIDATE",
+        fixed_spread_ticks=params.spread_ticks if params.spread_basis == "FIXED_SCENARIO" else None,
     )
     sides = {row.breakout_id: row.side for row in signals}
     return [
@@ -466,7 +500,12 @@ def _portfolios(
 
 
 def historical_study(
-    root: Path, key: UUID, rules: ResearchRules, params: HistoricalStudy
+    root: Path,
+    key: UUID,
+    rules: ResearchRules,
+    params: HistoricalStudy,
+    *,
+    heartbeat: Callable[[], None] | None = None,
 ) -> HistoricalReport:
     days = (params.end - params.start).days + 1
     h4, snapshots, sources, quality, observed = collect(
@@ -493,8 +532,8 @@ def historical_study(
         "long_discovery": "B_REQUIRES_INDEPENDENTLY_APPROVED_ANNOTATION",
     }
     if admitted:
-        witness, digest = admitted
-        quotes = _validated_quotes(witness, h4, snapshots)
+        witness, digest, directory = admitted
+        quotes = _validated_quotes(witness, h4, snapshots, directory, heartbeat)
         signals = _signals(steps, h4, candidates, witness, quotes)
         portfolios = _portfolios(params, witness, h4, steps, signals, quotes)
         sources = sorted({*sources, digest, witness.evidence_sha256})
