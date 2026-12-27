@@ -172,3 +172,59 @@ def test_selected_entry_rule_filters_the_same_historical_opportunity():
     ]
     assert trace(candles, "H4", RULES, 5)[0][0].entry_check.outcome == "MATCH"
     assert trace(candles, "H4", barrier, 5)[0][0].entry_check.outcome == "NO_MATCH"
+
+
+def test_native_m1_volume_preserves_ask_only_and_equal_timestamp_rows():
+    minutes = [
+        ExecutionMinute(
+            opened_at=START + timedelta(minutes=i),
+            open_ticks=340000,
+            high_ticks=340000,
+            low_ticks=340000,
+            close_ticks=340000,
+            tick_volume=1,
+            quote_rows=2,
+        )
+        for i in range(240)
+    ]
+    ticks = [
+        TickRow(at=minute.opened_at, bid=340000, ask=ask, flags=flag)
+        for minute in minutes
+        for flag, ask in [(2, 340015), (4, 340025)]
+    ]
+    witness = ExecutionWitness(
+        schema_version=2,
+        source="XCHIEF_XAUUSD_P_REVIEWED",
+        covered_from=START,
+        covered_through=START + timedelta(hours=4),
+        utc_offset_minutes=0,
+        evidence_sha256="b" * 64,
+        native_h4_sha256=["a" * 64],
+        tick_value_per_lot=Decimal(1),
+        minutes=minutes,
+        ticks=ticks,
+        rollovers=[],
+    )
+    h4 = [Candle(time=int(START.timestamp()), open=3400, high=3400, low=3400, close=3400)]
+    quotes = _validated_quotes(witness, h4, ["a" * 64])
+    assert len(quotes) == 480
+    assert quotes[0].available_at == quotes[1].available_at
+    assert [row.ask_ticks for row in quotes[:2]] == [340015, 340025]
+    with pytest.raises(ValueError, match="independent quote counts differ"):
+        _validated_quotes(
+            witness.model_copy(update={"ticks": ticks[:1] + ticks[2:]}), h4, ["a" * 64]
+        )
+    bad_flag = ticks[0].model_copy(update={"flags": 4})
+    with pytest.raises(ValueError, match="M1 and tick coverage differ"):
+        _validated_quotes(
+            witness.model_copy(update={"ticks": [bad_flag, *ticks[1:]]}),
+            h4,
+            ["a" * 64],
+        )
+    with pytest.raises(ValueError, match="Native volume requires tick flags"):
+        ExecutionWitness.model_validate(
+            {
+                **witness.model_dump(),
+                "ticks": [ticks[0].model_copy(update={"flags": None}), *ticks[1:]],
+            }
+        )
