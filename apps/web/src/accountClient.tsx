@@ -1,3 +1,4 @@
+import { codeDigits } from "./codeDigits"
 import { useState } from "react"
 import type { FormEvent } from "react"
 import type { components } from "./api-schema"
@@ -64,5 +65,6 @@ export function PasswordField({ name = "password", label, initial = false }: {
 
 export function TOTPField({ name = "code" }: { name?: string }) {
   return <label>کد شش‌رقمی تازه<input required name={name} dir="ltr" inputMode="numeric"
-    autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} /></label>
+    autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={16}
+    onInput={e=>{e.currentTarget.value=codeDigits(e.currentTarget.value)}} /></label>
 }

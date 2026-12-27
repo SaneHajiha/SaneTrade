@@ -1,3 +1,4 @@
+import { Icon, type Glyph } from "./Visuals"
 import { useEffect, useState } from "react"
 import type { components } from "./api-schema"
 
@@ -19,6 +20,17 @@ const reasons: Record<string, string> = {
   permission_blocked: "کنترل مجوز ضبط را متوقف کرده است",
   projection_unavailable: "هیچ گزارش تازه‌ای از ضبط در دسترس نیست",
   invalid_projection: "قالب گزارش ضبط معتبر نیست",
+}
+
+const count = new Intl.NumberFormat("fa-IR")
+function Metric({icon, label, value}:{icon:Glyph; label:string; value?:number|null}) {
+  return <div><dt><Icon name={icon}/>{label}</dt><dd>{value == null ? "—" : count.format(value)}</dd></div>
+}
+
+function Stamp({value}:{value?:string|null}) {
+  if (!value || Number.isNaN(Date.parse(value))) return <>—</>
+  const iso = new Date(value).toISOString()
+  return <time dir="ltr" dateTime={iso} title={value}>{iso.slice(0,10)} <b>{iso.slice(11,19)}</b></time>
 }
 
 export function CaptureStatus({ live, token, queueAllowed, onChange }: {
@@ -92,36 +104,51 @@ export function CaptureStatus({ live, token, queueAllowed, onChange }: {
   useEffect(()=>{onChange?.(capture)},[capture,onChange])
   const observed = capture.observation
   return (
-    <section className="chart" aria-labelledby="capture-title">
-      <h2 id="capture-title">ضبط و انتقال تیک</h2>
-      <p>{labels[capture.status]}</p>
+    <section className="capture-panel" aria-labelledby="capture-title">
+      <dl className="metrics">
+        <Metric icon="storage" label="ردیف خام با همپوشانی" value={observed?.observed_rows_with_overlap}/>
+        <Metric icon="stack" label="دسته‌های منتقل‌شده" value={observed?.replicated_batches}/>
+        <Metric icon="warning" label="پنجره‌های نیازمند بررسی" value={observed?.unverified_windows}/>
+      </dl>
+      <div className="capture-grid">
+      <section className="chart capture-state">
+      <div className="chart-heading">
+        <h2 id="capture-title">ضبط و انتقال تیک</h2>
+        <span className="stream-flag" data-stream={capture.status}>{labels[capture.status]}</span>
+      </div>
       <p>{capture.tick_flow==="RECENT_BATCH"?"دستهٔ تیک به‌تازگی دریافت شده است. زمان بازار جداگانه بررسی می‌شود.":
         capture.tick_flow==="EXPECTED_PAUSE"?"بازهٔ تعطیلی مستند بازار":capture.tick_flow==="QUIET"?"دریافت تیک نیازمند بررسی است.":
         "وضعیت جریان تیک نامشخص است. اتصال به‌تنهایی دریافت قیمت را ثابت نمی‌کند."}</p>
       {!!capture.reasons?.length && <ul>
         {capture.reasons.map(reason => <li key={reason}>{reasons[reason] ?? "وضعیت ضبط نیازمند بررسی است"}</li>)}
       </ul>}
-      {observed && (
-        <dl className="facts">
-          <div><dt>ردیف خام با همپوشانی</dt><dd><bdi>{observed.observed_rows_with_overlap}</bdi></dd></div>
-          <div><dt>مسیر آخرین مشاهده</dt><dd>{observed.observation_lane==="recent"?"دریافت اخیر هم‌زمان با جبران تاریخچه":observed.observation_lane==="contiguous"?"دریافت پیوسته":"نامشخص"}</dd></div>
-          <div><dt>زمان آخرین مظنه در ترمینال، برچسب بروکر</dt><dd><bdi dir="ltr">{observed.terminal_quote_label_ms && observed.terminal_quote_label_ms<8.64e15?new Date(observed.terminal_quote_label_ms).toISOString().slice(0,-1).replace("T"," "):"—"}</bdi></dd></div>
-          <div><dt>شروع درخواست ضبط (UTC)</dt><dd><bdi>{observed.capture_started_utc ?? "—"}</bdi></dd></div>
-          <div><dt>آخرین تیک، برچسب خام سرور (ms)</dt><dd><bdi>{observed.last_tick_server_msc ?? "—"}</bdi></dd></div>
-          <div><dt>پنجره‌های نیازمند بررسی</dt><dd><bdi>{observed.unverified_windows}</bdi></dd></div>
-          <div><dt>آخرین دریافت دستهٔ تیک در Windows (UTC)</dt><dd><bdi>{observed.last_tick_batch_receipt_utc ?? "—"}</bdi></dd></div>
-          <div><dt>آخرین انتقال به Core (UTC)</dt><dd><bdi>{observed.transfer_utc ?? "—"}</bdi></dd></div>
-          <div><dt>آخرین heartbeat ضبط</dt><dd><bdi>{observed.capture_utc ?? "—"}</bdi></dd></div>
-          <div><dt>دسته‌های منتقل‌شده</dt><dd>{observed.replicated_batches}</dd></div>
-          <div><dt>فضای آزاد Core</dt><dd dir="ltr">{(observed.core_free_bytes/2**30).toFixed(1)} GiB</dd></div>
-          <div><dt>فضای آزاد Windows</dt><dd dir="ltr">{observed.windows_free_bytes==null?"—":(observed.windows_free_bytes/2**30).toFixed(1)+" GiB"}</dd></div>
-          <div><dt>اختلاف ساعت Windows و Core</dt><dd>{observed.windows_minus_core_ms && capture.status!=="stale"
-            ? <bdi dir="ltr">[{observed.windows_minus_core_ms.join(", ")}] ms</bdi>:"اندازه‌گیری تازه نداریم"}</dd></div>
-          <div><dt>زمان بروکر</dt><dd>تأییدنشده (DST)</dd></div>
+      <dl className="reading-list">
+        <div><dt>آخرین دریافت در Windows <bdi>(UTC)</bdi></dt><dd><Stamp value={observed?.last_tick_batch_receipt_utc}/></dd></div>
+        <div><dt>انتقال به Core <bdi>(UTC)</bdi></dt><dd><Stamp value={observed?.transfer_utc}/></dd></div>
+        <div><dt>آخرین نبض ضبط <bdi>(UTC)</bdi></dt><dd><Stamp value={observed?.capture_utc}/></dd></div>
+      </dl>
+      </section>
+      <section className="chart">
+        <div className="chart-heading"><h2>زمان و فضای ذخیره</h2><Icon name="time"/></div>
+        <dl className="reading-list">
+          <div><dt>ساعت بروکر</dt><dd className="unverified">تأییدنشده (DST)</dd></div>
+          <div><dt>زمان آخرین مظنهٔ ترمینال</dt><dd><bdi dir="ltr">{observed?.terminal_quote_label_ms && Math.abs(observed.terminal_quote_label_ms)<8.64e15?new Date(observed.terminal_quote_label_ms).toISOString().slice(0,19).replace("T"," "):"—"}</bdi></dd></div>
+          <div><dt>فضای آزاد Core</dt><dd dir="ltr">{observed?.core_free_bytes==null?"—":(observed.core_free_bytes/2**30).toFixed(1)+" GiB"}</dd></div>
+          <div><dt>فضای آزاد Windows</dt><dd dir="ltr">{observed?.windows_free_bytes==null?"—":(observed.windows_free_bytes/2**30).toFixed(1)+" GiB"}</dd></div>
         </dl>
-      )}
+      </section>
+      </div>
+      <details className="capture-details"><summary>جزئیات فنی ضبط و همگام‌سازی</summary>
+      {observed ? <dl className="reading-list">
+        <div><dt>مسیر آخرین مشاهده</dt><dd>{observed.observation_lane==="recent"?"دریافت اخیر هم‌زمان با جبران تاریخچه":observed.observation_lane==="contiguous"?"دریافت پیوسته":"نامشخص"}</dd></div>
+        <div><dt>شروع درخواست ضبط (UTC)</dt><dd><bdi dir="ltr">{observed.capture_started_utc??"—"}</bdi></dd></div>
+        <div><dt>آخرین تیک، برچسب خام سرور (ms)</dt><dd><bdi>{observed.last_tick_server_msc??"—"}</bdi></dd></div>
+        <div><dt>اختلاف ساعت Windows و Core</dt><dd>{observed.windows_minus_core_ms && capture.status!=="stale"
+          ? <bdi dir="ltr">[{observed.windows_minus_core_ms.join(", ")}] ms</bdi>:"اندازه‌گیری تازه نداریم"}</dd></div>
+      </dl> : <p>گزارش ضبط در دسترس نیست.</p>}
+      </details>
       {queueAllowed && <div>
-        <button type="button" disabled={queueState === "loading"} onClick={() => void loadQueue()}>
+        <button className="theme" type="button" disabled={queueState === "loading"} onClick={() => void loadQueue()}>
           بررسی صف عملیاتی
         </button>
         {queueState === "ready" && queue && <p role="status">
