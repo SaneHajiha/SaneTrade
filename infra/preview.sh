@@ -16,6 +16,9 @@ fi
 if [[ -n "${SANETRADE_PREVIEW_RESEARCH_CHARTS:-}" ]]; then
   [[ "${SANETRADE_PREVIEW_ENABLE_AUTH:-0}" == 1 ]]
   compose+=(-f compose.preview-charts.yaml)
+  if [[ "${SANETRADE_PREVIEW_ENABLE_WORKER:-0}" == 1 ]]; then
+    compose+=(-f compose.preview-worker-charts.yaml)
+  fi
 fi
 if [[ "${SANETRADE_PREVIEW_ENABLE_NOTIFICATIONS:-0}" == 1 ]]; then
   [[ "${SANETRADE_PREVIEW_ENABLE_AUTH:-0}" == 1 ]]

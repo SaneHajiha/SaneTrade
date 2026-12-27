@@ -1,6 +1,7 @@
 """Drain the bounded workspace queue using database leases."""
 
 import argparse
+from pathlib import Path
 from time import sleep
 from uuid import UUID
 
@@ -13,7 +14,7 @@ from services.api.settings import Settings
 from services.api.workspace import _process
 
 
-def step(engine: Engine) -> bool:
+def step(engine: Engine, chart_root: Path | None = None) -> bool:
     with engine.connect() as conn:
         target = conn.execute(
             text("""
@@ -26,7 +27,7 @@ def step(engine: Engine) -> bool:
         return False
     key: UUID = target.id
     try:
-        _process(engine, key, owner=target.owner_login)
+        _process(engine, key, owner=target.owner_login, chart_root=chart_root)
     except HTTPException as error:
         if error.status_code != 409:
             raise
@@ -37,13 +38,14 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--once", action="store_true")
     args = parser.parse_args()
-    engine = connect(Settings())
+    settings = Settings()
+    engine = connect(settings)
     if engine is None:
         raise SystemExit("Research database is unconfigured")
     try:
         while True:
             try:
-                active = step(engine)
+                active = step(engine, settings.owner_research_chart_root)
             except SQLAlchemyError:
                 if args.once:
                     raise SystemExit("Research database unavailable") from None
