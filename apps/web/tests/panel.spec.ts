@@ -81,3 +81,43 @@ test("degraded capture and recovery remain separate from API readiness",async({p
   await expect(page.getByText(/بازهٔ تعطیلی مستند بازار/)).toBeVisible()
   await expect(page.getByText(/تاریخ تیک با زمان دریافت/)).toHaveCount(0)
 })
+
+test("a documented closure stays visible during a terminal outage", async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.route("**/v1/panel-readiness", route => route.fulfill({
+    json: { status: "ready", database: "reachable" },
+  }))
+  await page.route("**/v1/capture-status", route => route.fulfill({
+    json: {
+      status: "degraded",
+      market: "CLOSED",
+      tick_flow: "UNKNOWN",
+      reasons: ["disconnected"],
+      observation: {
+        replicated_batches: 2,
+        observed_rows_with_overlap: 3,
+        unverified_windows: 1,
+        last_tick_server_msc: Date.parse("2026-03-16T18:44:55.744Z"),
+        last_tick_batch_receipt_utc: "2026-03-16T15:45:00.990Z",
+        transfer_utc: "2026-03-16T15:45:29.451Z",
+        capture_utc: "2026-03-16T15:45:15.129Z",
+        dst: "UNVERIFIED_DST",
+        capture_state: "DISCONNECTED",
+        windows_free_bytes: 8 * 1024 ** 3,
+        core_free_bytes: 16 * 1024 ** 3,
+      },
+    },
+  }))
+  await page.goto("/")
+  const capture = page.getByRole("region", { name: "ضبط و انتقال تیک" })
+  await expect(capture.getByText("بازهٔ تعطیلی مستند بازار")).toBeVisible()
+  await expect(capture.getByText("اتصال ترمینال قطع است")).toBeVisible()
+  await expect(capture.getByText(/وضعیت جریان تیک نامشخص است/)).toBeVisible()
+  await expect(capture.getByText(/وقفهٔ دریافت تیک در این بازه/)).toHaveCount(0)
+  await expect(capture.locator("time")).toHaveCount(3)
+  await expect(capture.locator('time[datetime="2026-03-16T15:45:00.990Z"]')).toBeVisible()
+  await expect(page.getByText("2026-03-16 18:44:55.744")).toBeVisible()
+  await expect(page.locator("html")).toHaveAttribute("dir", "rtl")
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
+  await page.screenshot({path: testInfo.outputPath("capture-closed-mobile.png"), fullPage: true})
+})
