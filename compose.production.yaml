@@ -78,9 +78,17 @@ services:
       SANETRADE_DB_NAME: ${SANETRADE_PRODUCTION_DB_NAME:-sanetrade}
       SANETRADE_DB_PASSWORD_FILE: /run/secrets/production_password
       SANETRADE_RESEARCH_PYTHON: /opt/pilot/bin/python
+      SANETRADE_OWNER_RESEARCH_CHART_ROOT: /research-charts
       OPENBLAS_NUM_THREADS: "1"
       OMP_NUM_THREADS: "1"
     secrets: [production_password]
+    volumes:
+      - type: bind
+        source: /opt/sanetrade-preview/research-charts-r2
+        target: /research-charts
+        read_only: true
+        bind:
+          create_host_path: false
     networks: [production_database]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]

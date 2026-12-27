@@ -136,8 +136,11 @@ def _fixture(params: OwnerStudy, seed: int) -> tuple[OwnerReplayFeed, tuple[Sign
     ), tuple(decisions)
 
 
-def _summary(
-    variant: Variant, ledger: tuple[ReplayTrade, ...], capital: Decimal
+def summarize_portfolio(
+    variant: Variant,
+    ledger: tuple[ReplayTrade, ...],
+    capital: Decimal,
+    sides: dict[str, Literal["LONG", "SHORT"]] | None = None,
 ) -> PortfolioSummary:
     closed = sorted(
         (trade for trade in ledger if trade.exit_at is not None and trade.net_cash is not None),
@@ -170,13 +173,14 @@ def _summary(
         for trade in closed
         if trade.exit_at is not None and trade.entry_at is not None
     ]
+    long_count = sum(sides.get(row.breakout_id) == "LONG" for row in closed) if sides else 0
     return PortfolioSummary(
         variant=variant,
         opportunities=len(ledger),
         busy=sum(t.reason == "BUSY" for t in ledger),
         settled=len(nets),
-        longs=0,
-        shorts=len(nets),
+        longs=long_count,
+        shorts=len(nets) - long_count,
         wins=len(wins),
         losses=len(losses),
         win_rate=Decimal(len(wins)) / len(nets) if nets else None,
@@ -255,7 +259,10 @@ def execute_owner_study(strategy_id: UUID, params: OwnerStudy, seed: int) -> Own
         strategy_id=strategy_id,
         parameters=params,
         source_sha256=replay.source_sha256,
-        portfolios=[_summary(row.variant, row.ledger, params.capital) for row in replay.portfolios],
+        portfolios=[
+            summarize_portfolio(row.variant, row.ledger, params.capital)
+            for row in replay.portfolios
+        ],
         unavailable={
             "equity": "NO_MARK_TO_MARKET_SERIES",
             "sharpe": "NO_PERIODIC_EQUITY_SERIES",

@@ -37,12 +37,13 @@ from services.api.archive_short_scan import (
 )
 from services.api.audit import append_event
 from services.api.auth import Auth
+from services.api.historical_study import HistoricalReport, HistoricalStudy, historical_study
 from services.api.history_replay import HistoryReport, HistoryRequest, history
 from services.api.managed_auth import Permission
 from services.api.owner_chart import ChartSnapshot, Dataset, Frame, chart
 from services.api.owner_fixtures import OwnerFixture, ReviewedFixture, list_fixtures, save_fixture
 from services.api.owner_study import OwnerStudy, OwnerStudyReport, execute_owner_study
-from services.api.report_xlsx import SPEC, Cell, workbook
+from services.api.report_xlsx import SPEC, Cell, Sheet, workbook
 from services.api.settings import Settings
 from services.api.workspace_advisory import (
     CouncilRequest,
@@ -64,7 +65,9 @@ router = APIRouter(prefix="/v1/workspace")
 WRITERS = {"owner", "researcher"}
 READERS = WRITERS | {"viewer", "operator"}
 type Mode = Literal["replay", "grid"]
-type Sampler = Literal["sequential", "optuna_grid", "optuna_rules", "owner_replay"]
+type Sampler = Literal[
+    "sequential", "optuna_grid", "optuna_rules", "owner_replay", "historical_research"
+]
 MODE_READ: dict[Mode, Permission] = {"replay": "backtest", "grid": "optimization"}
 MODE_EXECUTE: dict[Mode, Permission] = {
     "replay": "backtest_execute",
@@ -103,6 +106,7 @@ class RunRequest(BaseModel):
     sampler: Sampler = "sequential"
     experiment: RuleExperiment | None = None
     owner_study: OwnerStudy | None = None
+    historical_study: HistoricalStudy | None = None
     seed: int = Field(ge=0, le=2**31 - 1)
     candidates: int = Field(ge=1, le=1000)
 
@@ -113,6 +117,11 @@ class RunRequest(BaseModel):
                 raise ValueError("The owner study is one explicitly configured replay")
         elif self.owner_study is not None:
             raise ValueError("Unexpected owner study parameters")
+        if self.sampler == "historical_research":
+            if self.mode != "replay" or self.candidates != 1 or self.historical_study is None:
+                raise ValueError("Historical research requires explicit replay parameters")
+        elif self.historical_study is not None:
+            raise ValueError("Unexpected historical study parameters")
         if self.sampler == "optuna_rules":
             if self.mode != "grid" or self.candidates != 20 or self.experiment is None:
                 raise ValueError("Rule trials require an explicit tape and full grid")
@@ -171,12 +180,14 @@ class Run(BaseModel):
     mode: Literal["replay", "grid"]
     sampler: Sampler = "sequential"
     owner_study: OwnerStudy | None = None
+    historical_study: HistoricalStudy | None = None
+    failure_reason: str | None = None
     status: Literal["queued", "running", "cancelled", "failed", "done"]
     seed: int
     position: int
     candidates: int
     best: Score | None
-    provenance: Literal["SYNTHETIC"] = "SYNTHETIC"
+    provenance: Literal["SYNTHETIC", "RESEARCH_UNVERIFIED"] = "SYNTHETIC"
 
 
 class PilotAvailability(BaseModel):
@@ -201,6 +212,11 @@ def _member(request: Request) -> tuple[str, str, frozenset[Permission]] | None:
 def _owner(request: Request) -> str | None:
     principal = _member(request)
     return principal[0] if principal is not None else None
+
+
+def _require_archive_owner(request: Request) -> None:
+    if _member(request) is not None or getattr(request.state, "verified_role", None) != "owner":
+        raise HTTPException(403, "workspace_forbidden")
 
 
 def _engine(
@@ -431,6 +447,11 @@ def _runs(
             SELECT r.id,r.strategy_id,r.mode,r.candidates,j.status,j.seed,j.position,
               j.checkpoint->'best' AS best,
               j.checkpoint->'owner_study' AS owner_study,
+              j.checkpoint->'historical_study' AS historical_study,
+              CASE WHEN j.checkpoint->>'sampler'='historical_research'
+                THEN j.result->>'reason' END AS failure_reason,
+              CASE WHEN j.checkpoint->>'sampler'='historical_research'
+                THEN 'RESEARCH_UNVERIFIED' ELSE 'SYNTHETIC' END AS provenance,
               COALESCE(j.checkpoint->>'sampler','sequential') AS sampler
             FROM workspace_scoped_runs r JOIN research_jobs j ON j.id=r.id
             WHERE (CAST(:id AS uuid) IS NULL OR r.id=:id)
@@ -542,6 +563,25 @@ def owner_study_report(request: Request, key: UUID) -> OwnerStudyReport:
         return _owner_report(conn, key)
 
 
+def _historical_report(conn: Connection, key: UUID) -> HistoricalReport:
+    report = conn.scalar(
+        text("SELECT result->'historical_report' FROM research_jobs WHERE id=:key"), {"key": key}
+    )
+    if report is None:
+        raise HTTPException(409, "run_result_unavailable")
+    return HistoricalReport.model_validate(report)
+
+
+@router.get("/runs/{key}/historical-report", response_model=HistoricalReport)
+def historical_report(request: Request, key: UUID) -> HistoricalReport:
+    _require_archive_owner(request)
+    with _engine(request, {"owner"}, {"backtest_execute"}).connect() as conn:
+        run = _find(conn, key, owner=_owner(request))
+        if run.status != "done" or run.sampler != "historical_research":
+            raise HTTPException(409, "run_result_unavailable")
+        return _historical_report(conn, key)
+
+
 @router.get("/runs/{key}/report/{kind}", response_class=Response)
 def run_report(request: Request, key: UUID, kind: Literal["json", "csv", "xlsx"]) -> Response:
     with _engine(request, READERS, {*MODE_READ.values(), *MODE_EXECUTE.values()}).connect() as conn:
@@ -549,6 +589,11 @@ def run_report(request: Request, key: UUID, kind: Literal["json", "csv", "xlsx"]
         _engine(request, READERS, {MODE_READ[result.mode], MODE_EXECUTE[result.mode]})
         if result.sampler == "owner_replay" and result.status == "done":
             return _owner_download(key, kind, _owner_report(conn, key))
+        if result.sampler == "historical_research":
+            _require_archive_owner(request)
+            if result.status != "done":
+                raise HTTPException(409, "run_result_unavailable")
+            return _owner_download(key, kind, _historical_report(conn, key))
     if kind == "xlsx":
         raise HTTPException(409, "spreadsheet_requires_owner_study")
     if result.status != "done" or result.best is None:
@@ -600,7 +645,7 @@ def run_report(request: Request, key: UUID, kind: Literal["json", "csv", "xlsx"]
 
 
 def _owner_download(
-    key: UUID, kind: Literal["json", "csv", "xlsx"], report: OwnerStudyReport
+    key: UUID, kind: Literal["json", "csv", "xlsx"], report: OwnerStudyReport | HistoricalReport
 ) -> Response:
     headers = {
         "Content-Disposition": f'attachment; filename="sanetrade-research-{key}.{kind}"',
@@ -624,6 +669,7 @@ def _owner_download(
             "MAE",
             "stop_ticks",
             "target_ticks",
+            "rejection",
         ],
     ]
     for row in report.portfolios:
@@ -644,6 +690,7 @@ def _owner_download(
                     trade.mae_ticks,
                     trade.stop_ticks,
                     trade.target_ticks,
+                    trade.rejection,
                 ]
             )
     if kind == "xlsx":
@@ -674,14 +721,91 @@ def _owner_download(
             ]
             for row in report.portfolios
         )
+        sheets: list[Sheet] = [("Summary", summaries), ("Trades", rows)]
+        if isinstance(report, HistoricalReport):
+            sheets.extend(_historical_sheets(report))
         return Response(
-            workbook([("Summary", summaries), ("Trades", rows)]),
+            workbook(sheets),
             media_type=f"{SPEC}.sheet",
             headers=headers,
         )
     stream = io.StringIO()
+    if isinstance(report, HistoricalReport) and report.execution == "STRUCTURAL_ONLY":
+        rows = _historical_sheets(report)[1][1]
     csv.writer(stream).writerows(rows)
     return Response("\ufeff" + stream.getvalue(), media_type="text/csv", headers=headers)
+
+
+def _historical_sheets(report: HistoricalReport) -> list[tuple[str, list[list[Cell]]]]:
+    metadata: list[list[Cell]] = [
+        ["provenance", report.provenance],
+        ["execution", report.execution],
+        ["clock", report.clock],
+        ["costs", report.costs],
+        ["source_sha256", report.source_sha256],
+        ["strategy_id", str(report.strategy_id)],
+        ["strategy_rules", report.rules.model_dump_json()],
+        ["h4_steps", report.h4_steps],
+        ["h1_bars", report.h1_bars],
+        ["m1_bars", report.m1_bars],
+    ]
+    metadata.extend([[metric, reason] for metric, reason in report.unavailable.items()])
+    candidates: list[list[Cell]] = [
+        ["provenance", "broker_label", "identity", "side", "decision", "close_ticks"],
+    ]
+    for candidate in report.candidates:
+        candidates.append(
+            [
+                report.provenance,
+                candidate.label_s,
+                candidate.identity,
+                candidate.side,
+                candidate.status,
+                candidate.close_ticks,
+            ]
+        )
+    metrics: list[list[Cell]] = [
+        [
+            "portfolio",
+            "win_rate",
+            "expectancy",
+            "realized_rr",
+            "mfe_ticks",
+            "mae_ticks",
+            "longest_win_streak",
+            "longest_loss_streak",
+            "total_cost_cash",
+        ]
+    ]
+    balances: list[list[Cell]] = [["portfolio", "settled_at_utc", "balance_usd", "drawdown_usd"]]
+    monthly: list[list[Cell]] = [["portfolio", "month", "net_cash"]]
+    for row in report.portfolios:
+        metrics.append(
+            [
+                row.variant,
+                row.win_rate,
+                row.expectancy,
+                row.realized_rr,
+                row.mean_mfe_ticks,
+                row.mean_mae_ticks,
+                row.longest_winning_streak,
+                row.longest_losing_streak,
+                row.total_cost,
+            ]
+        )
+        balances.extend(
+            [[row.variant, point.at, point.balance, point.drawdown] for point in row.balance]
+        )
+        monthly.extend(
+            [[row.variant, month, value] for month, value in row.settled_periods["month"].items()]
+        )
+    return [
+        ("Provenance", metadata),
+        ("Candidates", candidates),
+        ("Research metrics", metrics),
+        ("Settled balance", balances),
+        ("Monthly", monthly),
+    ]
 
 
 def _rule_hash(key: UUID, seed: int, rules: ResearchRules, body: RuleExperiment) -> str:
@@ -713,6 +837,10 @@ def submit_run(request: Request, run: RunRequest) -> Run:
     if owner is not None:
         run = run.model_copy(update={"id": uuid5(NAMESPACE_URL, f"workspace:{owner}:{run.id}")})
     engine = _engine(request, WRITERS, {MODE_EXECUTE[run.mode]})
+    if run.sampler == "historical_research":
+        _require_archive_owner(request)
+        if request.app.state.settings.owner_research_chart_root is None:
+            raise HTTPException(503, "research_chart_unconfigured")
     rule_hash = None
     if run.experiment is not None:
         _engine(request, WRITERS, {"backtest_execute"})
@@ -747,7 +875,14 @@ def submit_run(request: Request, run: RunRequest) -> Run:
         )
         if spec is None:
             raise HTTPException(404, "strategy_missing")
-        if Draft.model_validate(spec).rules is not None and not rule_hash:
+        saved_rules = Draft.model_validate(spec).rules
+        if run.sampler == "historical_research":
+            if saved_rules is None:
+                raise HTTPException(409, "research_rules_missing")
+            rule_hash = _historical_identity(
+                run.id, run.strategy_id, saved_rules, run.historical_study
+            )
+        elif saved_rules is not None and not rule_hash:
             raise HTTPException(409, "rule_draft_requires_policy_runner")
         if run.sampler in ("optuna_grid", "optuna_rules") and not _pilot_enabled(request):
             raise HTTPException(503, "pilot_unavailable")
@@ -764,7 +899,9 @@ def submit_run(request: Request, run: RunRequest) -> Run:
         if conn.scalar(text("SELECT id FROM research_jobs WHERE id=:id"), {"id": run.id}):
             raise HTTPException(409, "run_identity_conflict")
         fingerprint = hashlib.sha256(
-            ("synthetic-workspace-v1:" + run.model_dump_json(exclude={"id"})).encode()
+            (
+                "synthetic-workspace-v1:" + run.model_dump_json(exclude={"id", "historical_study"})
+            ).encode()
         ).hexdigest()
         try:
             research_jobs.submit(conn, run.id, rule_hash or fingerprint, run.seed)
@@ -790,6 +927,8 @@ def submit_run(request: Request, run: RunRequest) -> Run:
                 initial["experiment"] = run.experiment.model_dump(mode="json")
             if run.owner_study:
                 initial["owner_study"] = run.owner_study.model_dump(mode="json")
+            if run.historical_study:
+                initial["historical_study"] = run.historical_study.model_dump(mode="json")
             conn.execute(
                 text("UPDATE research_jobs SET checkpoint=CAST(:data AS jsonb) WHERE id=:id"),
                 {"data": json.dumps(initial), "id": run.id},
@@ -815,14 +954,20 @@ def _score(draft: Draft, seed: int, candidate: int) -> Score:
     )
 
 
-def _process(engine: Engine, key: UUID, *, owner: str | None = None) -> Run:
+def _process(
+    engine: Engine, key: UUID, *, owner: str | None = None, chart_root: Path | None = None
+) -> Run:
     with engine.begin() as conn:
         run = _find(conn, key, owner=owner)
-        lease = research_jobs.claim(conn, 30, job_id=key)
+        lease = research_jobs.claim(
+            conn, 180 if run.sampler == "historical_research" else 30, job_id=key
+        )
         if lease is None:
             raise HTTPException(409, "run_not_available")
     if run.sampler == "owner_replay":
         return _process_owner_study(engine, run, lease, owner=owner)
+    if run.sampler == "historical_research":
+        return _process_historical_study(engine, run, lease, chart_root, owner=owner)
     with engine.connect() as conn:
         draft = Draft.model_validate(
             conn.scalar(
@@ -965,6 +1110,90 @@ def _process(engine: Engine, key: UUID, *, owner: str | None = None) -> Run:
         return _find(conn, key, owner=owner)
 
 
+def _historical_identity(
+    job_id: UUID,
+    strategy_id: UUID,
+    rules: ResearchRules,
+    params: HistoricalStudy | None,
+) -> str:
+    return hashlib.sha256(
+        json.dumps(
+            [
+                "historical-research-v1",
+                str(job_id),
+                str(strategy_id),
+                rules.model_dump(mode="json"),
+                params.model_dump(mode="json") if params else None,
+            ],
+            sort_keys=True,
+        ).encode()
+    ).hexdigest()
+
+
+def _process_historical_study(
+    engine: Engine,
+    run: Run,
+    lease: research_jobs.ResearchLease,
+    chart_root: Path | None,
+    *,
+    owner: str | None,
+) -> Run:
+    with engine.connect() as conn:
+        draft = conn.scalar(
+            text(
+                "SELECT spec FROM workspace_scoped_strategies WHERE id=:id "
+                "AND owner_login IS NOT DISTINCT FROM :owner"
+            ),
+            {"id": run.strategy_id, "owner": owner},
+        )
+    rules = Draft.model_validate(draft).rules if draft else None
+    params = run.historical_study
+    report = None
+    reason = "input_drift"
+    if chart_root is None:
+        reason = "research_chart_unconfigured"
+    elif (
+        rules
+        and params
+        and lease.input_sha256
+        == _historical_identity(
+            run.id,
+            run.strategy_id,
+            rules,
+            params,
+        )
+    ):
+        try:
+            report = historical_study(chart_root, run.strategy_id, rules, params)
+        except (ValueError, OSError):
+            reason = "invalid_or_missing_historical_evidence"
+    with engine.begin() as conn:
+        if report is None:
+            if not research_jobs.finish(conn, lease, {"reason": reason}, "failed"):
+                raise HTTPException(409, "run_lease_expired")
+        else:
+            if not research_jobs.checkpoint(conn, lease, 1, lease.checkpoint, lease_seconds=30):
+                raise HTTPException(409, "run_lease_expired")
+            if not research_jobs.finish(
+                conn,
+                lease,
+                {"historical_report": report.model_dump(mode="json")},
+                "done",
+            ):
+                raise HTTPException(409, "run_lease_expired")
+            append_event(
+                conn,
+                "workspace.run.historical_research",
+                {
+                    "id": str(run.id),
+                    "input_sha256": lease.input_sha256,
+                    "source_sha256": report.source_sha256,
+                    "execution": report.execution,
+                },
+            )
+        return _find(conn, run.id, owner=owner)
+
+
 def _process_owner_study(
     engine: Engine, run: Run, lease: research_jobs.ResearchLease, *, owner: str | None
 ) -> Run:
@@ -981,7 +1210,9 @@ def _process_owner_study(
         owner_study=params,
     )
     identity = hashlib.sha256(
-        ("synthetic-workspace-v1:" + plan.model_dump_json(exclude={"id"})).encode()
+        (
+            "synthetic-workspace-v1:" + plan.model_dump_json(exclude={"id", "historical_study"})
+        ).encode()
     ).hexdigest()
     with engine.begin() as conn:
         if identity != lease.input_sha256:
@@ -1020,12 +1251,15 @@ def act(
         with engine.connect() as conn:
             run = _find(conn, key, owner=owner)
         _engine(request, WRITERS, {MODE_EXECUTE[run.mode]})
+        if run.sampler == "historical_research":
+            _require_archive_owner(request)
         if run.sampler == "optuna_rules" and action != "cancel":
             _engine(request, WRITERS, {"backtest_execute"})
         if action == "process":
             if request.app.state.settings.research_worker_only:
                 raise HTTPException(409, "research_worker_only")
-            return _process(engine, key, owner=owner)
+            settings: Settings = request.app.state.settings
+            return _process(engine, key, owner=owner, chart_root=settings.owner_research_chart_root)
         with engine.begin() as conn:
             transition = research_jobs.cancel if action == "cancel" else research_jobs.resume
             if not transition(conn, key):

@@ -845,6 +845,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/workspace/runs/{key}/historical-report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Historical Report */
+        get: operations["historical_report_v1_workspace_runs__key__historical_report_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/workspace/runs/{key}/landscape": {
         parameters: {
             query?: never;
@@ -1232,6 +1249,44 @@ export interface components {
              */
             state: "queued" | "sending" | "sent" | "expired" | "failed" | "unknown";
         };
+        /** BoxVersion */
+        BoxVersion: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Created Index */
+            created_index: number;
+            direction: components["schemas"]["Direction"];
+            /** Initial Midpoint */
+            initial_midpoint: string;
+            /** Lower */
+            lower: number;
+            /** Prior Midpoint */
+            prior_midpoint: string | null;
+            /** @default TEMP */
+            status: components["schemas"]["Status"];
+            /** Upper */
+            upper: number;
+            /** Version */
+            version: number;
+        };
+        /** Candidate */
+        Candidate: {
+            /** Close Ticks */
+            close_ticks: number;
+            /** Identity */
+            identity: string;
+            /** Label S */
+            label_s: number;
+            /**
+             * Side
+             * @enum {string}
+             */
+            side: "LONG" | "SHORT";
+            status: components["schemas"]["CandidateStatus"];
+        };
         /** CandidatePoint */
         CandidatePoint: {
             /** Atr Net R */
@@ -1241,6 +1296,8 @@ export interface components {
             /** Index */
             index: number;
         };
+        /** @enum {string} */
+        CandidateStatus: "ELIGIBLE" | "RULE_REJECTED" | "RULE_INPUT_MISSING" | "CONFIRMATION_REJECTED" | "NO_EXECUTION_EVIDENCE";
         /** CaptureStatus */
         CaptureStatus: {
             /**
@@ -1558,6 +1615,8 @@ export interface components {
              */
             state: "queued" | "sending" | "sent" | "expired" | "failed" | "unknown";
         };
+        /** @enum {string} */
+        Direction: "UP" | "DOWN";
         /** Draft */
         Draft: {
             /** Atr Ticks */
@@ -1622,6 +1681,66 @@ export interface components {
             /** Upper */
             upper: number;
         };
+        /** HistoricalReport */
+        HistoricalReport: {
+            /** Candidates */
+            candidates: components["schemas"]["Candidate"][];
+            /**
+             * Clock
+             * @enum {string}
+             */
+            clock: "UNVERIFIED_DST" | "REVIEWED_UTC";
+            /**
+             * Costs
+             * @default HYPOTHETICAL
+             * @constant
+             */
+            costs: "HYPOTHETICAL";
+            /**
+             * Execution
+             * @enum {string}
+             */
+            execution: "STRUCTURAL_ONLY" | "M1_CHECKED_BID_ASK";
+            /** Gap Resets */
+            gap_resets: number;
+            /** H1 Bars */
+            h1_bars: number;
+            /** H4 Steps */
+            h4_steps: number;
+            /** M1 Bars */
+            m1_bars: number;
+            /** M1 Chart Days */
+            m1_chart_days: string[];
+            parameters: components["schemas"]["HistoricalStudy-Output"];
+            /** Portfolios */
+            portfolios: components["schemas"]["PortfolioSummary"][];
+            /**
+             * Provenance
+             * @default RESEARCH_UNVERIFIED
+             * @constant
+             */
+            provenance: "RESEARCH_UNVERIFIED";
+            /** Quality */
+            quality: string[];
+            rules: components["schemas"]["ResearchRules"];
+            /** Snapshot Days */
+            snapshot_days: string[];
+            /** Source Hashes */
+            source_hashes: string[];
+            /** Source Sha256 */
+            source_sha256: string;
+            /**
+             * Strategy Id
+             * Format: uuid
+             */
+            strategy_id: string;
+            /** Tick Count */
+            tick_count: number;
+            /** Unavailable */
+            unavailable: {
+                [key: string]: string;
+            };
+        };
         /** HistoricalStep */
         HistoricalStep: {
             /**
@@ -1629,12 +1748,15 @@ export interface components {
              * @enum {string}
              */
             action: "ENTER" | "EXIT" | "HOLD" | "WAIT" | "MISSING";
+            active_box: components["schemas"]["BoxVersion"] | null;
             /** Close Label S */
             close_label_s: number;
             /** Close Ticks */
             close_ticks: number;
+            entry_check: components["schemas"]["RuleCheck"];
             /** Events */
             events: string[];
+            exit_check: components["schemas"]["RuleCheck"];
             /** High Ticks */
             high_ticks: number;
             /** Low Ticks */
@@ -1647,8 +1769,155 @@ export interface components {
             next_observed_label_s: number;
             /** Open Ticks */
             open_ticks: number;
+            /** Short Bos Ticks */
+            short_bos_ticks: number | null;
+            short_box: components["schemas"]["BoxVersion"] | null;
             /** Upper Ticks */
             upper_ticks: number | null;
+        };
+        /** HistoricalStudy */
+        "HistoricalStudy-Input": {
+            /**
+             * Account
+             * @default XCHIEF_DEMO_SCENARIO
+             * @constant
+             */
+            account: "XCHIEF_DEMO_SCENARIO";
+            /**
+             * Broker
+             * @default xChief
+             * @constant
+             */
+            broker: "xChief";
+            /** Capital */
+            capital: number | string;
+            /** Commission Per Lot Side */
+            commission_per_lot_side: number | string;
+            /**
+             * Currency
+             * @default USD
+             * @constant
+             */
+            currency: "USD";
+            /**
+             * End
+             * Format: date
+             */
+            end: string;
+            /** Entry Window Seconds */
+            entry_window_seconds: number;
+            /**
+             * Lots
+             * @default 0.01
+             */
+            lots: number | string;
+            /** Max Entry Ticks */
+            max_entry_ticks: number;
+            /** Run Count */
+            run_count: number;
+            /** Slippage Ticks */
+            slippage_ticks: number;
+            /**
+             * Smoothing
+             * @enum {string}
+             */
+            smoothing: "sma_tr" | "wilder";
+            /**
+             * Spread Basis
+             * @enum {string}
+             */
+            spread_basis: "OBSERVED" | "FIXED_SCENARIO";
+            /** Spread Ticks */
+            spread_ticks: number;
+            /**
+             * Start
+             * Format: date
+             */
+            start: string;
+            /**
+             * Symbol
+             * @default XAUUSD.p
+             * @constant
+             */
+            symbol: "XAUUSD.p";
+            /**
+             * Timeframe
+             * @default H4
+             * @constant
+             */
+            timeframe: "H4";
+        };
+        /** HistoricalStudy */
+        "HistoricalStudy-Output": {
+            /**
+             * Account
+             * @default XCHIEF_DEMO_SCENARIO
+             * @constant
+             */
+            account: "XCHIEF_DEMO_SCENARIO";
+            /**
+             * Broker
+             * @default xChief
+             * @constant
+             */
+            broker: "xChief";
+            /** Capital */
+            capital: string;
+            /** Commission Per Lot Side */
+            commission_per_lot_side: string;
+            /**
+             * Currency
+             * @default USD
+             * @constant
+             */
+            currency: "USD";
+            /**
+             * End
+             * Format: date
+             */
+            end: string;
+            /** Entry Window Seconds */
+            entry_window_seconds: number;
+            /**
+             * Lots
+             * @default 0.01
+             */
+            lots: string;
+            /** Max Entry Ticks */
+            max_entry_ticks: number;
+            /** Run Count */
+            run_count: number;
+            /** Slippage Ticks */
+            slippage_ticks: number;
+            /**
+             * Smoothing
+             * @enum {string}
+             */
+            smoothing: "sma_tr" | "wilder";
+            /**
+             * Spread Basis
+             * @enum {string}
+             */
+            spread_basis: "OBSERVED" | "FIXED_SCENARIO";
+            /** Spread Ticks */
+            spread_ticks: number;
+            /**
+             * Start
+             * Format: date
+             */
+            start: string;
+            /**
+             * Symbol
+             * @default XAUUSD.p
+             * @constant
+             */
+            symbol: "XAUUSD.p";
+            /**
+             * Timeframe
+             * @default H4
+             * @constant
+             */
+            timeframe: "H4";
         };
         /** HistoryReport */
         HistoryReport: {
@@ -2837,6 +3106,9 @@ export interface components {
             best: components["schemas"]["Score"] | null;
             /** Candidates */
             candidates: number;
+            /** Failure Reason */
+            failure_reason?: string | null;
+            historical_study?: components["schemas"]["HistoricalStudy-Output"] | null;
             /**
              * Id
              * Format: uuid
@@ -2853,9 +3125,9 @@ export interface components {
             /**
              * Provenance
              * @default SYNTHETIC
-             * @constant
+             * @enum {string}
              */
-            provenance: "SYNTHETIC";
+            provenance: "SYNTHETIC" | "RESEARCH_UNVERIFIED";
             /** @default sequential */
             sampler: components["schemas"]["Sampler"];
             /** Seed */
@@ -2876,6 +3148,7 @@ export interface components {
             /** Candidates */
             candidates: number;
             experiment?: components["schemas"]["RuleExperiment"] | null;
+            historical_study?: components["schemas"]["HistoricalStudy-Input"] | null;
             /**
              * Id
              * Format: uuid
@@ -2898,7 +3171,7 @@ export interface components {
             strategy_id: string;
         };
         /** @enum {string} */
-        Sampler: "sequential" | "optuna_grid" | "optuna_rules" | "owner_replay";
+        Sampler: "sequential" | "optuna_grid" | "optuna_rules" | "owner_replay" | "historical_research";
         /** Score */
         Score: {
             atr?: components["schemas"]["PortfolioMetrics"] | null;
@@ -3059,6 +3332,8 @@ export interface components {
             new_password: components["schemas"]["Password"];
             password: components["schemas"]["Password"];
         };
+        /** @enum {string} */
+        Status: "TEMP" | "CONFIRMED" | "SUPERSEDED" | "INVALIDATED" | "EXPIRED";
         /** @enum {string} */
         StructuralFlag: "bos" | "choch" | "mitigation";
         /** StructureCondition */
@@ -4850,6 +5125,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PilotAvailability"];
+                };
+            };
+        };
+    };
+    historical_report_v1_workspace_runs__key__historical_report_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoricalReport"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

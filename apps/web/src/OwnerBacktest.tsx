@@ -4,8 +4,10 @@ import { accountCall } from "./accountClient"
 import type { components } from "./api-schema"
 
 type Version = components["schemas"]["Version"]
-type Report = components["schemas"]["OwnerStudyReport"]
+type HistoricalReport = components["schemas"]["HistoricalReport"]
+type Report = components["schemas"]["OwnerStudyReport"] | HistoricalReport
 type Parameters = components["schemas"]["OwnerStudy-Input"]
+type HistoricalParameters = components["schemas"]["HistoricalStudy-Input"]
 const fmt = new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 3 })
 const show = (value: string | number | null | undefined) =>
   value == null ? "—" : fmt.format(Number(value))
@@ -138,7 +140,111 @@ export function OwnerBacktestForm({ versions, busy, onRun }: {
   </section>
 }
 
+export function HistoricalBacktestForm({ versions, busy, onRun }: {
+  versions: Version[]
+  busy: boolean
+  onRun: (id: string, inputs: HistoricalParameters) => void
+}) {
+  const allowed = versions.filter(version => version.rules != null)
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const form = new FormData(event.currentTarget)
+    onRun(String(form.get("strategy")), {
+      broker: "xChief", account: "XCHIEF_DEMO_SCENARIO", symbol: "XAUUSD.p",
+      timeframe: "H4", currency: "USD",
+      start: String(form.get("start")), end: String(form.get("end")),
+      capital: String(form.get("capital")), lots: String(form.get("lots")),
+      run_count: Number(form.get("run_count")), spread_ticks: Number(form.get("spread")),
+      slippage_ticks: Number(form.get("slippage")),
+      commission_per_lot_side: String(form.get("commission")),
+      entry_window_seconds: Number(form.get("window")),
+      max_entry_ticks: Number(form.get("deviation")),
+      smoothing: form.get("atr") === "wilder" ? "wilder" : "sma_tr",
+      spread_basis: form.get("spread_basis") === "FIXED_SCENARIO" ? "FIXED_SCENARIO" : "OBSERVED",
+    })
+  }
+  return <section aria-label="بک‌تست تاریخچهٔ xChief">
+    <h3>بک‌تست تاریخچهٔ xChief · XAUUSD.p</h3>
+    <p>نسخهٔ قواعد و بازهٔ آرشیو را انتخاب کنید. نتیجهٔ نقدی فقط برای بازهٔ دارای ساعت بازبینی‌شده و پوشش کامل M1 و Bid/Ask ارائه می‌شود.</p>
+    {allowed.length ? <form className="chart-fields" onSubmit={submit}>
+      <label>نسخهٔ قواعد تاریخی<select name="strategy" required>
+        {allowed.map(version => <option key={version.id} value={version.id}>{version.title}</option>)}
+      </select></label>
+      <label>شروع تاریخچه<input name="start" type="date" min="2000-01-01" max="2090-01-01" required /></label>
+      <label>پایان تاریخچه<input name="end" type="date" min="2000-01-01" max="2090-01-01" required /></label>
+      <label>سرمایهٔ پژوهشی USD<input name="capital" type="number" min={0.01} max={10000000} step={0.01} required /></label>
+      <label>حجم پژوهشی (لات)<input name="lots" type="number" min={0.01} max={0.1} step={0.01} defaultValue={0.01} required /></label>
+      <label>تعداد کندل حرکت H4<input name="run_count" type="number" min={2} max={15} required /></label>
+      <label>حد مهلت ورود (ثانیه)<input name="window" type="number" min={1} max={3600} required /></label>
+      <label>حد انحراف ورود (تیک)<input name="deviation" type="number" min={0} max={10000} required /></label>
+      <label>منبع اسپرد<select name="spread_basis">
+        <option value="OBSERVED">Bid/Ask مشاهده‌شده</option>
+        <option value="FIXED_SCENARIO">فاصلهٔ فرضی روی Bid مشاهده‌شده</option>
+      </select></label>
+      <label>اسپرد سناریو (تیک)<input name="spread" type="number" min={0} max={50} defaultValue={0} required /></label>
+      <label>لغزش فرضی هر سمت (تیک)<input name="slippage" type="number" min={0} max={20} required /></label>
+      <label>کمیسیون فرضی هر سمت و لات<input name="commission" type="number" min={0} max={100} step={0.01} required /></label>
+      <label>هموارسازی ATR(14)<select name="atr"><option value="sma_tr">میانگین ساده</option><option value="wilder">Wilder</option></select></label>
+      <button type="submit" disabled={busy}>ثبت بک‌تست تاریخی</button>
+    </form> : <p>ابتدا یک نسخهٔ دارای قواعد ورود و خروج در استراتژی‌ساز ذخیره کنید.</p>}
+  </section>
+}
+
+const historicalDecision = {
+  ELIGIBLE: "مجاز برای شبیه‌سازی", RULE_REJECTED: "رد طبق قواعد نسخه",
+  RULE_INPUT_MISSING: "ورودی قواعد موجود نیست", CONFIRMATION_REJECTED: "تأیید H1 یا شواهد B کافی نیست",
+  NO_EXECUTION_EVIDENCE: "واجد ساختار؛ شاهد اجرا موجود نیست",
+}
+
+function HistoricalCandidates({ report }: {report: HistoricalReport}) {
+  return <section aria-label="فرصت‌های تاریخچه">
+    <p role="status"><bdi>{report.provenance} · {report.clock}</bdi> · {show(report.h4_steps)} گام H4
+      {" · "}{show(report.gap_resets)} گسست · {show(report.m1_chart_days.length)} روز نمودار M1 مشتق‌شده</p>
+    <p>شاهد اجرا · H1 {show(report.h1_bars)} · M1 {show(report.m1_bars)} · Tick {show(report.tick_count)}</p>
+    {report.execution === "STRUCTURAL_ONLY" && <p>فقط نتیجهٔ ساختاری در دسترس است. ورود، خروج و سود بدون شاهد کامل اجرا محاسبه نمی‌شوند.</p>}
+    {report.candidates.length > 0 ? <div className="scroll-table"><table>
+      <caption>فرصت‌ها و علت رد</caption>
+      <thead><tr><th>زمان برچسب خام بروکر</th><th>جهت</th><th>قیمت کلوز</th><th>تصمیم</th></tr></thead>
+      <tbody>{report.candidates.map(item => <tr key={item.identity}>
+        <th scope="row"><bdi>{new Date(item.label_s * 1000).toISOString().slice(0, 16).replace("T", " ")}</bdi></th>
+        <td>{item.side === "LONG" ? "خرید" : "فروش"}</td><td>{item.close_ticks ? show(item.close_ticks / 100) : "—"}</td>
+        <td>{historicalDecision[item.status]}</td>
+      </tr>)}</tbody>
+    </table></div> : <p>در بازهٔ انتخابی فرصتی ثبت نشد.</p>}
+  </section>
+}
+
+function TradePoints({ trades }: {trades: Report["portfolios"][number]["trades"]}) {
+  const graph = useRef<HTMLCanvasElement>(null)
+  const points = trades.flatMap(row => [[row.entry_at, row.fill_ticks, true], [row.exit_at, row.exit_ticks, false]] as const)
+    .filter(([at, ticks]) => at != null && ticks != null)
+  useEffect(() => {
+    const canvas = graph.current
+    const context = canvas?.getContext("2d")
+    if (!canvas || !context || !points.length) return
+    context.clearRect(0, 0, canvas.width, canvas.height)
+    const times = points.map(([at]) => Date.parse(at ?? ""))
+    const prices = points.map(([, ticks]) => Number(ticks))
+    const first = Math.min(...times), last = Math.max(...times)
+    const low = Math.min(...prices), high = Math.max(...prices)
+    points.forEach(([, , entry], i) => {
+      const x = 14 + (canvas.width - 28) * (times[i] - first) / (last - first || 1)
+      const y = canvas.height - 14 - (canvas.height - 28) * (prices[i] - low) / (high - low || 1)
+      context.fillStyle = entry ? "#149882" : "#d36547"
+      context.beginPath()
+      context.arc(x, y, 4, 0, Math.PI * 2)
+      context.fill()
+    })
+  }, [points])
+  return points.length > 0 && <figure>
+    <canvas ref={graph} width={760} height={180} style={{width: "100%", height: "auto"}}
+      role="img" aria-label="موقعیت زمانی و قیمتی ورود و خروج معاملات"/>
+    <figcaption>نقطهٔ سبز ورود و نقطهٔ نارنجی خروج شبیه‌سازی‌شده است. زمان و قیمت دقیق در دفتر آمده‌اند.</figcaption>
+  </figure>
+}
+
 export function OwnerBacktestResult({ report }: { report: Report }) {
+  const historical = report.provenance === "RESEARCH_UNVERIFIED"
   function printReport(event: MouseEvent<HTMLButtonElement>) {
     const report = event.currentTarget.closest("section")
     const closed = [...(report?.querySelectorAll<HTMLDetailsElement>("details:not([open])") ?? [])]
@@ -153,8 +259,9 @@ export function OwnerBacktestResult({ report }: { report: Report }) {
   return <section className="owner-study-report" aria-label="نتیجهٔ بک‌تست سه‌پرتفویی">
     <h3>نتیجهٔ بک‌تست سه‌پرتفویی</h3>
     <button className="owner-study-print-control" type="button" onClick={printReport}>چاپ یا ذخیرهٔ PDF</button>
-    <p>دادهٔ مصنوعی · هزینهٔ فرضی · سرمایه <bdi>{show(report.parameters.capital)}</bdi> USD</p>
-    <div className="scroll-table"><table>
+    <p>{historical ? "تاریخچهٔ بومی xChief" : "دادهٔ مصنوعی"} · هزینهٔ فرضی · سرمایه <bdi>{show(report.parameters.capital)}</bdi> USD</p>
+    {historical && <HistoricalCandidates report={report} />}
+    {report.portfolios.length > 0 && <div className="scroll-table"><table>
       <thead><tr><th>پرتفوی</th><th>بسته</th><th>برد</th><th>باخت</th><th>درصد برد</th>
         <th>خالص</th><th>ضریب سود</th><th>امید ریاضی</th><th>افت مانده</th><th>هزینه</th><th>اشغال</th></tr></thead>
       <tbody>{report.portfolios.map(row => <tr key={row.variant}>
@@ -164,23 +271,32 @@ export function OwnerBacktestResult({ report }: { report: Report }) {
         <td>{show(row.net_profit)}</td><td>{show(row.profit_factor)}</td><td>{show(row.expectancy)}</td>
         <td>{show(row.max_realized_drawdown)}</td><td>{show(row.total_cost)}</td><td>{show(row.busy)}</td>
       </tr>)}</tbody>
-    </table></div>
+    </table></div>}
     {report.portfolios.map(row => <details key={row.variant}><summary>دفتر معاملات <bdi>{row.variant}</bdi></summary>
       <p>میانگین حرکت مساعد {show(row.mean_mfe_ticks)} و نامساعد {show(row.mean_mae_ticks)} تیک. زمان نگهداری {show(row.mean_holding_seconds)} ثانیه.</p>
       <p>ناخالص {show(row.gross_pnl)} · نسبت برد به باخت {show(row.realized_rr)} · دنبالهٔ برد {show(row.longest_winning_streak)} · دنبالهٔ باخت {show(row.longest_losing_streak)}</p>
       <p>اسپرد {show(row.cost_components.spread)} · کمیسیون {show(row.cost_components.commission)} · لغزش {show(row.cost_components.slippage)} · اعتبار سوآپ {show(row.cost_components.swap_credit)}</p>
+      {historical && <TradePoints trades={row.trades} />}
+      {historical && Object.keys(row.settled_periods.month ?? {}).length > 0 && <div className="scroll-table"><table>
+        <caption>سود خالص ماهانه بر پایهٔ تسویه</caption>
+        <thead><tr><th>ماه UTC</th><th>خالص USD</th></tr></thead>
+        <tbody>{Object.entries(row.settled_periods.month ?? {}).map(([month, value]) => <tr key={month}>
+          <th scope="row"><bdi>{month}</bdi></th><td>{show(value)}</td>
+        </tr>)}</tbody>
+      </table></div>}
       <div className="scroll-table"><table>
         <thead><tr><th>فرصت</th><th>خروجی</th><th>ورود (تیک)</th><th>حد ضرر</th><th>هدف</th><th>خروج (تیک)</th><th>خالص USD</th></tr></thead>
         <tbody>{row.trades.map(item => <tr key={item.breakout_id}>
-          <th scope="row"><bdi>{item.breakout_id}</bdi></th><td><bdi>{item.reason}</bdi></td>
-          <td>{show(item.fill_ticks)}</td><td>{show(item.stop_ticks)}</td><td>{show(item.target_ticks)}</td>
-          <td>{show(item.exit_ticks)}</td><td>{show(item.net_cash)}</td>
+          <th scope="row"><bdi>{item.breakout_id}</bdi></th><td><bdi>{item.rejection ?? item.reason}</bdi></td>
+          <td>{show(item.fill_ticks)}{historical && item.entry_at && <p><bdi>{item.entry_at}</bdi></p>}</td>
+          <td>{show(item.stop_ticks)}</td><td>{show(item.target_ticks)}</td>
+          <td>{show(item.exit_ticks)}{historical && item.exit_at && <p><bdi>{item.exit_at}</bdi></p>}</td><td>{show(item.net_cash)}</td>
         </tr>)}</tbody>
       </table></div>
       {row.balance.length > 0 && <details><summary>مانده و افت پس از هر تسویه</summary>
         <SettledCurve points={row.balance} />
         <div className="scroll-table"><table>
-          <thead><tr><th>زمان مصنوعی UTC</th><th>مانده USD</th><th>افت USD</th></tr></thead>
+          <thead><tr><th>زمان UTC</th><th>مانده USD</th><th>افت USD</th></tr></thead>
           <tbody>{row.balance.map((point, index) => <tr key={index}>
             <th scope="row"><bdi>{point.at}</bdi></th><td>{show(point.balance)}</td><td>{show(point.drawdown)}</td>
           </tr>)}</tbody>

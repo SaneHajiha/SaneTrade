@@ -1,0 +1,174 @@
+"""Synthetic execution evidence exercises the historical adapter, independently of native data."""
+
+from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
+
+import pytest
+
+from packages.strategy_core.costs import ObservedQuote
+from packages.strategy_core.research_rules import ResearchRules, RuleCheck, evaluate_group
+from packages.strategy_core.signals import Signal
+from services.api.historical_study import (
+    ExecutionMinute,
+    ExecutionWitness,
+    HistoricalStudy,
+    TickRow,
+    _portfolios,
+    _shorts,
+    _validated_quotes,
+)
+from services.api.history_replay import HistoricalStep, trace
+from services.api.owner_chart import Candle
+
+START = datetime(2026, 3, 5, tzinfo=UTC)
+AT = START + timedelta(hours=60)
+PARAMS = HistoricalStudy(
+    start=date(2026, 3, 5),
+    end=date(2026, 3, 7),
+    capital=Decimal(1000),
+    lots=Decimal("0.01"),
+    spread_ticks=0,
+    spread_basis="OBSERVED",
+    slippage_ticks=1,
+    commission_per_lot_side=Decimal(2),
+    smoothing="sma_tr",
+    run_count=5,
+    entry_window_seconds=60,
+    max_entry_ticks=20,
+)
+RULES = ResearchRules.model_validate(
+    {
+        "schema_version": 1,
+        "entry": {
+            "combine": "all",
+            "conditions": [
+                {"kind": "numeric", "metric": "close_ticks", "op": "lt", "ticks": 340000}
+            ],
+        },
+        "exit": {
+            "combine": "any",
+            "conditions": [{"kind": "structure", "flag": "choch", "expected": True}],
+        },
+    }
+)
+
+
+def test_synthetic_historical_adapter_produces_three_distinct_exits_and_charges_once():
+    bars = [
+        Candle(
+            time=int(START.timestamp()) + i * 14400,
+            open=3400,
+            high=3405,
+            low=3395,
+            close=3400,
+        )
+        for i in range(15)
+    ]
+    witness = ExecutionWitness.model_construct(
+        utc_offset_minutes=0,
+        covered_through=AT + timedelta(minutes=5),
+        tick_value_per_lot=Decimal(1),
+        rollovers=[],
+    )
+    signal = Signal(
+        "synthetic", AT, "SHORT", 1, "trend", Decimal(339800), Decimal(340500), Decimal(340000)
+    )
+    quotes = (
+        ObservedQuote(AT, 339801, 339816),
+        ObservedQuote(AT + timedelta(seconds=1), 339800, 339815),
+        ObservedQuote(AT + timedelta(minutes=1), 339735, 339750),
+        ObservedQuote(AT + timedelta(minutes=3), 340785, 340800),
+        ObservedQuote(AT + timedelta(minutes=4), 340985, 341000),
+    )
+    books = _portfolios(PARAMS, witness, bars, [], [signal], quotes)
+    trades = [book.trades[0] for book in books]
+    assert [row.reason for row in trades] == ["TARGET", "STOP", "STOP"]
+    assert [row.entry_at for row in trades] == [quotes[1].available_at] * 3
+    assert [row.exit_at for row in trades] == [q.available_at for q in quotes[2:]]
+    for row in trades:
+        assert row.gross_cash - row.net_cash == row.total_cost_cash
+        assert row.spread_cash == Decimal("0.15")
+        assert row.slippage_cash == Decimal("0.02")
+        assert row.commission_cash == Decimal("0.04")
+
+
+def test_synthetic_historical_minutes_reject_changed_close_and_tick_multiplicity():
+    minutes = [
+        ExecutionMinute(
+            opened_at=START + timedelta(minutes=i),
+            open_ticks=340000,
+            high_ticks=340000,
+            low_ticks=340000,
+            close_ticks=340000,
+            tick_volume=2,
+        )
+        for i in range(240)
+    ]
+    ticks = [
+        TickRow(at=minute.opened_at, bid=340000, ask=340015) for minute in minutes for _ in range(2)
+    ]
+    witness = ExecutionWitness(
+        schema_version=1,
+        source="XCHIEF_XAUUSD_P_REVIEWED",
+        covered_from=START,
+        covered_through=START + timedelta(hours=4),
+        utc_offset_minutes=0,
+        evidence_sha256="b" * 64,
+        native_h4_sha256=["a" * 64],
+        tick_value_per_lot=Decimal(1),
+        minutes=minutes,
+        ticks=ticks,
+        rollovers=[],
+    )
+    h4 = [Candle(time=int(START.timestamp()), open=3400, high=3400, low=3400, close=3400)]
+    assert len(_validated_quotes(witness, h4, ["a" * 64])) == 480
+    with pytest.raises(ValueError, match="M1 and tick coverage differ"):
+        _validated_quotes(witness.model_copy(update={"ticks": ticks[1:]}), h4, ["a" * 64])
+    index = 220
+    changed = [
+        *minutes[:index],
+        minutes[index].model_copy(update={"close_ticks": 340001}),
+        *minutes[index + 1 :],
+    ]
+    with pytest.raises(ValueError, match="M1 and tick coverage differ"):
+        _validated_quotes(witness.model_copy(update={"minutes": changed}), h4, ["a" * 64])
+
+
+def test_selected_entry_rule_filters_the_same_historical_opportunity():
+    from packages.strategy_core.research_rules import ClosedObservation
+
+    obs = ClosedObservation(
+        provenance="UNVERIFIED_DST",
+        metrics={"close_ticks": 339800},
+        structure={"bos": True},
+    )
+    barrier = RULES.model_copy(deep=True)
+    barrier.entry.conditions[0] = barrier.entry.conditions[0].model_copy(update={"ticks": 339700})
+    row = HistoricalStep(
+        close_label_s=int(AT.timestamp()),
+        next_observed_label_s=int(AT.timestamp()),
+        open_ticks=340100,
+        high_ticks=340200,
+        low_ticks=339700,
+        close_ticks=339800,
+        lower_ticks=340000,
+        upper_ticks=341000,
+        events=["BOS"],
+        action="ENTER",
+        missing=[],
+        short_bos_ticks=340000,
+        short_box=None,
+        active_box=None,
+        entry_check=evaluate_group(RULES.entry, obs),
+        exit_check=RuleCheck(outcome="NO_MATCH", missing=[]),
+    )
+    assert _shorts([row], True)[0].status == "ELIGIBLE"
+    assert _shorts([row], False)[0].status == "NO_EXECUTION_EVIDENCE"
+    rejected = row.model_copy(update={"entry_check": evaluate_group(barrier.entry, obs)})
+    assert _shorts([rejected], True)[0].status == "RULE_REJECTED"
+    candles = [
+        Candle(time=int(START.timestamp()) + i * 14400, open=3400, high=3401, low=3396, close=3398)
+        for i in range(3)
+    ]
+    assert trace(candles, "H4", RULES, 5)[0][0].entry_check.outcome == "MATCH"
+    assert trace(candles, "H4", barrier, 5)[0][0].entry_check.outcome == "NO_MATCH"
