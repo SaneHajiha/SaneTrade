@@ -32,6 +32,7 @@ from services.api.owner_chart import PERIODS, Candle
 from services.api.owner_study import OwnerStudy, PortfolioSummary, summarize_portfolio
 
 MAX_WITNESS_BYTES = 4_000_000
+TICK_FLAG_BID = 2
 HOUR = timedelta(hours=1)
 MINUTE = timedelta(minutes=1)
 type CandidateStatus = Literal[
@@ -93,10 +94,12 @@ class TickRow(StrictModel):
     at: AwareDatetime
     bid: TickCount
     ask: TickCount
+    flags: int | None = Field(default=None, strict=True, ge=0, le=2**32 - 1)
 
 
 class ExecutionMinute(ExecutionBar):
     tick_volume: int = Field(strict=True, gt=0, le=50_000)
+    quote_rows: int | None = Field(default=None, strict=True, gt=0, le=50_000)
 
 
 class CounterBuy(StrictModel):
@@ -117,7 +120,7 @@ class RolloverRow(StrictModel):
 class ExecutionWitness(StrictModel):
     """Prepared independently from native records and mounted read-only by deployment."""
 
-    schema_version: Literal[1]
+    schema_version: Literal[1, 2]
     source: Literal["XCHIEF_XAUUSD_P_REVIEWED"]
     covered_from: AwareDatetime
     covered_through: AwareDatetime
@@ -130,6 +133,15 @@ class ExecutionWitness(StrictModel):
     h1: list[ExecutionBar] = Field(default_factory=list, max_length=200)
     approved_lows: list[CounterBuy] = Field(default_factory=list, max_length=200)
     rollovers: list[RolloverRow] = Field(max_length=32)
+
+    @model_validator(mode="after")
+    def native_volume_evidence(self) -> Self:
+        if self.schema_version == 2 and (
+            any(row.flags is None for row in self.ticks)
+            or any(row.quote_rows is None for row in self.minutes)
+        ):
+            raise ValueError("Native volume requires tick flags and independent quote row counts")
+        return self
 
 
 class HistoricalReport(StrictModel):
@@ -215,16 +227,23 @@ def _validated_quotes(
     if any(a.available_at > b.available_at for a, b in zip(quotes, quotes[1:], strict=False)):
         raise ValueError("Tick order must preserve equal-timestamp observations")
     groups = groupby(
-        quotes,
-        key=lambda q: q.available_at.replace(second=0, microsecond=0),
+        zip(quotes, witness.ticks, strict=True),
+        key=lambda pair: pair[0].available_at.replace(second=0, microsecond=0),
     )
     for index, (minute, group) in enumerate(zip(witness.minutes, groups, strict=True)):
         stamp, ticks = group
-        bids = [row.bid_ticks for row in ticks]
+        pairs = tuple(ticks)
+        bids = [quote.bid_ticks for quote, _ in pairs]
+        if witness.schema_version == 2:
+            if minute.quote_rows != len(pairs):
+                raise ValueError("Native M1 and independent quote counts differ")
+            volume = sum(bool(row.flags and row.flags & TICK_FLAG_BID) for _, row in pairs)
+        else:
+            volume = len(pairs)
         if (
             utc(minute.opened_at) != start + index * MINUTE
             or stamp != utc(minute.opened_at)
-            or minute.tick_volume != len(bids)
+            or minute.tick_volume != volume
             or minute.ohlc != (bids[0], max(bids), min(bids), bids[-1])
         ):
             raise ValueError("Native M1 and tick coverage differ")
