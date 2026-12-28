@@ -6,6 +6,8 @@ import { getReadiness } from "./api"
 import { fa } from "./fa"
 const PriceChart = lazy(()=>import("./PriceChart").then(m=>({default:m.PriceChart})))
 const NotificationCenter = lazy(()=>import("./NotificationCenter").then(m=>({default:m.NotificationCenter})))
+const SmsPanel = lazy(()=>import("./SmsPanel").then(m=>({default:m.SmsPanel})))
+const ProjectProgress = lazy(()=>import("./ProjectProgress").then(m=>({default:m.ProjectProgress})))
 const ResearchPanel = lazy(()=>import("./ResearchPanel").then(m=>({default:m.ResearchPanel})))
 import { CaptureStatus } from "./CaptureStatus"
 const DataCenter = lazy(()=>import("./DataCenter").then(m=>({default:m.DataCenter})))
@@ -211,6 +213,8 @@ function App() {
         data: (!access||access.includes("data"))&&<DataCenter token={session.access_token} owner={owner}/>,
         accounts: managed && owner && <UserManagement token={session.access_token}/>,
         notification: owner && <NotificationCenter token={session.access_token}/>,
+        sms: owner && <SmsPanel token={session.access_token}/>,
+        project: owner && <ProjectProgress token={session.access_token}/>,
         security, help,
       }}/>
   }

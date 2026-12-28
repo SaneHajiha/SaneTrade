@@ -104,6 +104,8 @@ def test_recipient_owner_approval_publication_dedup_and_isolation(database, monk
     deliveries, updates = [], []
 
     def transport(host, path, body):
+        if path.endswith("/getMe"):
+            return {"ok": True, "result": {"is_bot": True, "username": "ExampleBot"}}
         if path.endswith("/getUpdates"):
             return {"ok": True, "result": updates}
         deliveries.append(body)
@@ -141,6 +143,20 @@ def test_recipient_owner_approval_publication_dedup_and_isolation(database, monk
                     (("group", chat), ("private", 900), ("private", chat))
                 )
             ]
+            claim = updates.pop()
+            if i == 2:
+                updates[-1]["message"]["chat"]["id"] = 201
+                updates[-1]["message"]["from"]["id"] = 201
+            poll(engine, fake)
+            waiting = next(
+                row for row in client.get(base, headers=owner).json() if row["id"] == key
+            )
+            meta = waiting["invitations"]["telegram"]
+            assert meta["feedback"] == ("owner" if i == 1 else "already_linked")
+            assert meta["bot_username"] == "ExampleBot" and meta["polled_at"]
+            assert waiting["channels"] == {"telegram": "invited"}
+            assert command.split()[1] not in repr(waiting) and not deliveries
+            updates.append(claim)
             poll(engine, fake)
             poll(engine, fake)
             entry = next(
@@ -151,7 +167,17 @@ def test_recipient_owner_approval_publication_dedup_and_isolation(database, monk
             test_addr = base + f"/{key}/telegram/test"
             test_body = {"event_key": str(uuid4()), "confirmed": True}
             assert client.post(test_addr, json=test_body, headers=owner).status_code == 409
-            assert client.post(base + f"/{key}/telegram/approve", headers=owner).status_code == 200
+            approval = base + f"/{key}/telegram/approve"
+            assert not entry["invitations"]
+            assert (
+                client.post(approval + f"?activate_link={uuid4()}", headers=owner).status_code
+                == 409
+            )
+            link = entry["pending_links"]["telegram"]
+            url = approval + ("?activate_link=" + link if i == 1 else "")
+            approved = client.post(url, headers=owner)
+            assert approved.status_code == 200 and approved.json()["enabled"] == (i == 1)
+            assert client.post(url, headers=owner).status_code == 409
             assert client.put(base + "/" + key, json=body, headers=owner).status_code == 200
             assert client.post(test_addr, json=test_body, headers=owner).status_code == 202
             assert client.post(test_addr, json=test_body, headers=owner).status_code == 202
@@ -1093,7 +1119,9 @@ def test_0011_rollback_refuses_member_data_and_keeps_scope(database):
     with pytest.raises(DBAPIError, match="Member research exists"):
         migrate("base")
     with engine.connect() as conn:
-        assert conn.scalar(text("SELECT version_num FROM alembic_version")) == "0012_paper"
+        assert (
+            conn.scalar(text("SELECT version_num FROM alembic_version")) == "0013_invite_feedback"
+        )
         assert (
             conn.scalar(
                 text(
@@ -1156,7 +1184,9 @@ def test_0011_rollback_rechecks_after_inflight_member_write(database):
         with pytest.raises(DBAPIError, match="Member research exists"):
             future.result(timeout=12)
     with engine.connect() as conn:
-        assert conn.scalar(text("SELECT version_num FROM alembic_version")) == "0012_paper"
+        assert (
+            conn.scalar(text("SELECT version_num FROM alembic_version")) == "0013_invite_feedback"
+        )
         assert (
             conn.scalar(
                 text("SELECT owner_login FROM workspace_scoped_strategies WHERE id=:key"),

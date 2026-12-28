@@ -465,6 +465,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/project/progress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Project Progress */
+        get: operations["project_progress_v1_project_progress_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/research/probability-readiness": {
         parameters: {
             query?: never;
@@ -508,6 +525,40 @@ export interface paths {
         };
         /** Research Export */
         get: operations["research_export_v1_research_synthetic_report__kind__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/sms/probe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Sms Probe */
+        post: operations["sms_probe_v1_sms_probe_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/sms/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Sms Status */
+        get: operations["sms_status_v1_sms_status_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2013,6 +2064,20 @@ export interface components {
              */
             expires_at: string;
         };
+        /** InviteStatus */
+        InviteStatus: {
+            /** Bot Username */
+            bot_username: string | null;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /** Feedback */
+            feedback: ("owner" | "already_linked") | null;
+            /** Polled At */
+            polled_at: string | null;
+        };
         /** IssuedResearchProof */
         IssuedResearchProof: {
             /**
@@ -2632,6 +2697,93 @@ export interface components {
              */
             correlation_id: string;
         };
+        /** @enum {string} */
+        ProgressState: "PASS" | "READY_NOW" | "IN_PROGRESS" | "READY_FOR_VALIDATION" | "READY_FOR_RELEASE" | "WAIT_EXTERNAL_DATA" | "WAIT_REAL_TIME" | "WAIT_OWNER" | "BLOCKED_DEPENDENCY";
+        /** ProjectCriterion */
+        ProjectCriterion: {
+            /** Evidence */
+            evidence: string;
+            /** Evidence Level */
+            evidence_level: string;
+            /** Id */
+            id: string;
+            /** Title */
+            title: string;
+        };
+        /** ProjectDecision */
+        ProjectDecision: {
+            /** Affects */
+            affects: string[];
+            /** Example */
+            example: string;
+            /** Id */
+            id: string;
+            /** Options */
+            options: string[];
+            /** Recommendation */
+            recommendation: string;
+            /**
+             * Recorded At
+             * Format: date-time
+             */
+            recorded_at: string;
+            /** Title */
+            title: string;
+        };
+        /** ProjectMeasure */
+        ProjectMeasure: {
+            /** Basis */
+            basis: string;
+            /** Confirmed */
+            confirmed: number;
+            /** Title */
+            title: string;
+            /** Total */
+            total: number;
+        };
+        /** ProjectProgress */
+        ProjectProgress: {
+            /**
+             * As Of Utc
+             * Format: date-time
+             */
+            as_of_utc: string;
+            /** Criteria */
+            criteria: components["schemas"]["ProjectCriterion"][];
+            /** Decisions */
+            decisions: components["schemas"]["ProjectDecision"][];
+            /** Measures */
+            measures: components["schemas"]["ProjectMeasure"][];
+            /** Revision */
+            revision: string;
+            /**
+             * Schema Version
+             * @constant
+             */
+            schema_version: 1;
+            /** Sms Tasks */
+            sms_tasks: components["schemas"]["ProjectTask"][];
+            /** Tasks */
+            tasks: components["schemas"]["ProjectTask"][];
+        };
+        /** ProjectTask */
+        ProjectTask: {
+            /** Acceptance */
+            acceptance: string;
+            /** Depends On */
+            depends_on: string[];
+            /** Evidence Level */
+            evidence_level: string;
+            /** Gate */
+            gate?: string | null;
+            /** Id */
+            id: string;
+            /** Next Action */
+            next_action: string;
+            state: components["schemas"]["ProgressState"];
+            /** Title */
+            title: string;
+        };
         /** PromptPin */
         PromptPin: {
             panel: components["schemas"]["Panel"];
@@ -2716,9 +2868,17 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** Invitations */
+            invitations?: {
+                [key: string]: components["schemas"]["InviteStatus"];
+            };
             monthly?: components["schemas"]["MonthlyHealth"] | null;
             /** Name */
             name: string;
+            /** Pending Links */
+            pending_links?: {
+                [key: string]: string;
+            };
             /** Topics */
             topics?: components["schemas"]["Topic"][];
             weekly?: components["schemas"]["WeeklyHealth"] | null;
@@ -3347,6 +3507,41 @@ export interface components {
             supersedes?: string | null;
             /** Target Ticks */
             target_ticks: number;
+        };
+        /** SmsAccountProbe */
+        SmsAccountProbe: {
+            /** Credits */
+            credits: string;
+            /** Sender Lines */
+            sender_lines?: string[] | null;
+            /** Sender Lines Status */
+            sender_lines_status: string;
+        };
+        /** SmsStatus */
+        SmsStatus: {
+            /** Configured */
+            configured: boolean;
+            /** Diagnostics Enabled */
+            diagnostics_enabled: boolean;
+            /** Otp Body Id */
+            otp_body_id?: number | null;
+            /**
+             * Provider
+             * @default MeliPayamak
+             */
+            provider: string;
+            /** Sender */
+            sender?: string | null;
+            /**
+             * Sending Enabled
+             * @default false
+             */
+            sending_enabled: boolean;
+            /**
+             * Sms Mfa Enabled
+             * @default false
+             */
+            sms_mfa_enabled: boolean;
         };
         /** StartEnrollment */
         StartEnrollment: {
@@ -4383,6 +4578,26 @@ export interface operations {
             };
         };
     };
+    project_progress_v1_project_progress_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectProgress"];
+                };
+            };
+        };
+    };
     probability_readiness_v1_research_probability_readiness_get: {
         parameters: {
             query?: never;
@@ -4448,6 +4663,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    sms_probe_v1_sms_probe_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SmsAccountProbe"];
+                };
+            };
+        };
+    };
+    sms_status_v1_sms_status_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SmsStatus"];
                 };
             };
         };
@@ -4932,7 +5187,9 @@ export interface operations {
     };
     approve_v1_workspace_notifications_recipients__key___channel__approve_post: {
         parameters: {
-            query?: never;
+            query?: {
+                activate_link?: string | null;
+            };
             header?: never;
             path: {
                 key: string;
@@ -5255,7 +5512,7 @@ export interface operations {
             header?: never;
             path: {
                 key: string;
-                kind: "json" | "csv" | "xlsx";
+                kind: "json" | "csv" | "xlsx" | "html";
             };
             cookie?: never;
         };

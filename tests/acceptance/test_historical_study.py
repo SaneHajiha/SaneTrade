@@ -1,7 +1,11 @@
 """Synthetic execution evidence exercises the historical adapter, independently of native data."""
 
+import hashlib
+import json
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
+from pathlib import Path
+from uuid import uuid4
 
 import pytest
 
@@ -16,9 +20,11 @@ from services.api.historical_study import (
     _portfolios,
     _shorts,
     _validated_quotes,
+    historical_study,
 )
 from services.api.history_replay import HistoricalStep, trace
 from services.api.owner_chart import Candle
+from services.api.workspace import _owner_download
 
 START = datetime(2026, 3, 5, tzinfo=UTC)
 AT = START + timedelta(hours=60)
@@ -51,6 +57,47 @@ RULES = ResearchRules.model_validate(
         },
     }
 )
+
+
+def test_html_report_preserves_structural_provenance_and_escapes_cells(tmp_path: Path):
+    day = tmp_path / "xchief-h4-native/XAUUSD.p/H4/2026-03-05"
+    day.mkdir(parents=True)
+    snapshot = json.dumps(
+        {
+            "provenance": "XCHIEF_NATIVE_H4",
+            "symbol": "XAUUSD.p",
+            "time_basis": "UNVERIFIED_DST",
+            "input_sha256": ["b" * 64],
+            "quality": "BROKER_H4_UNVERIFIED_DST",
+            "candles": [
+                {
+                    "time": int(START.timestamp()) + 14400 * index,
+                    "open": 3400,
+                    "high": 3405,
+                    "low": 3395,
+                    "close": 3400,
+                }
+                for index in range(2)
+            ],
+        }
+    ).encode()
+    (day / (hashlib.sha256(snapshot).hexdigest() + ".json")).write_bytes(snapshot)
+    strategy = uuid4()
+    report = historical_study(tmp_path, strategy, RULES, PARAMS)
+    assert not report.portfolios
+    unsafe_value = "<script>fixture</script>"
+    report.unavailable["test_reason"] = unsafe_value
+    response = _owner_download(strategy, "html", report)
+    assert response.media_type == "text/html"
+    assert response.headers["cache-control"] == "no-store"
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert response.headers["content-disposition"].endswith('.html"')
+    body = response.body.decode("utf-8")
+    assert 'lang="fa" dir="rtl"' in body
+    assert "STRUCTURAL_ONLY" in body and "UNVERIFIED_DST" in body
+    assert "NO_REVIEWED_UTC_AND_COMPLETE_M1_BID_ASK" in body
+    assert "&lt;script&gt;fixture&lt;/script&gt;" in body and unsafe_value not in body
+    assert "ذخیره به PDF" in body
 
 
 def test_synthetic_historical_adapter_produces_three_distinct_exits_and_charges_once():

@@ -73,8 +73,31 @@ def poll(engine: Engine, bot: Bot) -> None:
         )
         offset, invitations = bot.poll_invitations(previous)
         for code, chat in invitations:
-            if chat != bot.approved_chat:
-                _claim_invite(conn, bot.channel, code, chat)
+            _claim_invite(conn, bot.channel, code, chat, bot.approved_chat)
+        # Discover once per new invitation. A missing username must not block manual claims.
+        params = {"channel": bot.channel}
+        name = None
+        if conn.scalar(
+            text("""
+            SELECT EXISTS (SELECT 1 FROM notification_invitation WHERE channel=:channel
+                AND expires_at>clock_timestamp() AND polled_at IS NULL)
+            """),
+            params,
+        ):
+            try:
+                name = bot.public_username()
+            except (OSError, ValueError):
+                pass
+        conn.execute(
+            text("""
+                UPDATE notification_invitation SET polled_at=clock_timestamp(),
+                    bot_username=COALESCE(:name,bot_username)
+                WHERE channel=:channel AND expires_at>clock_timestamp()
+                AND (polled_at IS NULL OR polled_at<clock_timestamp()-interval '30 seconds')
+                AND expires_at <= transaction_timestamp()+interval '20 minutes'
+            """),
+            {**params, "name": name},
+        )
         if offset != previous:
             conn.execute(
                 text("""
@@ -86,7 +109,9 @@ def poll(engine: Engine, bot: Bot) -> None:
             )
 
 
-def _claim_invite(conn: Connection, channel: Channel, code: str, chat: int) -> None:
+def _claim_invite(
+    conn: Connection, channel: Channel, code: str, chat: int, owner: int | None = None
+) -> None:
     params = {"digest": invitation_digest(code), "channel": channel}
     key = conn.scalar(
         text("""
@@ -106,6 +131,15 @@ def _claim_invite(conn: Connection, channel: Channel, code: str, chat: int) -> N
         params,
     ):
         return
+    if chat == owner:
+        conn.execute(
+            text("""
+            UPDATE notification_invitation SET feedback='owner'
+            WHERE digest=:digest AND channel=:channel
+        """),
+            params,
+        )
+        return
     linked = conn.scalar(
         text("""
         INSERT INTO notification_recipient_link(id,recipient_id,channel,chat)
@@ -114,7 +148,15 @@ def _claim_invite(conn: Connection, channel: Channel, code: str, chat: int) -> N
     """),
         {"link": uuid4(), "id": key, "channel": channel, "chat": chat},
     )
-    if linked:
+    if not linked:
+        conn.execute(
+            text("""
+            UPDATE notification_invitation SET feedback='already_linked'
+            WHERE digest=:digest AND channel=:channel
+        """),
+            params,
+        )
+    else:
         conn.execute(
             text("""
             DELETE FROM notification_invitation WHERE digest=:digest AND channel=:channel

@@ -254,7 +254,7 @@ function SignedWorkspace({ session, preview }: { session: Session; preview:boole
     finally { setBusy(false) }
   }
 
-  async function exportRun(id: string, type: "csv" | "json" | "xlsx") {
+  async function exportRun(id: string, type: "csv" | "json" | "xlsx" | "html") {
     setError("")
     try {
       const response = await fetch(`/v1/workspace/runs/${id}/report/${type}`, {
@@ -479,8 +479,10 @@ function SignedWorkspace({ session, preview }: { session: Session; preview:boole
           {run.status === "done" && (run.best || run.sampler === "owner_replay" || run.sampler === "historical_research") && <>
             <button type="button" onClick={() => void exportRun(run.id, "csv")}>گزارش اجرا CSV</button>
             <button type="button" onClick={() => void exportRun(run.id, "json")}>گزارش اجرا JSON</button>
-            {(run.sampler === "owner_replay" || run.sampler === "historical_research") &&
-              <button type="button" onClick={() => void exportRun(run.id, "xlsx")}>گزارش اجرا Excel</button>}
+            {(run.sampler === "owner_replay" || run.sampler === "historical_research") && <>
+              <button type="button" onClick={() => void exportRun(run.id, "xlsx")}>گزارش اجرا Excel</button>
+              <button type="button" onClick={() => void exportRun(run.id, "html")}>گزارش قابل چاپ HTML</button>
+            </>}
           </>}
           {run.mode === "grid" && run.position > 0 && <ResearchLandscape rules={run.sampler==="optuna_rules"} run={run.id} token={token} />}
         </td>
