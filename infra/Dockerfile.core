@@ -13,6 +13,7 @@ RUN python -m pip install --no-cache-dir uv==0.13.14 \
     && uv sync --locked --no-dev
 COPY services/api /app/services/api
 COPY packages /app/packages
+COPY tools/blind_review_page.html tools/blind_review_page.js /app/tools/
 COPY alembic.ini /app/alembic.ini
 COPY --from=panel /web/dist /app/web
 ARG SANETRADE_REVISION

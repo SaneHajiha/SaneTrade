@@ -13,7 +13,7 @@ from typing import Literal, cast
 from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, Response
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
 from sqlalchemy import Connection, Engine, text
 from sqlalchemy.exc import SQLAlchemyError
@@ -53,6 +53,17 @@ from services.api.owner_study import OwnerStudy, OwnerStudyReport, execute_owner
 from services.api.report_html import printable_report
 from services.api.report_xlsx import SPEC, Cell, Sheet, workbook
 from services.api.settings import Settings
+from services.api.web_workshop import (
+    FILES as WORKSHOP_FILES,
+)
+from services.api.web_workshop import (
+    DraftConflict,
+    WorkshopDraft,
+    managed_cuts,
+    read_draft,
+    save_draft,
+    web_workshop,
+)
 from services.api.workspace_advisory import (
     CouncilRequest,
     CouncilResult,
@@ -257,6 +268,50 @@ def owner_workshop(request: Request) -> FileResponse:
         media_type="application/octet-stream",
         headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
     )
+
+
+def _workshop_paths(request: Request) -> tuple[Path, Path]:
+    _require_archive_owner(request)
+    config: Settings = request.app.state.settings
+    if config.owner_workshop_file is None or config.auth_counter_file is None:
+        raise HTTPException(404, "owner_workshop_unavailable")
+    state = config.auth_counter_file.with_name("cx055-owner-notes.sqlite3")
+    return config.owner_workshop_file, state
+
+
+WORKSHOP_HEADERS = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
+
+
+@router.get("/owner-workshop/review", response_class=HTMLResponse, include_in_schema=False)
+def owner_workshop_review(request: Request) -> HTMLResponse:
+    source, state = _workshop_paths(request)
+    try:
+        cuts = managed_cuts(source)
+        document = web_workshop(cuts, read_draft(state, cuts))
+    except (OSError, ValueError):
+        raise HTTPException(404, "owner_workshop_unavailable") from None
+    return HTMLResponse(document, headers=WORKSHOP_HEADERS)
+
+
+@router.get("/owner-workshop/review.js", response_class=FileResponse, include_in_schema=False)
+def owner_workshop_script(request: Request) -> FileResponse:
+    _workshop_paths(request)
+    return FileResponse(
+        WORKSHOP_FILES / "blind_review_page.js",
+        media_type="text/javascript",
+        headers=WORKSHOP_HEADERS,
+    )
+
+
+@router.post("/owner-workshop/draft", include_in_schema=False)
+def owner_workshop_save(request: Request, body: WorkshopDraft) -> dict[str, int]:
+    source, state = _workshop_paths(request)
+    try:
+        return {"revision": save_draft(state, managed_cuts(source), body)}
+    except DraftConflict:
+        raise HTTPException(409, "owner_workshop_version_conflict") from None
+    except (OSError, ValueError):
+        raise HTTPException(422, "owner_workshop_draft_invalid") from None
 
 
 @router.post("/archive-short-scan", response_model=ArchiveShortReport)

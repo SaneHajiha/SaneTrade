@@ -490,8 +490,10 @@ function SignedWorkspace({ session, preview }: { session: Session; preview:boole
     </table></div> : !loading && !failed.includes("اجراها") && <p>اجرایی در صف ثبت نشده است.</p>}</>}
     {ownerBacktest && <OwnerBacktestResult report={ownerBacktest} />}
     {!delegated && session.role === "owner" && <OwnerArchiveShortScan token={token} />}
-    {!delegated && session.role === "owner" && !preview &&
-      <a href="/v1/workspace/owner-workshop" download>دریافت ابزار خصوصی نمونه‌گذاری H1 و H4</a>}
+    {!delegated && session.role === "owner" && !preview && <nav aria-label="کارگاه نمونه‌گذاری">
+      <a href="/v1/workspace/owner-workshop/review">باز کردن کارگاه خصوصی H1 و H4</a>
+      {" · "}<a href="/v1/workspace/owner-workshop" download>دریافت نسخهٔ آفلاین</a>
+    </nav>}
     </div>
     {signalRead && <section hidden={focus!=="all"&&focus!=="signals"} aria-label="سیگنال‌های پژوهشی">
       <h3>سیگنال‌های پژوهشی</h3>
