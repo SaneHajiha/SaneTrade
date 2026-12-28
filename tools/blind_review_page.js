@@ -9,6 +9,8 @@ const genesis = cut => cut.candles[0].time;
 const storageKey = "sanetrade-cx055-v3:" + model.cuts.map(cut => cut.cut_sha256).join(":");
 const empty = () => ({notes: [], drafts: {}});
 let ledger = empty();
+const online = Boolean(model.server_draft);
+let serverRevision = model.server_draft?.revision ?? 0;
 const selector = byId("cut");
 const selected = () => model.cuts[Number(selector.value)];
 const records = cut => ledger.notes.filter(note => note.cut_sha256 === cut.cut_sha256);
@@ -18,6 +20,7 @@ const draft = cut => ledger.drafts[cut.cut_sha256] ??= initial(cut);
 const notify = message => { byId("message").textContent = message; };
 
 function persist() {
+  if (online) return false;
   try {
     localStorage.setItem(storageKey, JSON.stringify(ledger));
     return true;
@@ -225,11 +228,26 @@ function paint() {
 }
 
 try {
-  const raw = localStorage.getItem(storageKey);
-  if (raw) {
-    const restored = JSON.parse(raw);
-    validateBatch(batch(restored.notes, seenRows(restored.drafts)));
-    ledger = restored;
+  if (online) {
+    const restored = model.server_draft.batch;
+    validateBatch(restored);
+    ledger.notes = restored.notes;
+    for (const cut of model.cuts) {
+      const seen = restored.seen_until[cut.cut_sha256];
+      if (seen !== undefined) {
+        ledger.drafts[cut.cut_sha256] = {...initial(cut, true, seen), saved: records(cut).length > 0};
+      }
+    }
+    if (localStorage.getItem("sanetrade-theme") === "light") {
+      document.documentElement.dataset.theme = "light";
+    }
+  } else {
+    const raw = localStorage.getItem(storageKey);
+    if (raw) {
+      const restored = JSON.parse(raw);
+      validateBatch(batch(restored.notes, seenRows(restored.drafts)));
+      ledger = restored;
+    }
   }
 } catch {
   notify("دفتر بازخوانی نشد. در صورت وجود، فایل JSON قبلی را بازخوانی کنید.");
@@ -241,7 +259,7 @@ byId("next").addEventListener("click", () => {
   const state = draft(selected());
   state.at += HOUR;
   state.high = Math.max(state.high, state.at);
-  if (!persist()) notify("ذخیرهٔ مرورگر در دسترس نیست. پیش از بستن صفحه خروجی بگیرید.");
+  if (!persist() && !online) notify("ذخیرهٔ مرورگر در دسترس نیست. پیش از بستن صفحه خروجی بگیرید.");
   paint();
 });
 byId("revision").addEventListener("click", () => {
@@ -286,9 +304,35 @@ byId("review").addEventListener("submit", event => {
   ledger.notes.push(note);
   state.saved = true;
   const saved = persist();
-  notify(saved ? "نتیجه در دفتر ثبت شد." : "نتیجه ثبت شد. پیش از بستن صفحه خروجی بگیرید.");
+  notify(online ? "نتیجه در صفحه ثبت شد. دفتر را روی Core ذخیره کنید." :
+    saved ? "نتیجه در دفتر ثبت شد." : "نتیجه ثبت شد. پیش از بستن صفحه خروجی بگیرید.");
   paint();
 });
+const saveServer = byId("save-server");
+if (online && saveServer) {
+  saveServer.addEventListener("click", async () => {
+    saveServer.disabled = true;
+    try {
+      const response = await fetch("/v1/workspace/owner-workshop/draft", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        cache: "no-store",
+        signal: AbortSignal.timeout(8000),
+        body: JSON.stringify({revision: serverRevision, batch: batch(ledger.notes)}),
+      });
+      if (!response.ok) {
+        notify(response.status === 409
+          ? "نسخهٔ دفتر تغییر کرده است. خروجی بگیرید و صفحه را دوباره باز کنید."
+          : "دفتر روی Core ذخیره نشد. دوباره تلاش کنید یا خروجی بگیرید.");
+        return;
+      }
+      serverRevision = (await response.json()).revision;
+      notify("نسخهٔ " + new Intl.NumberFormat("fa-IR").format(serverRevision) + " دفتر روی Core ذخیره شد.");
+    } catch {
+      notify("پاسخ ذخیره‌سازی در دسترس نیست. می‌توانید خروجی JSON بگیرید.");
+    } finally { saveServer.disabled = false; }
+  });
+}
 byId("download").addEventListener("click", () => {
   const url = URL.createObjectURL(new Blob([JSON.stringify(batch(ledger.notes), null, 2)],
     {type: "application/json"}));

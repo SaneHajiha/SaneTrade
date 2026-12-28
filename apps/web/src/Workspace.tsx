@@ -406,7 +406,7 @@ function SignedWorkspace({ session, preview }: { session: Session; preview:boole
     {backtest && !delegated && session.role==="owner" && !versions.some(v=>v.rules) && !loading &&
       <a className="strategy-link" href="#workspace/strategies">ساخت نسخهٔ دارای قواعد ورود و خروج ←</a>}
     {backtest && !delegated && session.role === "owner" && <HistoricalBacktestForm
-      versions={versions} busy={busy} onRun={(strategy_id, historical_study) => {
+      versions={versions} busy={busy} token={token} onRun={(strategy_id, historical_study) => {
         setOwnerBacktest(null)
         void mutate("/v1/workspace/runs", {id: crypto.randomUUID(), mode: "replay",
           sampler: "historical_research", strategy_id, seed: 0, candidates: 1, historical_study})
@@ -490,8 +490,10 @@ function SignedWorkspace({ session, preview }: { session: Session; preview:boole
     </table></div> : !loading && !failed.includes("اجراها") && <p>اجرایی در صف ثبت نشده است.</p>}</>}
     {ownerBacktest && <OwnerBacktestResult report={ownerBacktest} />}
     {!delegated && session.role === "owner" && <OwnerArchiveShortScan token={token} />}
-    {!delegated && session.role === "owner" && !preview &&
-      <a href="/v1/workspace/owner-workshop" download>دریافت ابزار خصوصی نمونه‌گذاری H1 و H4</a>}
+    {!delegated && session.role === "owner" && !preview && <nav aria-label="کارگاه نمونه‌گذاری">
+      <a href="/v1/workspace/owner-workshop/review">باز کردن کارگاه خصوصی H1 و H4</a>
+      {" · "}<a href="/v1/workspace/owner-workshop" download>دریافت نسخهٔ آفلاین</a>
+    </nav>}
     </div>
     {signalRead && <section hidden={focus!=="all"&&focus!=="signals"} aria-label="سیگنال‌های پژوهشی">
       <h3>سیگنال‌های پژوهشی</h3>
