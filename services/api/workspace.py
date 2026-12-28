@@ -44,6 +44,7 @@ from services.api.managed_auth import Permission
 from services.api.owner_chart import ChartSnapshot, Dataset, Frame, chart
 from services.api.owner_fixtures import OwnerFixture, ReviewedFixture, list_fixtures, save_fixture
 from services.api.owner_study import OwnerStudy, OwnerStudyReport, execute_owner_study
+from services.api.report_html import printable_report
 from services.api.report_xlsx import SPEC, Cell, Sheet, workbook
 from services.api.settings import Settings
 from services.api.workspace_advisory import (
@@ -584,7 +585,9 @@ def historical_report(request: Request, key: UUID) -> HistoricalReport:
 
 
 @router.get("/runs/{key}/report/{kind}", response_class=Response)
-def run_report(request: Request, key: UUID, kind: Literal["json", "csv", "xlsx"]) -> Response:
+def run_report(
+    request: Request, key: UUID, kind: Literal["json", "csv", "xlsx", "html"]
+) -> Response:
     with _engine(request, READERS, {*MODE_READ.values(), *MODE_EXECUTE.values()}).connect() as conn:
         result = _find(conn, key, owner=_owner(request))
         _engine(request, READERS, {MODE_READ[result.mode], MODE_EXECUTE[result.mode]})
@@ -595,7 +598,7 @@ def run_report(request: Request, key: UUID, kind: Literal["json", "csv", "xlsx"]
             if result.status != "done":
                 raise HTTPException(409, "run_result_unavailable")
             return _owner_download(key, kind, _historical_report(conn, key))
-    if kind == "xlsx":
+    if kind in {"xlsx", "html"}:
         raise HTTPException(409, "spreadsheet_requires_owner_study")
     if result.status != "done" or result.best is None:
         raise HTTPException(409, "run_result_unavailable")
@@ -646,7 +649,9 @@ def run_report(request: Request, key: UUID, kind: Literal["json", "csv", "xlsx"]
 
 
 def _owner_download(
-    key: UUID, kind: Literal["json", "csv", "xlsx"], report: OwnerStudyReport | HistoricalReport
+    key: UUID,
+    kind: Literal["json", "csv", "xlsx", "html"],
+    report: OwnerStudyReport | HistoricalReport,
 ) -> Response:
     headers = {
         "Content-Disposition": f'attachment; filename="sanetrade-research-{key}.{kind}"',
@@ -694,7 +699,7 @@ def _owner_download(
                     trade.rejection,
                 ]
             )
-    if kind == "xlsx":
+    if kind in {"xlsx", "html"}:
         summaries: list[list[Cell]] = [
             [
                 "portfolio",
@@ -725,6 +730,21 @@ def _owner_download(
         sheets: list[Sheet] = [("Summary", summaries), ("Trades", rows)]
         if isinstance(report, HistoricalReport):
             sheets.extend(_historical_sheets(report))
+        if kind == "html":
+            explanation = "ورودی مصنوعی و هزینهٔ فرضی"
+            if isinstance(report, HistoricalReport):
+                sheets[2] = ("Provenance", [["field", "value"], *sheets[2][1]])
+                explanation = (
+                    "پژوهش ساختاری. شاهد اجرای مالی کامل نیست."
+                    if report.execution == "STRUCTURAL_ONLY"
+                    else "پژوهش مالی با Bid/Ask و هزینهٔ فرضی. اجرای حساب واقعی انجام نشده است."
+                )
+            headers["X-Content-Type-Options"] = "nosniff"
+            return Response(
+                printable_report(report.provenance, explanation, sheets),
+                media_type="text/html",
+                headers=headers,
+            )
         return Response(
             workbook(sheets),
             media_type=f"{SPEC}.sheet",

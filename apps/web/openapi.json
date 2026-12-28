@@ -8798,7 +8798,8 @@
               "enum": [
                 "json",
                 "csv",
-                "xlsx"
+                "xlsx",
+                "html"
               ],
               "title": "Kind",
               "type": "string"

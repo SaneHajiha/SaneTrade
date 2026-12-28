@@ -5364,7 +5364,7 @@ export interface operations {
             header?: never;
             path: {
                 key: string;
-                kind: "json" | "csv" | "xlsx";
+                kind: "json" | "csv" | "xlsx" | "html";
             };
             cookie?: never;
         };
