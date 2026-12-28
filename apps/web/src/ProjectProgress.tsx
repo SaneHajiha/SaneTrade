@@ -67,24 +67,25 @@ export function ProjectProgress({ token }: { token: string }) {
     <dl className="reading-list">
       {registry.measures.map(item => <div key={item.title}>
         <dt>{item.title}<small> · {item.basis}</small></dt>
-        <dd>{fa.format(item.confirmed)} از {fa.format(item.total)}
-          {" · "}{fa.format(Math.round(item.confirmed * 1000 / item.total) / 10)}٪</dd>
+        <dd><span>{fa.format(item.confirmed)} از {fa.format(item.total)}</span>
+          {" · "}<bdi dir="ltr">{fa.format(Math.round(item.confirmed * 1000 / item.total) / 10)}٪</bdi></dd>
       </div>)}
     </dl>
-    <div className="filters" aria-label="فیلترهای رجیستری">
-      <label htmlFor="project-view">نمایش</label>
-      <select id="project-view" value={view} onChange={event => {
-        setView(event.target.value as View); setPage(0); setFilter("")
-      }}>{Object.entries(names).map(([id, name]) => <option value={id} key={id}>{name}</option>)}</select>
+    <div className="chart-fields" aria-label="فیلترهای رجیستری">
+      <label>نمایش
+        <select aria-label="نمایش" value={view} onChange={event => {
+          setView(event.target.value as View); setPage(0); setFilter("")
+        }}>{Object.entries(names).map(([id, name]) => <option value={id} key={id}>{name}</option>)}</select>
+      </label>
       <label>جست‌وجو <input type="search" value={query} onChange={event => {
         setQuery(event.target.value); setPage(0)
       }}/></label>
-      {(view === "tasks" || view === "sms_tasks") && <>
-        <label htmlFor="project-filter">وضعیت</label><select id="project-filter" value={filter}
+      {(view === "tasks" || view === "sms_tasks") && <label>وضعیت
+        <select aria-label="وضعیت" value={filter}
         onChange={event => { setFilter(event.target.value as State | ""); setPage(0) }}>
         <option value="">همه</option>
         {Object.entries(labels).map(([id, label]) => <option value={id} key={id}>{label}</option>)}
-      </select></>}
+      </select></label>}
     </div>
     {!total && <p>نتیجه‌ای با فیلترهای فعلی پیدا نشد.</p>}
     {!!total && <p role="status">{fa.format(total)} مورد</p>}
