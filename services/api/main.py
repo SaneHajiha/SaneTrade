@@ -28,6 +28,7 @@ from services.api.managed_auth import SESSION_SECONDS, AccountError, Accounts, P
 from services.api.notification_center import router as notification_router
 from services.api.notification_recipients import router as recipient_router
 from services.api.probability_readiness import NoProbability, ProbabilityReadiness
+from services.api.project_progress import router as project_router
 from services.api.research_preview import ResearchPreview, build_preview
 from services.api.research_report import EXTENSIONS, Export, export_report
 from services.api.settings import Settings
@@ -160,6 +161,7 @@ def make_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(notification_router)
     app.include_router(recipient_router)
     app.include_router(accounts_router)
+    app.include_router(project_router)
     requests: dict[str, deque[float]] = defaultdict(deque)
 
     @app.exception_handler(RequestValidationError)
