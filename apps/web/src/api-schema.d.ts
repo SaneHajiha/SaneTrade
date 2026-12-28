@@ -533,6 +533,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/sms/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Sms History */
+        get: operations["sms_history_v1_sms_history_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/sms/history/{attempt_id}/delivery": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Sms Delivery */
+        post: operations["sms_delivery_v1_sms_history__attempt_id__delivery_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/sms/probe": {
         parameters: {
             query?: never;
@@ -550,6 +584,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/sms/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Sms Settings */
+        get: operations["sms_settings_v1_sms_settings_get"];
+        /** Save Sms Settings */
+        put: operations["save_sms_settings_v1_sms_settings_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/sms/status": {
         parameters: {
             query?: never;
@@ -561,6 +613,23 @@ export interface paths {
         get: operations["sms_status_v1_sms_status_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/sms/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send Sms Test */
+        post: operations["send_sms_test_v1_sms_test_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1196,6 +1265,8 @@ export interface components {
         };
         /** @enum {string} */
         AdvisoryRole: "evidence" | "owner" | "smc" | "technical" | "volatility" | "macro" | "news" | "gold" | "order_flow" | "bull" | "bear" | "quant" | "researcher" | "optimizer" | "risk_explainer" | "critic" | "judge" | "summary";
+        /** Format: password */
+        ApiKey: string;
         /** ArchiveShortCandidate */
         ArchiveShortCandidate: {
             /** Bos Ticks */
@@ -1317,6 +1388,7 @@ export interface components {
              */
             state: "queued" | "sending" | "sent" | "expired" | "failed" | "unknown";
         };
+        BodyId: number;
         /** BoxVersion */
         BoxVersion: {
             /**
@@ -1577,6 +1649,42 @@ export interface components {
             code: components["schemas"]["OneTimeCode"];
             login: components["schemas"]["LoginName"];
         };
+        /** ConsoleSettings */
+        ConsoleSettings: {
+            /** Available */
+            available: boolean;
+            /**
+             * External Writes
+             * @default false
+             */
+            external_writes: boolean;
+            /**
+             * Key Stored
+             * @default false
+             */
+            key_stored: boolean;
+            requested?: components["schemas"]["RequestedUses"];
+            /**
+             * Revision
+             * @default 0
+             */
+            revision: number;
+            /** Sender */
+            sender?: string | null;
+            templates?: components["schemas"]["Templates"];
+            /**
+             * Test Daily Limit
+             * @default 5
+             */
+            test_daily_limit: number;
+            /**
+             * Test Enabled
+             * @default false
+             */
+            test_enabled: boolean;
+            /** Username */
+            username?: string | null;
+        };
         /** CouncilRequest */
         CouncilRequest: {
             panel: components["schemas"]["Panel"];
@@ -1666,6 +1774,8 @@ export interface components {
         };
         /** @enum {string} */
         Dataset: "reviewed" | "xchief-h4-native" | "xchief-m1-derived";
+        /** @enum {string} */
+        Delivery: "sending" | "accepted" | "delivered" | "failed" | "unknown";
         /** DeliveryBatch */
         DeliveryBatch: {
             /**
@@ -2421,6 +2531,15 @@ export interface components {
              */
             timeframe: "M1" | "M15" | "H1" | "H4";
         };
+        /** OwnerProof */
+        OwnerProof: {
+            owner_code: components["schemas"]["OneTimeCode"];
+            /**
+             * Owner Password
+             * Format: password
+             */
+            owner_password: string;
+        };
         /** OwnerStudy */
         "OwnerStudy-Input": {
             /**
@@ -2842,6 +2961,7 @@ export interface components {
             /** Version */
             version: string;
         };
+        ProviderUser: string;
         /** Publication */
         Publication: {
             /** Channels */
@@ -3017,6 +3137,24 @@ export interface components {
             target_ticks?: string | null;
             /** Total Cost Cash */
             total_cost_cash?: string | null;
+        };
+        /** RequestedUses */
+        RequestedUses: {
+            /**
+             * Notifications
+             * @default false
+             */
+            notifications: boolean;
+            /**
+             * Recover Password
+             * @default false
+             */
+            recover_password: boolean;
+            /**
+             * Sign In
+             * @default false
+             */
+            sign_in: boolean;
         };
         /** ResearchAcknowledgment */
         ResearchAcknowledgment: {
@@ -3431,6 +3569,7 @@ export interface components {
             /** Event */
             event: string;
         };
+        Sender: string;
         /** SessionRenewal */
         SessionRenewal: {
             /** Expires In */
@@ -3566,6 +3705,51 @@ export interface components {
             /** Sender Lines Status */
             sender_lines_status: string;
         };
+        /** SmsAttempt */
+        SmsAttempt: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Can Check Delivery */
+            can_check_delivery: boolean;
+            /** Checked At */
+            checked_at: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Masked Mobile */
+            masked_mobile: string;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "sender" | "template";
+            /** Provider Code */
+            provider_code: number | null;
+            state: components["schemas"]["Delivery"];
+        };
+        /** SmsSave */
+        SmsSave: {
+            api_key?: components["schemas"]["ApiKey"] | null;
+            owner_code: components["schemas"]["OneTimeCode"];
+            /**
+             * Owner Password
+             * Format: password
+             */
+            owner_password: string;
+            requested: components["schemas"]["RequestedUses"];
+            /** Revision */
+            revision: number;
+            sender?: components["schemas"]["Sender"] | null;
+            templates: components["schemas"]["Templates"];
+            /** Test Enabled */
+            test_enabled: boolean;
+            username: components["schemas"]["ProviderUser"];
+        };
         /** SmsStatus */
         SmsStatus: {
             /** Configured */
@@ -3591,6 +3775,32 @@ export interface components {
              * @default false
              */
             sms_mfa_enabled: boolean;
+        };
+        /** SmsTest */
+        SmsTest: {
+            /**
+             * Destination Confirmed
+             * @constant
+             */
+            destination_confirmed: true;
+            /** Mobile */
+            mobile: string;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "sender" | "template";
+            owner_code: components["schemas"]["OneTimeCode"];
+            /**
+             * Owner Password
+             * Format: password
+             */
+            owner_password: string;
+            /**
+             * Request Id
+             * Format: uuid
+             */
+            request_id: string;
         };
         /** StartEnrollment */
         StartEnrollment: {
@@ -3622,6 +3832,15 @@ export interface components {
              * @default 0
              */
             lag: number;
+        };
+        /** Templates */
+        Templates: {
+            notification?: components["schemas"]["BodyId"] | null;
+            recover_password?: components["schemas"]["BodyId"] | null;
+            security_alert?: components["schemas"]["BodyId"] | null;
+            sign_in?: components["schemas"]["BodyId"] | null;
+            test?: components["schemas"]["BodyId"] | null;
+            verify_mobile?: components["schemas"]["BodyId"] | null;
         };
         /** Terms */
         Terms: {
@@ -4716,7 +4935,7 @@ export interface operations {
             };
         };
     };
-    sms_probe_v1_sms_probe_post: {
+    sms_history_v1_sms_history_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -4731,7 +4950,128 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    "application/json": components["schemas"]["SmsAttempt"][];
+                };
+            };
+        };
+    };
+    sms_delivery_v1_sms_history__attempt_id__delivery_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                attempt_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OwnerProof"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SmsAttempt"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    sms_probe_v1_sms_probe_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["OwnerProof"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
                     "application/json": components["schemas"]["SmsAccountProbe"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    sms_settings_v1_sms_settings_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsoleSettings"];
+                };
+            };
+        };
+    };
+    save_sms_settings_v1_sms_settings_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SmsSave"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsoleSettings"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -4752,6 +5092,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SmsStatus"];
+                };
+            };
+        };
+    };
+    send_sms_test_v1_sms_test_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SmsTest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SmsAttempt"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

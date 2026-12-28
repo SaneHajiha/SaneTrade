@@ -168,12 +168,14 @@ def make_app(settings: Settings | None = None) -> FastAPI:
 
     @app.exception_handler(RequestValidationError)
     async def keep_auth_inputs_private(request: Request, error: RequestValidationError) -> Response:
-        if request.url.path.startswith(("/v1/auth/", "/v1/workspace/")):
+        if request.url.path.startswith(("/v1/auth/", "/v1/workspace/", "/v1/sms/")):
             code = (
                 "invalid_credentials" if request.url.path == "/v1/auth/login" else "invalid_input"
             )
             body = Problem(code=code, correlation_id=request.state.correlation_id)
-            return JSONResponse(body.model_dump(mode="json"), status_code=422)
+            return JSONResponse(
+                body.model_dump(mode="json"), status_code=422, headers={"Cache-Control": "no-store"}
+            )
         return await request_validation_exception_handler(request, error)
 
     @app.exception_handler(AccountError)
@@ -244,19 +246,13 @@ def make_app(settings: Settings | None = None) -> FastAPI:
             path = request.url.path
             accounts: Accounts | None = app.state.accounts
             if scheme.lower() == "bearer" and len(bearer) == 43:
-                if auth is not None and accounts is None:
-                    request.state.verified_role = auth.role(bearer)
-                elif accounts is not None and auth is not None:
-                    session = auth.session(bearer)
-                    if session is not None:
-                        request.state.verified_role = session[1]
-                        request.state.verified_subject = session[2]
+                session = auth.session(bearer) if auth is not None else None
+                if session is not None:
+                    request.state.verified_role = session[1]
+                    request.state.verified_subject = session[2]
+                elif accounts is not None:
                     try:
-                        member = (
-                            await run_in_threadpool(accounts.principal, bearer)
-                            if session is None
-                            else None
-                        )
+                        member = await run_in_threadpool(accounts.principal, bearer)
                     except SQLiteError:
                         return await auth_database_error(request, SQLiteError())
                     if member is not None:
