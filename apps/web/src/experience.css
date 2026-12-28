@@ -162,6 +162,8 @@ p[role=alert]{padding:.65rem .9rem;background:var(--danger-bg);color:var(--dange
 .desk .study-form.synthetic{border-inline-start-color:var(--alert)}
 .desk .study-form h3{margin:0;border:0;padding:0}
 .study-form .chart-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,205px),1fr))}
+.historical-range-summary,.historical .chart-fields>[role=alert]{grid-column:1/-1}
+.historical-range-summary{border-inline-start:3px solid var(--accent);padding-inline-start:12px}
 .desk .study-form .chart-fields label{max-width:none!important}
 .strategy-link{display:inline-block;padding:.65rem 1rem;background:var(--tint);border-radius:10px;text-decoration:none}
 .help-links{display:flex;flex-wrap:wrap;gap:.75rem;margin-block:1.4rem}

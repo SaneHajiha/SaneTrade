@@ -38,7 +38,13 @@ from services.api.archive_short_scan import (
 )
 from services.api.audit import append_event
 from services.api.auth import Auth
-from services.api.historical_study import HistoricalReport, HistoricalStudy, historical_study
+from services.api.historical_study import (
+    HistoricalCoverage,
+    HistoricalReport,
+    HistoricalStudy,
+    historical_coverage,
+    historical_study,
+)
 from services.api.history_replay import HistoryReport, HistoryRequest, history
 from services.api.managed_auth import Permission
 from services.api.owner_chart import ChartSnapshot, Dataset, Frame, chart
@@ -582,6 +588,17 @@ def historical_report(request: Request, key: UUID) -> HistoricalReport:
         if run.status != "done" or run.sampler != "historical_research":
             raise HTTPException(409, "run_result_unavailable")
         return _historical_report(conn, key)
+
+
+@router.get("/historical-coverage", response_model=HistoricalCoverage)
+def archive_coverage(request: Request, start: date, end: date) -> HistoricalCoverage:
+    _require_archive_owner(request)
+    root: Path | None = request.app.state.settings.owner_research_chart_root
+    if root is None:
+        raise HTTPException(503, "historical_archive_unavailable")
+    if not date(2000, 1, 1) <= start <= end <= date(2090, 1, 1) or (end - start).days >= 366:
+        raise HTTPException(422, "invalid_archive_range")
+    return historical_coverage(root, start, end)
 
 
 @router.get("/runs/{key}/report/{kind}", response_class=Response)
