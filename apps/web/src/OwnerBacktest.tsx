@@ -8,6 +8,7 @@ type HistoricalReport = components["schemas"]["HistoricalReport"]
 type Report = components["schemas"]["OwnerStudyReport"] | HistoricalReport
 type Parameters = components["schemas"]["OwnerStudy-Input"]
 type HistoricalParameters = components["schemas"]["HistoricalStudy-Input"]
+type Coverage = components["schemas"]["HistoricalCoverage"]
 const fmt = new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 3 })
 const show = (value: string | number | null | undefined) =>
   value == null ? "—" : fmt.format(Number(value))
@@ -140,12 +141,45 @@ export function OwnerBacktestForm({ versions, busy, onRun }: {
   </section>
 }
 
-export function HistoricalBacktestForm({ versions, busy, onRun }: {
+export function HistoricalBacktestForm({ versions, busy, token, onRun }: {
   versions: Version[]
   busy: boolean
+  token: string
   onRun: (id: string, inputs: HistoricalParameters) => void
 }) {
   const allowed = versions.filter(version => version.rules != null)
+  const [start, setStart] = useState("")
+  const [end, setEnd] = useState("")
+  const [coverage, setCoverage] = useState<Coverage>()
+  const [checking, setChecking] = useState(false)
+  const [coverageError, setCoverageError] = useState("")
+  const ordered = start !== "" && end !== "" && start <= end
+  const currentCoverage = coverage?.start === start && coverage.end === end ? coverage : undefined
+
+  async function checkCoverage() {
+    setChecking(true)
+    setCoverage(undefined)
+    setCoverageError("")
+    const dates = new URLSearchParams({ start, end })
+    try {
+      const result = await fetch("/v1/workspace/historical-coverage?" + dates, {
+        cache: "no-store",
+        headers: token ? { Authorization: "Bearer " + token } : {},
+        signal: AbortSignal.timeout(8000),
+      })
+      if (!result.ok) {
+        setCoverageError(result.status === 422 ? "یک بازهٔ معتبر حداکثر ۳۶۶ روزه انتخاب کنید." :
+          "پوشش آرشیو خوانده نشد. دوباره تلاش کنید.")
+        return
+      }
+      setCoverage(await result.json() as Coverage)
+    } catch {
+      setCoverageError("پوشش آرشیو در مهلت مقرر خوانده نشد. دوباره تلاش کنید.")
+    } finally {
+      setChecking(false)
+    }
+  }
+
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
@@ -170,8 +204,24 @@ export function HistoricalBacktestForm({ versions, busy, onRun }: {
       <label>نسخهٔ قواعد تاریخی<select name="strategy" required>
         {allowed.map(version => <option key={version.id} value={version.id}>{version.title}</option>)}
       </select></label>
-      <label>شروع تاریخچه<input name="start" type="date" min="2000-01-01" max="2090-01-01" required /></label>
-      <label>پایان تاریخچه<input name="end" type="date" min="2000-01-01" max="2090-01-01" required /></label>
+      <label>شروع تاریخچه<input name="start" type="date" min="2000-01-01" max="2090-01-01"
+        value={start} onChange={event => { setStart(event.target.value); setCoverageError("") }} required /></label>
+      <label>پایان تاریخچه<input name="end" type="date" min={start || "2000-01-01"} max="2090-01-01"
+        value={end} onChange={event => { setEnd(event.target.value); setCoverageError("") }} required /></label>
+      <button type="button" className="theme" disabled={!ordered || checking}
+        onClick={() => void checkCoverage()}>{checking ? "در حال بررسی پوشش…" : "بررسی پوشش بازه"}</button>
+      {coverageError && <p role="alert">{coverageError}</p>}
+      {currentCoverage && <div role="status" className="historical-range-summary">
+        <p>H4 بومی: {show(currentCoverage.h4_days)} از {show(currentCoverage.calendar_days)} روز تقویمی
+          {" · "}{show(currentCoverage.h4_candles)} کندل · {show(currentCoverage.h4_rejected)} روز ردشده</p>
+        <p>M1 مشتق‌شده: {show(currentCoverage.m1_chart_days)} روز
+          {" · "}{show(currentCoverage.m1_chart_candles)} کندل · {show(currentCoverage.m1_chart_rejected)} روز ردشده</p>
+        <p>{({
+          MISSING: "شاهد مستقل اجرای مالی موجود نیست. بازپخش ساختاری قابل بررسی است.",
+          REJECTED: "فایل شاهد به علت اعتبارسنجی اولیه رد شد. آرشیو باید بررسی شود.",
+          MANIFEST_CHECKED: "فایل شاهد خوانده شد. تطبیق کندل‌ها و Bid/Ask هنگام اجرا انجام می‌شود.",
+        })[currentCoverage.execution_witness]}</p>
+      </div>}
       <label>سرمایهٔ پژوهشی USD<input name="capital" type="number" min={0.01} max={10000000} step={0.01} required /></label>
       <label>حجم پژوهشی (لات)<input name="lots" type="number" min={0.01} max={0.1} step={0.01} defaultValue={0.01} required /></label>
       <label>تعداد کندل حرکت H4<input name="run_count" type="number" min={2} max={15} required /></label>

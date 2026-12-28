@@ -1,7 +1,7 @@
 """Metadata-only view of reviewed canonical lake chunks."""
 
 from calendar import monthrange
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Literal
 from uuid import UUID
@@ -34,6 +34,13 @@ class ResearchCoverage(BaseModel):
 
 
 def research_month(root: Path, year: int, month: int) -> list[ResearchCoverage]:
+    return research_range(root, date(year, month, 1), date(year, month, monthrange(year, month)[1]))
+
+
+def research_range(root: Path, start: date, end: date) -> list[ResearchCoverage]:
+    span = (end - start).days + 1
+    if not 1 <= span <= 366:
+        raise ValueError("Invalid archive range")
     pairs: tuple[tuple[ResearchDataset, Frame], ...] = (
         ("xchief-h4-native", "H4"),
         ("xchief-m1-derived", "M1"),
@@ -44,8 +51,8 @@ def research_month(root: Path, year: int, month: int) -> list[ResearchCoverage]:
         daily: list[DailyResearchCoverage] = []
         rejected = candles = missing = 0
         dataset_root = root / dataset
-        for day in range(1, monthrange(year, month)[1] + 1):
-            stamp = date(year, month, day)
+        for day in range(span):
+            stamp = start + timedelta(days=day)
             # Missing calendar days are not classified as broker outages.
             directory = dataset_root / "XAUUSD.p" / frame / stamp.isoformat()
             if not directory.exists():

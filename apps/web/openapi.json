@@ -1638,6 +1638,72 @@
         "title": "Health",
         "type": "object"
       },
+      "HistoricalCoverage": {
+        "additionalProperties": false,
+        "properties": {
+          "calendar_days": {
+            "title": "Calendar Days",
+            "type": "integer"
+          },
+          "end": {
+            "format": "date",
+            "title": "End",
+            "type": "string"
+          },
+          "execution_witness": {
+            "enum": [
+              "MISSING",
+              "REJECTED",
+              "MANIFEST_CHECKED"
+            ],
+            "title": "Execution Witness",
+            "type": "string"
+          },
+          "h4_candles": {
+            "title": "H4 Candles",
+            "type": "integer"
+          },
+          "h4_days": {
+            "title": "H4 Days",
+            "type": "integer"
+          },
+          "h4_rejected": {
+            "title": "H4 Rejected",
+            "type": "integer"
+          },
+          "m1_chart_candles": {
+            "title": "M1 Chart Candles",
+            "type": "integer"
+          },
+          "m1_chart_days": {
+            "title": "M1 Chart Days",
+            "type": "integer"
+          },
+          "m1_chart_rejected": {
+            "title": "M1 Chart Rejected",
+            "type": "integer"
+          },
+          "start": {
+            "format": "date",
+            "title": "Start",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start",
+          "end",
+          "calendar_days",
+          "h4_days",
+          "h4_candles",
+          "h4_rejected",
+          "m1_chart_days",
+          "m1_chart_candles",
+          "m1_chart_rejected",
+          "execution_witness"
+        ],
+        "title": "HistoricalCoverage",
+        "type": "object"
+      },
       "HistoricalFrequency": {
         "additionalProperties": false,
         "properties": {
@@ -8347,6 +8413,56 @@
           }
         },
         "summary": "Owner Chart"
+      }
+    },
+    "/v1/workspace/historical-coverage": {
+      "get": {
+        "operationId": "archive_coverage_v1_workspace_historical_coverage_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "start",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "title": "Start",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "end",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "title": "End",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HistoricalCoverage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Archive Coverage"
       }
     },
     "/v1/workspace/notifications": {

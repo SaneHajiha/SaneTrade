@@ -406,7 +406,7 @@ function SignedWorkspace({ session, preview }: { session: Session; preview:boole
     {backtest && !delegated && session.role==="owner" && !versions.some(v=>v.rules) && !loading &&
       <a className="strategy-link" href="#workspace/strategies">ساخت نسخهٔ دارای قواعد ورود و خروج ←</a>}
     {backtest && !delegated && session.role === "owner" && <HistoricalBacktestForm
-      versions={versions} busy={busy} onRun={(strategy_id, historical_study) => {
+      versions={versions} busy={busy} token={token} onRun={(strategy_id, historical_study) => {
         setOwnerBacktest(null)
         void mutate("/v1/workspace/runs", {id: crypto.randomUUID(), mode: "replay",
           sampler: "historical_research", strategy_id, seed: 0, candidates: 1, historical_study})

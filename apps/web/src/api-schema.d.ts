@@ -653,6 +653,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/workspace/historical-coverage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Archive Coverage */
+        get: operations["archive_coverage_v1_workspace_historical_coverage_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/workspace/notifications": {
         parameters: {
             query?: never;
@@ -1727,6 +1744,38 @@ export interface components {
              * @constant
              */
             status: "ok";
+        };
+        /** HistoricalCoverage */
+        HistoricalCoverage: {
+            /** Calendar Days */
+            calendar_days: number;
+            /**
+             * End
+             * Format: date
+             */
+            end: string;
+            /**
+             * Execution Witness
+             * @enum {string}
+             */
+            execution_witness: "MISSING" | "REJECTED" | "MANIFEST_CHECKED";
+            /** H4 Candles */
+            h4_candles: number;
+            /** H4 Days */
+            h4_days: number;
+            /** H4 Rejected */
+            h4_rejected: number;
+            /** M1 Chart Candles */
+            m1_chart_candles: number;
+            /** M1 Chart Days */
+            m1_chart_days: number;
+            /** M1 Chart Rejected */
+            m1_chart_rejected: number;
+            /**
+             * Start
+             * Format: date
+             */
+            start: string;
         };
         /** HistoricalFrequency */
         HistoricalFrequency: {
@@ -4855,6 +4904,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ChartSnapshot"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    archive_coverage_v1_workspace_historical_coverage_get: {
+        parameters: {
+            query: {
+                start: string;
+                end: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoricalCoverage"];
                 };
             };
             /** @description Validation Error */

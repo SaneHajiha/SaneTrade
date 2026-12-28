@@ -28,6 +28,7 @@ from packages.strategy_core.owner_research_signals import (
 )
 from packages.strategy_core.research_rules import ResearchRules, StrictModel, TickCount
 from packages.strategy_core.signals import Signal
+from services.api.data_center import research_range
 from services.api.history_replay import HistoricalStep, collect, price, trace
 from services.api.owner_chart import PERIODS, Candle
 from services.api.owner_study import OwnerStudy, PortfolioSummary, summarize_portfolio
@@ -192,8 +193,8 @@ class HistoricalReport(StrictModel):
     unavailable: dict[str, str]
 
 
-def _witness(root: Path, params: HistoricalStudy) -> tuple[Witness, str, Path] | None:
-    directory = root / "xchief-execution-reviewed" / f"{params.start}_{params.end}"
+def _witness(root: Path, start: date, end: date) -> tuple[Witness, str, Path] | None:
+    directory = root / "xchief-execution-reviewed" / f"{start}_{end}"
     if not directory.resolve().is_relative_to(root.resolve()) or directory.is_symlink():
         raise ValueError("Unexpected witness location")
     if not directory.exists():
@@ -207,6 +208,40 @@ def _witness(root: Path, params: HistoricalStudy) -> tuple[Witness, str, Path] |
     if len(raw) > MAX_WITNESS_BYTES or digest != files[0].stem:
         raise ValueError("Invalid execution witness digest or size")
     return WITNESS.validate_json(raw), digest, directory
+
+
+class HistoricalCoverage(StrictModel):
+    start: date
+    end: date
+    calendar_days: int
+    h4_days: int
+    h4_candles: int
+    h4_rejected: int
+    m1_chart_days: int
+    m1_chart_candles: int
+    m1_chart_rejected: int
+    execution_witness: Literal["MISSING", "REJECTED", "MANIFEST_CHECKED"]
+
+
+def historical_coverage(root: Path, start: date, end: date) -> HistoricalCoverage:
+    h4, m1 = research_range(root, start, end)
+    state: Literal["MISSING", "REJECTED", "MANIFEST_CHECKED"]
+    try:
+        state = "MANIFEST_CHECKED" if _witness(root, start, end) is not None else "MISSING"
+    except (OSError, ValueError):
+        state = "REJECTED"
+    return HistoricalCoverage(
+        start=start,
+        end=end,
+        calendar_days=(end - start).days + 1,
+        h4_days=h4.valid_snapshots,
+        h4_candles=h4.candles,
+        h4_rejected=h4.rejected_snapshots,
+        m1_chart_days=m1.valid_snapshots,
+        m1_chart_candles=m1.candles,
+        m1_chart_rejected=m1.rejected_snapshots,
+        execution_witness=state,
+    )
 
 
 def _stamp(label: int, offset: int) -> datetime:
@@ -522,7 +557,7 @@ def historical_study(
         sources.extend(m1_sources)
     sources = sorted(set(sources))
     steps, gaps, _ = trace(h4, "H4", rules, params.run_count)
-    admitted = _witness(root, params)
+    admitted = _witness(root, params.start, params.end)
     candidates = _shorts(steps, admitted is not None)
     portfolios = []
     counts = (0, 0, 0)

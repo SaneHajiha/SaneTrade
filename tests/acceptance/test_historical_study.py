@@ -20,6 +20,7 @@ from services.api.historical_study import (
     _portfolios,
     _shorts,
     _validated_quotes,
+    historical_coverage,
     historical_study,
 )
 from services.api.history_replay import HistoricalStep, trace
@@ -82,6 +83,9 @@ def test_html_report_preserves_structural_provenance_and_escapes_cells(tmp_path:
         }
     ).encode()
     (day / (hashlib.sha256(snapshot).hexdigest() + ".json")).write_bytes(snapshot)
+    coverage = historical_coverage(tmp_path, PARAMS.start, PARAMS.end)
+    assert (coverage.calendar_days, coverage.h4_days, coverage.h4_candles) == (3, 1, 2)
+    assert coverage.m1_chart_days == 0 and coverage.execution_witness == "MISSING"
     strategy = uuid4()
     report = historical_study(tmp_path, strategy, RULES, PARAMS)
     assert not report.portfolios
@@ -98,6 +102,11 @@ def test_html_report_preserves_structural_provenance_and_escapes_cells(tmp_path:
     assert "NO_REVIEWED_UTC_AND_COMPLETE_M1_BID_ASK" in body
     assert "&lt;script&gt;fixture&lt;/script&gt;" in body and unsafe_value not in body
     assert "ذخیره به PDF" in body
+
+    witness = tmp_path / "xchief-execution-reviewed" / f"{PARAMS.start}_{PARAMS.end}"
+    witness.mkdir(parents=True)
+    (witness / ("a" * 64 + ".json")).write_text("{}", encoding="utf-8")
+    assert historical_coverage(tmp_path, PARAMS.start, PARAMS.end).execution_witness == "REJECTED"
 
 
 def test_synthetic_historical_adapter_produces_three_distinct_exits_and_charges_once():
