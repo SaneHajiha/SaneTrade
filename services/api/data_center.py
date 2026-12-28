@@ -1,6 +1,7 @@
 """Metadata-only view of reviewed canonical lake chunks."""
 
 from calendar import monthrange
+from collections import Counter
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Literal
@@ -12,11 +13,28 @@ from packages.data.lake import verified_chunk
 from services.api.owner_chart import PERIODS, Frame, chart
 
 type ResearchDataset = Literal["xchief-h4-native", "xchief-m1-derived"]
+DATASETS: tuple[tuple[ResearchDataset, Frame], ...] = (
+    ("xchief-h4-native", "H4"),
+    ("xchief-m1-derived", "M1"),
+)
+# xChief notice for all XAUUSD variants. This is a closure label, never a data receipt.
+NOTICE = "https://www.xchief.com/about/news/trading-winter-holiday-12-2026/"
+GOLD_CLOSED = frozenset(
+    (
+        date(2026, 12, 25),
+        date(2026, 12, 26),
+        date(2026, 12, 27),
+        date(2027, 1, 1),
+        date(2027, 1, 2),
+        date(2027, 1, 3),
+    )
+)
 
 
 class DailyResearchCoverage(BaseModel):
     day: date
-    status: Literal["AVAILABLE", "MISSING", "REJECTED"]
+    status: Literal["AVAILABLE", "MISSING", "REJECTED", "MARKET_CLOSED"]
+    closure_source: str | None = None
     candles: int | None = None
     missing_slots: int | None = None
 
@@ -41,12 +59,8 @@ def research_range(root: Path, start: date, end: date) -> list[ResearchCoverage]
     span = (end - start).days + 1
     if not 1 <= span <= 366:
         raise ValueError("Invalid archive range")
-    pairs: tuple[tuple[ResearchDataset, Frame], ...] = (
-        ("xchief-h4-native", "H4"),
-        ("xchief-m1-derived", "M1"),
-    )
     records = []
-    for dataset, frame in pairs:
+    for dataset, frame in DATASETS:
         verified: list[date] = []
         daily: list[DailyResearchCoverage] = []
         rejected = candles = missing = 0
@@ -56,7 +70,14 @@ def research_range(root: Path, start: date, end: date) -> list[ResearchCoverage]
             # Missing calendar days are not classified as broker outages.
             directory = dataset_root / "XAUUSD.p" / frame / stamp.isoformat()
             if not directory.exists():
-                daily.append(DailyResearchCoverage(day=stamp, status="MISSING"))
+                closed = stamp in GOLD_CLOSED
+                daily.append(
+                    DailyResearchCoverage(
+                        day=stamp,
+                        status="MARKET_CLOSED" if closed else "MISSING",
+                        closure_source=NOTICE if closed else None,
+                    )
+                )
                 continue
             try:
                 if not dataset_root.resolve().is_relative_to(root.resolve()):
@@ -89,6 +110,88 @@ def research_range(root: Path, start: date, end: date) -> list[ResearchCoverage]
             )
         )
     return records
+
+
+class ArchiveMonth(BaseModel):
+    year: int
+    month: int
+    h4_days_indexed: int = 0
+    m1_days_indexed: int = 0
+    canonical_manifests: int = 0
+
+
+class ArchiveInventory(BaseModel):
+    canonical_configured: bool
+    research_configured: bool
+    months: list[ArchiveMonth]
+    native_h4_dates: list[date]
+    derived_m1_dates: list[date]
+
+
+def _children(root: Path) -> list[Path]:
+    if not root.is_dir():
+        return []
+    return [child for child in root.iterdir() if not child.is_symlink()]
+
+
+def _research_days(root: Path, dataset: ResearchDataset, frame: Frame) -> list[date]:
+    base = root
+    for part in (dataset, "XAUUSD.p", frame):
+        base /= part
+        if base.is_symlink():
+            return []
+    days = []
+    for path in _children(base):
+        if not path.is_dir() or not any(
+            f.is_file() for f in _children(path) if f.suffix == ".json"
+        ):
+            continue
+        try:
+            stamp = date.fromisoformat(path.name)
+        except ValueError:
+            continue
+        if stamp.isoformat() == path.name:
+            days.append(stamp)
+    return sorted(days, reverse=True)
+
+
+def archive_inventory(canonical: Path | None, research: Path | None) -> ArchiveInventory:
+    counts: dict[tuple[int, int], int] = {}
+    if canonical is not None:
+        for parent in _children(canonical):
+            if len(parent.name) != 4 or not parent.name.isascii() or not parent.name.isdecimal():
+                continue
+            year = int(parent.name)
+            if not 1970 <= year <= 9999:
+                continue
+            for child in _children(parent):
+                if len(child.name) != 2 or not child.name.isascii() or not child.name.isdecimal():
+                    continue
+                month = int(child.name)
+                if not 1 <= month <= 12:
+                    continue
+                count = sum(f.is_file() and f.suffix == ".json" for f in _children(child))
+                if count:
+                    counts[year, month] = count
+    h4 = _research_days(research, "xchief-h4-native", "H4") if research is not None else []
+    m1 = _research_days(research, "xchief-m1-derived", "M1") if research is not None else []
+    m4, m1_count = (Counter((d.year, d.month) for d in series) for series in (h4, m1))
+    return ArchiveInventory(
+        canonical_configured=canonical is not None and canonical.is_dir(),
+        research_configured=research is not None and research.is_dir(),
+        months=[
+            ArchiveMonth(
+                year=year,
+                month=month,
+                h4_days_indexed=m4[year, month],
+                m1_days_indexed=m1_count[year, month],
+                canonical_manifests=counts.get((year, month), 0),
+            )
+            for year, month in sorted(counts.keys() | m4.keys() | m1_count.keys(), reverse=True)
+        ],
+        native_h4_dates=h4[:730],
+        derived_m1_dates=m1[:730],
+    )
 
 
 class ChunkSummary(BaseModel):
