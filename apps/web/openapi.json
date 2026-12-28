@@ -212,6 +212,83 @@
         "type": "string",
         "writeOnly": true
       },
+      "ArchiveInventory": {
+        "properties": {
+          "canonical_configured": {
+            "title": "Canonical Configured",
+            "type": "boolean"
+          },
+          "derived_m1_dates": {
+            "items": {
+              "format": "date",
+              "type": "string"
+            },
+            "title": "Derived M1 Dates",
+            "type": "array"
+          },
+          "months": {
+            "items": {
+              "$ref": "#/components/schemas/ArchiveMonth"
+            },
+            "title": "Months",
+            "type": "array"
+          },
+          "native_h4_dates": {
+            "items": {
+              "format": "date",
+              "type": "string"
+            },
+            "title": "Native H4 Dates",
+            "type": "array"
+          },
+          "research_configured": {
+            "title": "Research Configured",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "canonical_configured",
+          "research_configured",
+          "months",
+          "native_h4_dates",
+          "derived_m1_dates"
+        ],
+        "title": "ArchiveInventory",
+        "type": "object"
+      },
+      "ArchiveMonth": {
+        "properties": {
+          "canonical_manifests": {
+            "default": 0,
+            "title": "Canonical Manifests",
+            "type": "integer"
+          },
+          "h4_days_indexed": {
+            "default": 0,
+            "title": "H4 Days Indexed",
+            "type": "integer"
+          },
+          "m1_days_indexed": {
+            "default": 0,
+            "title": "M1 Days Indexed",
+            "type": "integer"
+          },
+          "month": {
+            "title": "Month",
+            "type": "integer"
+          },
+          "year": {
+            "title": "Year",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "year",
+          "month"
+        ],
+        "title": "ArchiveMonth",
+        "type": "object"
+      },
       "ArchiveShortCandidate": {
         "additionalProperties": false,
         "properties": {
@@ -1431,6 +1508,17 @@
             ],
             "title": "Candles"
           },
+          "closure_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closure Source"
+          },
           "day": {
             "format": "date",
             "title": "Day",
@@ -1451,7 +1539,8 @@
             "enum": [
               "AVAILABLE",
               "MISSING",
-              "REJECTED"
+              "REJECTED",
+              "MARKET_CLOSED"
             ],
             "title": "Status",
             "type": "string"
@@ -8354,6 +8443,24 @@
           }
         },
         "summary": "Data Chunks"
+      }
+    },
+    "/v1/data/periods": {
+      "get": {
+        "operationId": "data_periods_v1_data_periods_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArchiveInventory"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Data Periods"
       }
     },
     "/v1/data/research-catalog": {
