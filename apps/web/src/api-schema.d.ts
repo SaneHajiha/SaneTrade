@@ -1887,6 +1887,28 @@ export interface components {
              */
             start: string;
         };
+        /** HistoricalExecutionWindow */
+        HistoricalExecutionWindow: {
+            /**
+             * Covered From
+             * Format: date-time
+             */
+            covered_from: string;
+            /**
+             * Covered Through
+             * Format: date-time
+             */
+            covered_through: string;
+            /** Excluded H4 Bars */
+            excluded_h4_bars: number;
+            /** H4 Bars */
+            h4_bars: number;
+            /**
+             * Selection
+             * @enum {string}
+             */
+            selection: "FULL_DATES" | "REVIEWED_SUBWINDOW";
+        };
         /** HistoricalFrequency */
         HistoricalFrequency: {
             /**
@@ -1928,6 +1950,7 @@ export interface components {
              * @enum {string}
              */
             execution: "STRUCTURAL_ONLY" | "M1_CHECKED_BID_ASK";
+            execution_window?: components["schemas"]["HistoricalExecutionWindow"] | null;
             /** Gap Resets */
             gap_resets: number;
             /** H1 Bars */

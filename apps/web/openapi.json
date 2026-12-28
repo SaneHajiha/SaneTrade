@@ -1792,6 +1792,46 @@
         "title": "HistoricalCoverage",
         "type": "object"
       },
+      "HistoricalExecutionWindow": {
+        "additionalProperties": false,
+        "properties": {
+          "covered_from": {
+            "format": "date-time",
+            "title": "Covered From",
+            "type": "string"
+          },
+          "covered_through": {
+            "format": "date-time",
+            "title": "Covered Through",
+            "type": "string"
+          },
+          "excluded_h4_bars": {
+            "title": "Excluded H4 Bars",
+            "type": "integer"
+          },
+          "h4_bars": {
+            "title": "H4 Bars",
+            "type": "integer"
+          },
+          "selection": {
+            "enum": [
+              "FULL_DATES",
+              "REVIEWED_SUBWINDOW"
+            ],
+            "title": "Selection",
+            "type": "string"
+          }
+        },
+        "required": [
+          "covered_from",
+          "covered_through",
+          "selection",
+          "h4_bars",
+          "excluded_h4_bars"
+        ],
+        "title": "HistoricalExecutionWindow",
+        "type": "object"
+      },
       "HistoricalFrequency": {
         "additionalProperties": false,
         "properties": {
@@ -1874,6 +1914,16 @@
             ],
             "title": "Execution",
             "type": "string"
+          },
+          "execution_window": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HistoricalExecutionWindow"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "gap_resets": {
             "title": "Gap Resets",

@@ -250,6 +250,13 @@ function HistoricalCandidates({ report }: {report: HistoricalReport}) {
   return <section aria-label="فرصت‌های تاریخچه">
     <p role="status"><bdi>{report.provenance} · {report.clock}</bdi> · {show(report.h4_steps)} گام H4
       {" · "}{show(report.gap_resets)} گسست · {show(report.m1_chart_days.length)} روز نمودار M1 مشتق‌شده</p>
+    {report.execution_window && <dl className="reading-list">
+      <div><dt>پنجرهٔ اجرای بازبینی‌شده UTC</dt><dd><bdi>{report.execution_window.covered_from}</bdi>
+        {" تا "}<bdi>{report.execution_window.covered_through}</bdi></dd></div>
+      {report.execution_window.selection === "REVIEWED_SUBWINDOW" &&
+        <div><dt>پوشش اجرای این نتیجه</dt><dd>{show(report.execution_window.h4_bars)} کندل H4 داخل پنجره ·
+          {show(report.execution_window.excluded_h4_bars)} کندل خارج از اجرا</dd></div>}
+    </dl>}
     <p>شاهد اجرا · H1 {show(report.h1_bars)} · M1 {show(report.m1_bars)} · Tick {show(report.tick_count)}</p>
     {report.execution === "STRUCTURAL_ONLY" && <p>فقط نتیجهٔ ساختاری در دسترس است. ورود، خروج و سود بدون شاهد کامل اجرا محاسبه نمی‌شوند.</p>}
     {report.candidates.length > 0 ? <div className="scroll-table"><table>

@@ -152,6 +152,7 @@ class ExecutionWitness(WitnessHeader):
 
 class ChunkedExecutionWitness(WitnessHeader):
     schema_version: Literal[3]
+    selection: Literal["FULL_DATES", "REVIEWED_SUBWINDOW"] = "FULL_DATES"
     chunks: list[Chunk] = Field(min_length=1, max_length=8192)
 
     @model_validator(mode="after")
@@ -170,6 +171,14 @@ type Witness = Annotated[
 WITNESS = TypeAdapter(Witness)
 
 
+class HistoricalExecutionWindow(StrictModel):
+    covered_from: AwareDatetime
+    covered_through: AwareDatetime
+    selection: Literal["FULL_DATES", "REVIEWED_SUBWINDOW"]
+    h4_bars: int
+    excluded_h4_bars: int
+
+
 class HistoricalReport(StrictModel):
     strategy_id: UUID
     parameters: HistoricalStudy
@@ -178,6 +187,7 @@ class HistoricalReport(StrictModel):
     clock: Literal["UNVERIFIED_DST", "REVIEWED_UTC"]
     costs: Literal["HYPOTHETICAL"] = "HYPOTHETICAL"
     execution: Literal["STRUCTURAL_ONLY", "M1_CHECKED_BID_ASK"]
+    execution_window: HistoricalExecutionWindow | None = None
     source_sha256: str
     snapshot_days: list[date]
     source_hashes: list[str]
@@ -263,6 +273,17 @@ def _candle(
 
 def _prices(row: Candle) -> tuple[int, int, int, int]:
     return price(row.open), price(row.high), price(row.low), price(row.close)
+
+
+def _execution_bars(witness: Witness, bars: list[Candle]) -> list[Candle]:
+    """Only an explicitly reviewed chunked witness can narrow the execution scope."""
+    if not isinstance(witness, ChunkedExecutionWitness) or witness.selection == "FULL_DATES":
+        return bars
+    start, end = utc(witness.covered_from), utc(witness.covered_through)
+    inside = [bar for bar in bars if start <= _stamp(bar.time, witness.utc_offset_minutes) < end]
+    if not inside or len(inside) == len(bars):
+        raise ValueError("Reviewed subwindow must be a strict subset of the native H4 selection")
+    return inside
 
 
 def _validated_quotes(
@@ -556,8 +577,10 @@ def historical_study(
         sources.extend(m1_snapshots)
         sources.extend(m1_sources)
     sources = sorted(set(sources))
-    steps, gaps, _ = trace(h4, "H4", rules, params.run_count)
     admitted = _witness(root, params.start, params.end)
+    execution_h4 = _execution_bars(admitted[0], h4) if admitted else h4
+    steps, gaps, _ = trace(execution_h4, "H4", rules, params.run_count)
+    execution_window = None
     candidates = _shorts(steps, admitted is not None)
     portfolios = []
     counts = (0, 0, 0)
@@ -568,9 +591,30 @@ def historical_study(
     }
     if admitted:
         witness, digest, directory = admitted
-        quotes = _validated_quotes(witness, h4, snapshots, directory, heartbeat)
-        signals = _signals(steps, h4, candidates, witness, quotes)
-        portfolios = _portfolios(params, witness, h4, steps, signals, quotes)
+        quotes = _validated_quotes(witness, execution_h4, snapshots, directory, heartbeat)
+        if (
+            isinstance(witness, ChunkedExecutionWitness)
+            and witness.selection == "REVIEWED_SUBWINDOW"
+        ):
+            # The right endpoint is exclusive. A signal there has no executable quote.
+            stop = utc(witness.covered_through)
+            candidates = [
+                candidate.model_copy(update={"status": "NO_EXECUTION_EVIDENCE"})
+                if candidate.status == "ELIGIBLE"
+                and _stamp(candidate.label_s, witness.utc_offset_minutes) >= stop
+                else candidate
+                for candidate in candidates
+            ]
+        excluded_bars = len(h4) - len(execution_h4)
+        execution_window = HistoricalExecutionWindow(
+            covered_from=witness.covered_from,
+            covered_through=witness.covered_through,
+            selection="REVIEWED_SUBWINDOW" if excluded_bars else "FULL_DATES",
+            h4_bars=len(execution_h4),
+            excluded_h4_bars=excluded_bars,
+        )
+        signals = _signals(steps, execution_h4, candidates, witness, quotes)
+        portfolios = _portfolios(params, witness, execution_h4, steps, signals, quotes)
         sources = sorted({*sources, digest, witness.evidence_sha256})
         counts = len(witness.h1), len(witness.minutes), len(quotes)
     else:
@@ -594,6 +638,7 @@ def historical_study(
         rules=rules,
         clock="REVIEWED_UTC" if admitted else "UNVERIFIED_DST",
         execution="M1_CHECKED_BID_ASK" if admitted else "STRUCTURAL_ONLY",
+        execution_window=execution_window,
         source_sha256=identity,
         snapshot_days=observed,
         source_hashes=sources,
