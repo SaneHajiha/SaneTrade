@@ -246,12 +246,43 @@ const historicalDecision = {
   NO_EXECUTION_EVIDENCE: "واجد ساختار؛ شاهد اجرا موجود نیست",
 }
 
+const historicalLimitations: Record<string, { label: string; reason: string }> = {
+  NO_REVIEWED_UTC_AND_COMPLETE_M1_BID_ASK: {
+    label: "ورود، خروج و سود",
+    reason: "پوشش کامل M1 و قیمت‌های خرید و فروش با ساعت UTC تأییدشده برای این بازه ثبت نشده است.",
+  },
+  HYPOTHETICAL_EXECUTION_COSTS: {
+    label: "هزینهٔ معامله",
+    reason: "هزینه‌های این اجرا از تنظیمات سناریو می‌آیند. سند هزینهٔ حساب برای این اجرا ثبت نشده است.",
+  },
+  SETTLED_BALANCE_ONLY_NO_MARK_TO_MARKET: {
+    label: "ارزش لحظه‌ای پرتفوی",
+    reason: "این گزارش فقط ماندهٔ پس از تسویه را محاسبه می‌کند. ارزش معاملات باز در طول زمان محاسبه نشده است.",
+  },
+  B_REQUIRES_INDEPENDENTLY_APPROVED_ANNOTATION: {
+    label: "کشف موقعیت خرید",
+    reason: "شاهد مستقل و تأییدشده برای نقطهٔ B لازم است.",
+  },
+}
+
 function HistoricalCandidates({ report }: {report: HistoricalReport}) {
   return <section aria-label="فرصت‌های تاریخچه">
     <p role="status"><bdi>{report.provenance} · {report.clock}</bdi> · {show(report.h4_steps)} گام H4
       {" · "}{show(report.gap_resets)} گسست · {show(report.m1_chart_days.length)} روز نمودار M1 مشتق‌شده</p>
     <p>شاهد اجرا · H1 {show(report.h1_bars)} · M1 {show(report.m1_bars)} · Tick {show(report.tick_count)}</p>
     {report.execution === "STRUCTURAL_ONLY" && <p>فقط نتیجهٔ ساختاری در دسترس است. ورود، خروج و سود بدون شاهد کامل اجرا محاسبه نمی‌شوند.</p>}
+    {Object.keys(report.unavailable).length > 0 && <section aria-label="محدودیت‌های گزارش">
+      <h4>محدودیت‌های گزارش</h4>
+      <dl className="reading-list">
+        {Object.entries(report.unavailable).map(([field, reason]) => {
+          const limitation = historicalLimitations[reason]
+          return <div key={field}>
+            <dt>{limitation?.label ?? "شاخص گزارش"}</dt>
+            <dd>{limitation?.reason ?? <>علت ثبت‌شده در موتور <bdi>{reason}</bdi></>}</dd>
+          </div>
+        })}
+      </dl>
+    </section>}
     {report.candidates.length > 0 ? <div className="scroll-table"><table>
       <caption>فرصت‌ها و علت رد</caption>
       <thead><tr><th>زمان برچسب خام بروکر</th><th>جهت</th><th>قیمت کلوز</th><th>تصمیم</th></tr></thead>
