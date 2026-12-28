@@ -83,7 +83,7 @@ def digest(value: str) -> str:
     return hashlib.sha256(value.encode()).hexdigest()
 
 
-def _key(path: Path) -> bytes:
+def private_state_key(path: Path) -> bytes:
     if not path.exists():
         with NamedTemporaryFile(dir=path.parent, delete=False) as pending:
             temporary = Path(pending.name)
@@ -114,7 +114,7 @@ class Accounts:
             with self.db() as db:
                 if db.execute("SELECT 1 FROM sqlite_master WHERE name='member'").fetchone():
                     raise ValueError("Managed authentication key unavailable")
-        key = _key(key_path)
+        key = private_state_key(key_path)
         self.cipher = AESGCM(key)
         self.research_approvals = ResearchApprovals(path, key)
         with self.db() as db:

@@ -36,6 +36,7 @@ class Settings(BaseSettings):
     owner_workshop_file: Path | None = None
     sms_credentials_file: Path | None = Field(default=None, exclude=True, repr=False)
     sms_diagnostics_enabled: bool = False
+    sms_external_writes_enabled: bool = False
     project_progress_file: Path | None = Field(default=None, exclude=True, repr=False)
 
     def connection_url(self) -> str | URL | None:

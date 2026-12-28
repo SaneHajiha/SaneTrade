@@ -205,6 +205,13 @@
         ],
         "type": "string"
       },
+      "ApiKey": {
+        "format": "password",
+        "maxLength": 512,
+        "minLength": 8,
+        "type": "string",
+        "writeOnly": true
+      },
       "ArchiveShortCandidate": {
         "additionalProperties": false,
         "properties": {
@@ -451,6 +458,11 @@
         ],
         "title": "BatchDelivery",
         "type": "object"
+      },
+      "BodyId": {
+        "exclusiveMinimum": 0.0,
+        "maximum": 2147483647.0,
+        "type": "integer"
       },
       "BoxVersion": {
         "additionalProperties": false,
@@ -1146,6 +1158,72 @@
         "title": "ConfirmEnrollment",
         "type": "object"
       },
+      "ConsoleSettings": {
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "external_writes": {
+            "default": false,
+            "title": "External Writes",
+            "type": "boolean"
+          },
+          "key_stored": {
+            "default": false,
+            "title": "Key Stored",
+            "type": "boolean"
+          },
+          "requested": {
+            "$ref": "#/components/schemas/RequestedUses"
+          },
+          "revision": {
+            "default": 0,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "sender": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sender"
+          },
+          "templates": {
+            "$ref": "#/components/schemas/Templates"
+          },
+          "test_daily_limit": {
+            "default": 5,
+            "title": "Test Daily Limit",
+            "type": "integer"
+          },
+          "test_enabled": {
+            "default": false,
+            "title": "Test Enabled",
+            "type": "boolean"
+          },
+          "username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Username"
+          }
+        },
+        "required": [
+          "available"
+        ],
+        "title": "ConsoleSettings",
+        "type": "object"
+      },
       "CouncilRequest": {
         "additionalProperties": false,
         "properties": {
@@ -1391,6 +1469,16 @@
           "reviewed",
           "xchief-h4-native",
           "xchief-m1-derived"
+        ],
+        "type": "string"
+      },
+      "Delivery": {
+        "enum": [
+          "sending",
+          "accepted",
+          "delivered",
+          "failed",
+          "unknown"
         ],
         "type": "string"
       },
@@ -3334,6 +3422,28 @@
         "title": "OwnerFixture",
         "type": "object"
       },
+      "OwnerProof": {
+        "additionalProperties": false,
+        "properties": {
+          "owner_code": {
+            "$ref": "#/components/schemas/OneTimeCode"
+          },
+          "owner_password": {
+            "format": "password",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Owner Password",
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "owner_password",
+          "owner_code"
+        ],
+        "title": "OwnerProof",
+        "type": "object"
+      },
       "OwnerStudy-Input": {
         "additionalProperties": false,
         "properties": {
@@ -4494,6 +4604,10 @@
         "title": "PromptPin",
         "type": "object"
       },
+      "ProviderUser": {
+        "pattern": "^[!-~]{1,128}$",
+        "type": "string"
+      },
       "Publication": {
         "additionalProperties": false,
         "properties": {
@@ -5080,6 +5194,28 @@
           "reason"
         ],
         "title": "ReplayTrade",
+        "type": "object"
+      },
+      "RequestedUses": {
+        "additionalProperties": false,
+        "properties": {
+          "notifications": {
+            "default": false,
+            "title": "Notifications",
+            "type": "boolean"
+          },
+          "recover_password": {
+            "default": false,
+            "title": "Recover Password",
+            "type": "boolean"
+          },
+          "sign_in": {
+            "default": false,
+            "title": "Sign In",
+            "type": "boolean"
+          }
+        },
+        "title": "RequestedUses",
         "type": "object"
       },
       "ResearchAcknowledgment": {
@@ -6160,6 +6296,10 @@
         "title": "SecurityEvent",
         "type": "object"
       },
+      "Sender": {
+        "pattern": "^[0-9]{4,24}$",
+        "type": "string"
+      },
       "SessionRenewal": {
         "properties": {
           "expires_in": {
@@ -6462,6 +6602,139 @@
         "title": "SmsAccountProbe",
         "type": "object"
       },
+      "SmsAttempt": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "can_check_delivery": {
+            "title": "Can Check Delivery",
+            "type": "boolean"
+          },
+          "checked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checked At"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "masked_mobile": {
+            "title": "Masked Mobile",
+            "type": "string"
+          },
+          "mode": {
+            "enum": [
+              "sender",
+              "template"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "provider_code": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider Code"
+          },
+          "state": {
+            "$ref": "#/components/schemas/Delivery"
+          }
+        },
+        "required": [
+          "id",
+          "at",
+          "masked_mobile",
+          "mode",
+          "state",
+          "provider_code",
+          "checked_at",
+          "can_check_delivery"
+        ],
+        "title": "SmsAttempt",
+        "type": "object"
+      },
+      "SmsSave": {
+        "additionalProperties": false,
+        "properties": {
+          "api_key": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApiKey"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "owner_code": {
+            "$ref": "#/components/schemas/OneTimeCode"
+          },
+          "owner_password": {
+            "format": "password",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Owner Password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "requested": {
+            "$ref": "#/components/schemas/RequestedUses"
+          },
+          "revision": {
+            "minimum": 0.0,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "sender": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Sender"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "templates": {
+            "$ref": "#/components/schemas/Templates"
+          },
+          "test_enabled": {
+            "title": "Test Enabled",
+            "type": "boolean"
+          },
+          "username": {
+            "$ref": "#/components/schemas/ProviderUser"
+          }
+        },
+        "required": [
+          "owner_password",
+          "owner_code",
+          "revision",
+          "username",
+          "templates",
+          "requested",
+          "test_enabled"
+        ],
+        "title": "SmsSave",
+        "type": "object"
+      },
       "SmsStatus": {
         "properties": {
           "configured": {
@@ -6515,6 +6788,56 @@
           "diagnostics_enabled"
         ],
         "title": "SmsStatus",
+        "type": "object"
+      },
+      "SmsTest": {
+        "additionalProperties": false,
+        "properties": {
+          "destination_confirmed": {
+            "const": true,
+            "title": "Destination Confirmed",
+            "type": "boolean"
+          },
+          "mobile": {
+            "maxLength": 24,
+            "minLength": 10,
+            "title": "Mobile",
+            "type": "string"
+          },
+          "mode": {
+            "enum": [
+              "sender",
+              "template"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "owner_code": {
+            "$ref": "#/components/schemas/OneTimeCode"
+          },
+          "owner_password": {
+            "format": "password",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Owner Password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "request_id": {
+            "format": "uuid",
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "owner_password",
+          "owner_code",
+          "request_id",
+          "mobile",
+          "mode",
+          "destination_confirmed"
+        ],
+        "title": "SmsTest",
         "type": "object"
       },
       "StartEnrollment": {
@@ -6594,6 +6917,73 @@
           "expected"
         ],
         "title": "StructureCondition",
+        "type": "object"
+      },
+      "Templates": {
+        "additionalProperties": false,
+        "properties": {
+          "notification": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BodyId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "recover_password": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BodyId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "security_alert": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BodyId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sign_in": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BodyId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "test": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BodyId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "verify_mobile": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BodyId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "Templates",
         "type": "object"
       },
       "Terms": {
@@ -8153,9 +8543,104 @@
         "summary": "Research Export"
       }
     },
+    "/v1/sms/history": {
+      "get": {
+        "operationId": "sms_history_v1_sms_history_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SmsAttempt"
+                  },
+                  "title": "Response Sms History V1 Sms History Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Sms History",
+        "tags": [
+          "sms"
+        ]
+      }
+    },
+    "/v1/sms/history/{attempt_id}/delivery": {
+      "post": {
+        "operationId": "sms_delivery_v1_sms_history__attempt_id__delivery_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "attempt_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Attempt Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OwnerProof"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SmsAttempt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Sms Delivery",
+        "tags": [
+          "sms"
+        ]
+      }
+    },
     "/v1/sms/probe": {
       "post": {
         "operationId": "sms_probe_v1_sms_probe_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/OwnerProof"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "content": {
@@ -8166,9 +8651,79 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "summary": "Sms Probe",
+        "tags": [
+          "sms"
+        ]
+      }
+    },
+    "/v1/sms/settings": {
+      "get": {
+        "operationId": "sms_settings_v1_sms_settings_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleSettings"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Sms Settings",
+        "tags": [
+          "sms"
+        ]
+      },
+      "put": {
+        "operationId": "save_sms_settings_v1_sms_settings_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SmsSave"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleSettings"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Sms Settings",
         "tags": [
           "sms"
         ]
@@ -8190,6 +8745,47 @@
           }
         },
         "summary": "Sms Status",
+        "tags": [
+          "sms"
+        ]
+      }
+    },
+    "/v1/sms/test": {
+      "post": {
+        "operationId": "send_sms_test_v1_sms_test_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SmsTest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SmsAttempt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Send Sms Test",
         "tags": [
           "sms"
         ]
