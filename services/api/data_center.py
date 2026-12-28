@@ -14,6 +14,13 @@ from services.api.owner_chart import PERIODS, Frame, chart
 type ResearchDataset = Literal["xchief-h4-native", "xchief-m1-derived"]
 
 
+class DailyResearchCoverage(BaseModel):
+    day: date
+    status: Literal["AVAILABLE", "MISSING", "REJECTED"]
+    candles: int | None = None
+    missing_slots: int | None = None
+
+
 class ResearchCoverage(BaseModel):
     dataset: ResearchDataset
     timeframe: Frame
@@ -23,6 +30,7 @@ class ResearchCoverage(BaseModel):
     candles: int
     missing_slots_inside_snapshots: int
     snapshot_days: list[date]
+    days: list[DailyResearchCoverage]
 
 
 def research_month(root: Path, year: int, month: int) -> list[ResearchCoverage]:
@@ -33,6 +41,7 @@ def research_month(root: Path, year: int, month: int) -> list[ResearchCoverage]:
     records = []
     for dataset, frame in pairs:
         verified: list[date] = []
+        daily: list[DailyResearchCoverage] = []
         rejected = candles = missing = 0
         dataset_root = root / dataset
         for day in range(1, monthrange(year, month)[1] + 1):
@@ -40,6 +49,7 @@ def research_month(root: Path, year: int, month: int) -> list[ResearchCoverage]:
             # Missing calendar days are not classified as broker outages.
             directory = dataset_root / "XAUUSD.p" / frame / stamp.isoformat()
             if not directory.exists():
+                daily.append(DailyResearchCoverage(day=stamp, status="MISSING"))
                 continue
             try:
                 if not dataset_root.resolve().is_relative_to(root.resolve()):
@@ -47,11 +57,18 @@ def research_month(root: Path, year: int, month: int) -> list[ResearchCoverage]:
                 snapshot = chart(dataset_root, frame, stamp, dataset)
             except (OSError, ValueError):
                 rejected += 1
+                daily.append(DailyResearchCoverage(day=stamp, status="REJECTED"))
                 continue
             verified.append(stamp)
             candles += len(snapshot.candles)
             times = [candle.time for candle in snapshot.candles]
-            missing += (times[-1] - times[0]) // PERIODS[frame] + 1 - len(times)
+            gaps = (times[-1] - times[0]) // PERIODS[frame] + 1 - len(times)
+            missing += gaps
+            daily.append(
+                DailyResearchCoverage(
+                    day=stamp, status="AVAILABLE", candles=len(times), missing_slots=gaps
+                )
+            )
         records.append(
             ResearchCoverage(
                 dataset=dataset,
@@ -61,6 +78,7 @@ def research_month(root: Path, year: int, month: int) -> list[ResearchCoverage]:
                 candles=candles,
                 snapshot_days=verified,
                 missing_slots_inside_snapshots=missing,
+                days=daily,
             )
         )
     return records

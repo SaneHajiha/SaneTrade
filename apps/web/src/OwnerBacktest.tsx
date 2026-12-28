@@ -275,15 +275,20 @@ export function OwnerBacktestResult({ report }: { report: Report }) {
     {report.portfolios.map(row => <details key={row.variant}><summary>دفتر معاملات <bdi>{row.variant}</bdi></summary>
       <p>میانگین حرکت مساعد {show(row.mean_mfe_ticks)} و نامساعد {show(row.mean_mae_ticks)} تیک. زمان نگهداری {show(row.mean_holding_seconds)} ثانیه.</p>
       <p>ناخالص {show(row.gross_pnl)} · نسبت برد به باخت {show(row.realized_rr)} · دنبالهٔ برد {show(row.longest_winning_streak)} · دنبالهٔ باخت {show(row.longest_losing_streak)}</p>
+      <p>سرمایهٔ آغازین {show(row.initial_capital)} · ماندهٔ پس از تسویه {show(row.settled_balance)}
+        {" · "}بهترین معامله {show(row.best_trade)} · بدترین معامله {show(row.worst_trade)} USD</p>
       <p>اسپرد {show(row.cost_components.spread)} · کمیسیون {show(row.cost_components.commission)} · لغزش {show(row.cost_components.slippage)} · اعتبار سوآپ {show(row.cost_components.swap_credit)}</p>
       {historical && <TradePoints trades={row.trades} />}
-      {historical && Object.keys(row.settled_periods.month ?? {}).length > 0 && <div className="scroll-table"><table>
-        <caption>سود خالص ماهانه بر پایهٔ تسویه</caption>
-        <thead><tr><th>ماه UTC</th><th>خالص USD</th></tr></thead>
-        <tbody>{Object.entries(row.settled_periods.month ?? {}).map(([month, value]) => <tr key={month}>
-          <th scope="row"><bdi>{month}</bdi></th><td>{show(value)}</td>
-        </tr>)}</tbody>
-      </table></div>}
+      {historical && row.settled > 0 && ([
+          ["month", "ماهانه"], ["week", "هفتگی"], ["day", "روزانه"], ["hour_utc", "ساعتی"],
+        ] as const).map(([field, title]) => Object.keys(row.settled_periods[field] ?? {}).length > 0 &&
+          <details key={field}><summary>تسویهٔ {title}</summary><div className="scroll-table"><table>
+            <caption>سود خالص {title} بر پایهٔ تسویه</caption>
+            <thead><tr><th>بازهٔ UTC</th><th>خالص USD</th></tr></thead>
+            <tbody>{Object.entries(row.settled_periods[field] ?? {}).map(([period, value]) => <tr key={period}>
+              <th scope="row"><bdi>{period}</bdi></th><td>{show(value)}</td>
+            </tr>)}</tbody>
+          </table></div></details>)}
       <div className="scroll-table"><table>
         <thead><tr><th>فرصت</th><th>خروجی</th><th>ورود (تیک)</th><th>حد ضرر</th><th>هدف</th><th>خروج (تیک)</th><th>خالص USD</th></tr></thead>
         <tbody>{row.trades.map(item => <tr key={item.breakout_id}>

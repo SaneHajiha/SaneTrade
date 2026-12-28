@@ -1613,6 +1613,23 @@ export interface components {
             /** @default viewer */
             role: components["schemas"]["LoginName"];
         };
+        /** DailyResearchCoverage */
+        DailyResearchCoverage: {
+            /** Candles */
+            candles?: number | null;
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /** Missing Slots */
+            missing_slots?: number | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "AVAILABLE" | "MISSING" | "REJECTED";
+        };
         /** @enum {string} */
         Dataset: "reviewed" | "xchief-h4-native" | "xchief-m1-derived";
         /** DeliveryBatch */
@@ -2566,6 +2583,8 @@ export interface components {
         PortfolioSummary: {
             /** Balance */
             balance: components["schemas"]["SettledBalance"][];
+            /** Best Trade */
+            best_trade?: string | null;
             /** Busy */
             busy: number;
             /** Cost Components */
@@ -2578,6 +2597,8 @@ export interface components {
             gross_pnl: string | null;
             /** Gross Profit */
             gross_profit: string | null;
+            /** Initial Capital */
+            initial_capital?: string | null;
             /** Longest Losing Streak */
             longest_losing_streak: number;
             /** Longest Winning Streak */
@@ -2608,6 +2629,8 @@ export interface components {
             realized_rr: string | null;
             /** Settled */
             settled: number;
+            /** Settled Balance */
+            settled_balance?: string | null;
             /** Settled Periods */
             settled_periods: {
                 [key: string]: {
@@ -2629,6 +2652,8 @@ export interface components {
             win_rate: string | null;
             /** Wins */
             wins: number;
+            /** Worst Trade */
+            worst_trade?: string | null;
         };
         ProbabilityReadiness: components["schemas"]["NoProbability"] | components["schemas"]["HistoricalFrequency"] | components["schemas"]["ModelProbability"];
         /** Problem */
@@ -2838,6 +2863,8 @@ export interface components {
             /** Candles */
             candles: number;
             dataset: components["schemas"]["ResearchDataset"];
+            /** Days */
+            days: components["schemas"]["DailyResearchCoverage"][];
             /** Missing Slots Inside Snapshots */
             missing_slots_inside_snapshots: number;
             /** Rejected Snapshots */
