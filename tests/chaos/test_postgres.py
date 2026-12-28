@@ -117,7 +117,10 @@ def test_recipient_owner_approval_publication_dedup_and_isolation(database, monk
     app = make_app(settings)
     with TestClient(app) as client:
         app.state.auth = SimpleNamespace(
-            role={owner_session: "owner", viewer_session: "viewer"}.get
+            session={
+                owner_session: (0.0, "owner", "fixture-owner"),
+                viewer_session: (0.0, "viewer", "fixture-viewer"),
+            }.get
         )
         assert client.get(base).status_code == 403
         assert client.post(base, json={"name": "Viewer"}, headers=viewer).status_code == 403
