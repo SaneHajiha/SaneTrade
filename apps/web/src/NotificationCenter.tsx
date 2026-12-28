@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react"
+import "./notifications.css"
 import { RecipientManager } from "./RecipientManager"
 import { notificationRequest } from "./notificationRequest"
 import type { components } from "./api-schema"
@@ -18,6 +19,7 @@ const states = { queued: "در صف", sending: "در حال ارسال", sent: "
   expired: "منقضی", failed: "ناموفق", unknown: "نامشخص" } as const
 
 export function NotificationCenter({ token }: { token: string }) {
+  const [page, setPage] = useState<"people" | "send" | "settings">("people")
   const [values, setValues] = useState<Preferences | null>(null)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState("")
@@ -31,6 +33,12 @@ export function NotificationCenter({ token }: { token: string }) {
     }).catch(error => { if (active) setMessage(error.message) })
     return () => { active = false }
   }, [token])
+
+  function switchPage(next: typeof page) {
+    setPage(next)
+    setConfirm(false)
+    document.getElementById("notification-title")?.scrollIntoView({block:"start"})
+  }
 
   async function loadHistory() {
     setBusy(true)
@@ -58,17 +66,32 @@ export function NotificationCenter({ token }: { token: string }) {
     setValues(current => current ? { ...current, [channel]: { ...current[channel], ...update } } : null)
   }
 
-  return <section className="chart" aria-labelledby="notification-title">
-    <h2 id="notification-title">مرکز اعلان‌ها</h2>
-    <p>{values?.dispatch === "ARMED" ? "مالک ارسال عملیاتی را مجاز کرده است."
-      : "ارسال عملیاتی غیرفعال است."} مقصد هر پیام‌رسان در نشست خصوصی Core ثبت می‌شود.</p>
-    <button type="button" disabled={busy} onClick={() => void exchange(false)}>بارگیری تنظیمات اعلان</button>
+  return <section className="notice-center" aria-labelledby="notification-title">
+    <div className="nc-head">
+      <h2 id="notification-title">مرکز اعلان‌ها</h2>
+      <span className="nc-pill" data-ok={values?.dispatch === "ARMED"}>
+        {!values ? "وضعیت نامشخص" : values.dispatch === "ARMED" ? "ارسال خودکار روشن" : "ارسال خودکار خاموش"}
+      </span>
+    </div>
+    <div className="nc-tabs" role="group" aria-label="بخش‌های اعلان">
+      {([["people","دریافت‌کنندگان"],["send","ارسال پیام"],["settings","تنظیمات من"]] as const).map(([id,title]) =>
+        <button key={id} type="button" aria-pressed={page === id} onClick={() => switchPage(id)}>{title}</button>)}
+    </div>
+    {!values && message && <p role="alert">{message} <button onClick={()=>void exchange(false)} disabled={busy}>تلاش مجدد</button></p>}
+    <div hidden={page === "settings"}>
+      <RecipientManager token={token} live={values?.activation_available ?? false} compose={page==="send"} setPage={switchPage} />
+    </div>
+    <div hidden={page !== "settings"} className="nc-panel">
+    <h3>هشدارهای شخصی مالک</h3>
+    <p>مقصدهای خصوصی مالک در Core ثبت می‌شوند. تنظیمات زیر فقط برای حساب شماست.</p>
+        <button type="button" disabled={busy} onClick={() => void exchange(false)} className="nc-sub">بارگیری تنظیمات اعلان</button>
     {values && <form onSubmit={event => {
       event.preventDefault()
       if (values.bale?.enabled || values.telegram?.enabled) setConfirm(true)
       else void exchange(true)
     }}>
-      {(Object.keys(channels) as Channel[]).map(channel => <fieldset disabled={busy} key={channel}>
+      <div className="nc-two">
+      {(Object.keys(channels) as Channel[]).map(channel => <fieldset disabled={busy || confirm} key={channel}>
         <legend>{channels[channel]}</legend>
         {values.activation_available && <label>
           <input type="checkbox" checked={values[channel]?.enabled ?? false} onChange={event => {
@@ -108,6 +131,7 @@ export function NotificationCenter({ token }: { token: string }) {
             }} />
         </label>}
       </fieldset>)}
+      </div>
       <button type="submit" disabled={busy}>ذخیرهٔ انتخاب‌های اعلان</button>
     </form>}
     {confirm && <div role="group" aria-label="تأیید تنظیمات اعلان">
@@ -115,12 +139,12 @@ export function NotificationCenter({ token }: { token: string }) {
       <button type="button" onClick={() => { setConfirm(false); void exchange(true) }}>تأیید تنظیمات</button>{" "}
       <button type="button" onClick={() => setConfirm(false)}>لغو</button>
     </div>}
-    <button type="button" disabled={busy} onClick={() => void loadHistory()}>تاریخچهٔ تحویل</button>
+    <button type="button" disabled={busy} onClick={() => void loadHistory()} className="nc-sub">تاریخچهٔ تحویل</button>
     {history && (history.records.length ? <ul>
       {history.records.map((item, index) => <li key={index}>{channels[item.channel]} · <bdi>{item.incident}</bdi>
         {" · "}{states[item.state]} · {item.attempts} تلاش</li>)}
     </ul> : <p>رکورد تحویلی موجود نیست.</p>)}
-    {message && <p role="status">{message}</p>}
-    <RecipientManager token={token} live={values?.activation_available ?? false} />
+    {values && message && <p role="status">{message}</p>}
+    </div>
   </section>
 }

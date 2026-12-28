@@ -55,7 +55,16 @@ class RecipientDraft(BaseModel):
     monthly: MonthlyHealth | None = None
 
 
+class InviteStatus(BaseModel):
+    expires_at: datetime
+    bot_username: str | None
+    polled_at: datetime | None
+    feedback: Literal["owner", "already_linked"] | None
+
+
 class Recipient(RecipientDraft):
+    invitations: dict[Channel, InviteStatus] = Field(default_factory=dict)
+    pending_links: dict[Channel, UUID] = Field(default_factory=dict)
     id: UUID
     channels: dict[Channel, Literal["invited", "pending", "approved"]]
 
@@ -159,7 +168,17 @@ def _records(conn: Connection, key: UUID | None = None) -> list[Recipient]:
                 SELECT i.channel,'invited' FROM notification_invitation i
                 WHERE i.recipient_id=r.id AND i.expires_at>clock_timestamp()
               ) states
-            ), '{}'::jsonb) AS channels
+            ), '{}'::jsonb) AS channels,
+            COALESCE((
+              SELECT jsonb_object_agg(i.channel, jsonb_build_object(
+                'expires_at', i.expires_at, 'bot_username', i.bot_username,
+                'polled_at', i.polled_at, 'feedback', i.feedback))
+              FROM notification_invitation i WHERE i.recipient_id=r.id
+            ), '{}'::jsonb) AS invitations,
+            COALESCE((
+              SELECT jsonb_object_agg(l.channel, l.id)
+              FROM notification_recipient_link l WHERE l.recipient_id=r.id AND NOT l.approved
+            ), '{}'::jsonb) AS pending_links
             FROM notification_recipient r
             WHERE r.deleted_at IS NULL AND (CAST(:id AS uuid) IS NULL OR r.id=:id)
             ORDER BY lower(r.name),r.id
@@ -175,6 +194,8 @@ def _records(conn: Connection, key: UUID | None = None) -> list[Recipient]:
                 "id": item["id"],
                 "enabled": item["enabled"],
                 "channels": item["channels"],
+                "invitations": item["invitations"],
+                "pending_links": item["pending_links"],
             }
         )
         for item in records
@@ -249,7 +270,8 @@ def invite(request: Request, key: UUID, channel: Channel) -> Invitation:
                 INSERT INTO notification_invitation(digest,recipient_id,channel,expires_at)
                 VALUES (:digest,:id,:channel,clock_timestamp()+interval '20 minutes')
                 ON CONFLICT(recipient_id,channel) DO UPDATE SET
-                    digest=EXCLUDED.digest,expires_at=EXCLUDED.expires_at
+                    digest=EXCLUDED.digest,expires_at=EXCLUDED.expires_at,
+                    bot_username=NULL,polled_at=NULL,feedback=NULL
                 RETURNING expires_at
             """),
             {"digest": invitation_digest(code), "id": key, "channel": channel},
@@ -261,10 +283,15 @@ def invite(request: Request, key: UUID, channel: Channel) -> Invitation:
 
 
 @router.post("/{key}/{channel}/approve", response_model=Recipient)
-def approve(request: Request, key: UUID, channel: Channel) -> Recipient:
+def approve(
+    request: Request, key: UUID, channel: Channel, activate_link: UUID | None = None
+) -> Recipient:
     with _owner(request).begin() as conn:
         recipient_lock(conn, key)
-        if _find(conn, key).channels.get(channel) != "pending":
+        current = _find(conn, key)
+        if current.channels.get(channel) != "pending" or (
+            activate_link is not None and current.pending_links.get(channel) != activate_link
+        ):
             raise HTTPException(409, "recipient_channel_not_pending")
         conn.execute(
             text("""
@@ -273,8 +300,14 @@ def approve(request: Request, key: UUID, channel: Channel) -> Recipient:
         """),
             {"id": key, "channel": channel},
         )
+        if activate_link is not None:
+            conn.execute(
+                text("UPDATE notification_recipient SET enabled=true WHERE id=:key"), {"key": key}
+            )
         append_event(
-            conn, "workspace.notification.recipient.approve", {"id": str(key), "channel": channel}
+            conn,
+            "workspace.notification.recipient.approve",
+            {"id": str(key), "channel": channel, "activate": activate_link is not None},
         )
         return _find(conn, key)
 
