@@ -1,0 +1,111 @@
+.desk .notice-center {
+  container: notices / inline-size;
+  max-width: 1240px;
+  margin-inline: auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: .95rem;
+  color: var(--ink);
+}
+.notice-center [hidden] {display:none!important}
+.notice-center :where(div, section, form, label, bdi) {min-width:0}
+.notice-center h2 {margin:0;font-size:1.45rem}
+.notice-center h3 {margin:0;font-size:1.07rem;border:0;padding:0}
+.notice-center p {font-size:.92rem;color:var(--muted);margin:10px 0 16px;line-height:1.9}
+.notice-center small {font-weight:400;color:var(--muted);font-size:.84rem}
+.notice-center button {font-size:.91rem;min-height:44px}
+.notice-center button:disabled {cursor:not-allowed}
+.nc-head,.nc-row {display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.nc-head {justify-content:space-between}
+.nc-pill {display:inline-flex;align-items:center;gap:7px;background:var(--hover);color:var(--muted);
+  font-size:.8rem;border-radius:20px;padding:4px 11px;line-height:1.7}
+.nc-pill:before {content:"";width:6px;height:6px;background:currentColor;border-radius:50%}
+.nc-pill[data-ok=true] {color:var(--accent);background:var(--tint)}
+.notice-center [data-wait=true],.notice-center .nc-warn {color:var(--alert)}
+.nc-tabs {display:flex;gap:18px;border-bottom:1px solid var(--line);margin:16px 0 24px}
+.nc-tabs button {border:0;border-bottom:3px solid transparent;color:var(--muted);background:none;
+  padding:12px 10px;border-radius:0;font-size:.96rem}
+.nc-tabs button[aria-pressed=true] {color:var(--accent);border-color:currentColor}
+.nc-tabs button:hover {color:var(--ink)}
+.notice-center .nc-sub {color:var(--ink);background:transparent;border:1px solid var(--line)}
+.notice-center .nc-sub:hover {background:var(--hover)}
+.notice-center .nc-danger {background:transparent;color:var(--danger);padding-inline:9px}
+.notice-center .nc-danger:hover {background:var(--danger-bg)}
+.nc-tools {margin-bottom:14px}
+.nc-tools small {display:inline-block;padding:0 10px;background:var(--hover);border-radius:8px;margin-inline-start:5px}
+.nc-list,.nc-compose,.nc-two,.nc-fields {display:grid;align-items:start;gap:16px;grid-template-columns:repeat(2,minmax(0,1fr))}
+.nc-list {grid-template-columns:minmax(230px,26%) minmax(0,1fr)}
+.nc-compose {grid-template-columns:minmax(0,2fr) minmax(0,3fr)}
+.nc-panel {padding:clamp(16px,2cqw,26px);background:var(--panel);border-radius:16px;border:1px solid var(--line);box-shadow:var(--paper-shadow)}
+.nc-panel + .nc-panel:not(.nc-list>*,.nc-compose>*) {margin-top:12px}
+.nc-directory {padding:12px}
+.nc-rows {display:grid;gap:6px;max-height:55vh;overflow-y:auto;margin-top:12px}
+.nc-rows button {display:flex;align-items:center;gap:11px;width:100%;text-align:start;background:transparent;
+  padding:12px;color:var(--ink);line-height:1.65}
+.nc-rows button:hover {background:var(--hover)}
+.nc-rows button[aria-pressed=true] {background:var(--tint);box-shadow:inset -3px 0 var(--accent)}
+.nc-rows small {display:block}
+.nc-initial,.nc-mark {display:inline-grid;place-items:center;flex:none;width:38px;height:38px;
+  background:var(--hover);color:var(--blue);border-radius:50%;font-weight:700;font-size:1.05rem}
+.nc-rows [aria-pressed=true] .nc-initial,.nc-bale {background:var(--accent);color:var(--button-text)}
+.nc-telegram {background:#207abe;color:white}
+.nc-channel {background:var(--field);border-radius:13px;border:1px solid var(--line);padding:16px;align-self:stretch}
+.nc-channel .nc-pill {margin-inline-start:auto}
+.nc-channel p {font-size:.87rem}
+.nc-channel code {display:block;padding:10px;border-radius:8px;background:var(--panel);text-align:left;
+  user-select:all;white-space:pre-wrap;overflow-wrap:anywhere;margin-block:8px}
+.nc-channel>.nc-danger {margin-inline-start:4px}
+.desk .notice-center details {padding:12px 0;border:0;border-radius:0;border-block:1px solid var(--line);margin:16px 0}
+.notice-center summary {cursor:pointer;font-size:.94rem;color:var(--ink);font-weight:600;line-height:2}
+.notice-center summary::marker {color:var(--accent)}
+.notice-center label {display:grid;gap:6px;margin-block:12px;font-size:.9rem;color:var(--muted)}
+.notice-center :is(input:not([type=checkbox]),textarea,select) {
+  border:1px solid var(--line);width:100%;background:var(--field);color:var(--ink);font:inherit;
+  min-height:46px;padding:9px 12px;border-radius:10px}
+.notice-center label.nc-filter {display:flex;align-items:center;background:var(--field);border:1px solid var(--line);
+  padding-inline:10px;margin:0;border-radius:10px}
+.notice-center label.nc-filter input {border:none;padding-inline:0}
+.desk .notice-center fieldset {border:0;padding:0;display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(min(100%,165px),1fr))}
+.notice-center fieldset p {grid-column:1/-1;margin:0}
+.notice-center legend {padding:0;margin-bottom:8px;color:var(--muted);font-size:.9rem}
+.desk .notice-center label:has(>input[type=checkbox]) {
+  display:flex;align-items:center;gap:10px;margin:0;padding:10px 12px;min-height:46px;
+  background:var(--field);border:1px solid var(--line);border-radius:10px;color:var(--ink);cursor:pointer}
+.desk .notice-center label:has(>input:checked) {background:var(--tint);border-color:color-mix(in srgb,var(--accent) 45%,transparent)}
+.notice-center input[type=checkbox] {flex:none;width:18px;height:18px;min-height:0;margin:0;padding:0;cursor:pointer}
+.notice-center label .nc-mark {width:28px;height:28px}
+.notice-center label .nc-mark svg {width:16px}
+.notice-center label small {margin-inline-start:auto}
+.desk .notice-center .nc-audience {grid-template-columns:1fr;max-height:350px;overflow:auto}
+.notice-center .nc-compose textarea {resize:vertical;min-height:210px}
+.notice-center .nc-compose h3 {margin-bottom:19px}
+.nc-edit button,.nc-panel>form>button {margin-top:14px}
+.notice-center p[role=status],.notice-center .nc-preview {white-space:pre-wrap;background:var(--tint);color:var(--accent);border-radius:10px;padding:10px 14px}
+.notice-center dialog {background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:18px;
+  max-width:min(460px,92vw);max-height:85dvh;margin:auto;padding:22px;overflow:auto}
+.notice-center dialog::backdrop {background:#020a14ac}
+.notice-center dialog button:last-child {color:var(--ink);background:var(--hover)}
+@container notices (max-width: 945px) {
+  .nc-list {grid-template-columns:minmax(0,1fr)}
+  .nc-rows {max-height:170px;grid-template-columns:repeat(auto-fit,minmax(min(100%,185px),1fr))}
+  .nc-rows button {padding:8px}
+  .nc-directory:has(.nc-rows:empty):has(input:placeholder-shown) {display:none}
+
+}
+@container notices (max-width: 700px) {
+  .nc-compose,.nc-two,.nc-fields {grid-template-columns:minmax(0,1fr);gap:10px}
+  .nc-tabs {gap:0;justify-content:space-between;margin:10px 0 18px}
+  .nc-tabs button {font-size:.87rem;padding:10px 4px}
+  .notice-center h2 {font-size:1.12rem}
+  .notice-center h3 {font-size:1rem}
+  .notice-center .nc-pill {font-size:.75rem;padding-inline:8px}
+  .notice-center :is(select,input,textarea) {font-size:16px}
+  .nc-tools .nc-row {width:100%}
+  .nc-tools .nc-row button {flex:auto;padding-inline:5px}
+  .nc-panel,.nc-channel {padding:13px}
+  .nc-two:has(>label) {gap:0}
+  .nc-rows {max-height:144px}
+  .desk .notice-center .nc-compose fieldset:first-of-type {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .desk .notice-center .nc-compose fieldset:first-of-type label {gap:6px;padding:8px;font-size:.86rem}
+  .notice-center .nc-compose textarea {min-height:145px}
+}

@@ -145,6 +145,13 @@ class Bot:
             raise OSError("The private ownership challenge has not resolved to one chat")
         return int(matches.pop())
 
+    def public_username(self) -> str | None:
+        identity = self._invoke("getMe", {})
+        if not isinstance(identity, dict) or identity.get("is_bot") is not True:
+            return None
+        name = identity.get("username")
+        return name if isinstance(name, str) and re.fullmatch(r"[a-zA-Z0-9_]{3,64}", name) else None
+
     def poll_invitations(self, offset: int) -> tuple[int, list[tuple[str, int]]]:
         updates = self._invoke("getUpdates", {"offset": offset, "limit": 20, "timeout": 0})
         if not isinstance(updates, list) or len(updates) > 20:
@@ -171,7 +178,7 @@ class Bot:
                 and sender.get("id") == chat["id"]
                 and sender.get("is_bot") is not True
                 and isinstance(content, str)
-                and (match := re.fullmatch(r"/start ([a-f0-9]{36})", content))
+                and (match := re.fullmatch(r"/start[ \t]+([a-f0-9]{36})", content.strip()))
             ):
                 invitations.append((match[1], chat["id"]))
         return offset, invitations

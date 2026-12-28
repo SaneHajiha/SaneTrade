@@ -2395,6 +2395,61 @@
         "title": "Invitation",
         "type": "object"
       },
+      "InviteStatus": {
+        "properties": {
+          "bot_username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bot Username"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "feedback": {
+            "anyOf": [
+              {
+                "enum": [
+                  "owner",
+                  "already_linked"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Feedback"
+          },
+          "polled_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Polled At"
+          }
+        },
+        "required": [
+          "expires_at",
+          "bot_username",
+          "polled_at",
+          "feedback"
+        ],
+        "title": "InviteStatus",
+        "type": "object"
+      },
       "IssuedResearchProof": {
         "properties": {
           "expires_at": {
@@ -4273,6 +4328,16 @@
             "title": "Id",
             "type": "string"
           },
+          "invitations": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/InviteStatus"
+            },
+            "propertyNames": {
+              "$ref": "#/components/schemas/Channel"
+            },
+            "title": "Invitations",
+            "type": "object"
+          },
           "monthly": {
             "anyOf": [
               {
@@ -4288,6 +4353,17 @@
             "minLength": 1,
             "title": "Name",
             "type": "string"
+          },
+          "pending_links": {
+            "additionalProperties": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "propertyNames": {
+              "$ref": "#/components/schemas/Channel"
+            },
+            "title": "Pending Links",
+            "type": "object"
           },
           "topics": {
             "items": {
@@ -8251,6 +8327,23 @@
               ],
               "title": "Channel",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "activate_link",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Activate Link"
             }
           }
         ],

@@ -2013,6 +2013,20 @@ export interface components {
              */
             expires_at: string;
         };
+        /** InviteStatus */
+        InviteStatus: {
+            /** Bot Username */
+            bot_username: string | null;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /** Feedback */
+            feedback: ("owner" | "already_linked") | null;
+            /** Polled At */
+            polled_at: string | null;
+        };
         /** IssuedResearchProof */
         IssuedResearchProof: {
             /**
@@ -2716,9 +2730,17 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** Invitations */
+            invitations?: {
+                [key: string]: components["schemas"]["InviteStatus"];
+            };
             monthly?: components["schemas"]["MonthlyHealth"] | null;
             /** Name */
             name: string;
+            /** Pending Links */
+            pending_links?: {
+                [key: string]: string;
+            };
             /** Topics */
             topics?: components["schemas"]["Topic"][];
             weekly?: components["schemas"]["WeeklyHealth"] | null;
@@ -4932,7 +4954,9 @@ export interface operations {
     };
     approve_v1_workspace_notifications_recipients__key___channel__approve_post: {
         parameters: {
-            query?: never;
+            query?: {
+                activate_link?: string | null;
+            };
             header?: never;
             path: {
                 key: string;
