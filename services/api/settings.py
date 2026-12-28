@@ -34,6 +34,8 @@ class Settings(BaseSettings):
     research_worker_only: bool = False
     production_optuna_enabled: bool = False
     owner_workshop_file: Path | None = None
+    sms_credentials_file: Path | None = Field(default=None, exclude=True, repr=False)
+    sms_diagnostics_enabled: bool = False
 
     def connection_url(self) -> str | URL | None:
         if self.database_url is not None:

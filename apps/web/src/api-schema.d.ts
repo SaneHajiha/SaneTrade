@@ -516,6 +516,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/sms/probe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Sms Probe */
+        post: operations["sms_probe_v1_sms_probe_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/sms/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Sms Status */
+        get: operations["sms_status_v1_sms_status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/workspace/ai/registry": {
         parameters: {
             query?: never;
@@ -3348,6 +3382,41 @@ export interface components {
             /** Target Ticks */
             target_ticks: number;
         };
+        /** SmsAccountProbe */
+        SmsAccountProbe: {
+            /** Credits */
+            credits: string;
+            /** Sender Lines */
+            sender_lines?: string[] | null;
+            /** Sender Lines Status */
+            sender_lines_status: string;
+        };
+        /** SmsStatus */
+        SmsStatus: {
+            /** Configured */
+            configured: boolean;
+            /** Diagnostics Enabled */
+            diagnostics_enabled: boolean;
+            /** Otp Body Id */
+            otp_body_id?: number | null;
+            /**
+             * Provider
+             * @default MeliPayamak
+             */
+            provider: string;
+            /** Sender */
+            sender?: string | null;
+            /**
+             * Sending Enabled
+             * @default false
+             */
+            sending_enabled: boolean;
+            /**
+             * Sms Mfa Enabled
+             * @default false
+             */
+            sms_mfa_enabled: boolean;
+        };
         /** StartEnrollment */
         StartEnrollment: {
             /**
@@ -4448,6 +4517,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    sms_probe_v1_sms_probe_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SmsAccountProbe"];
+                };
+            };
+        };
+    };
+    sms_status_v1_sms_status_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SmsStatus"];
                 };
             };
         };

@@ -6009,6 +6009,93 @@
         "title": "SignalRecord",
         "type": "object"
       },
+      "SmsAccountProbe": {
+        "properties": {
+          "credits": {
+            "title": "Credits",
+            "type": "string"
+          },
+          "sender_lines": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sender Lines"
+          },
+          "sender_lines_status": {
+            "title": "Sender Lines Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "credits",
+          "sender_lines_status"
+        ],
+        "title": "SmsAccountProbe",
+        "type": "object"
+      },
+      "SmsStatus": {
+        "properties": {
+          "configured": {
+            "title": "Configured",
+            "type": "boolean"
+          },
+          "diagnostics_enabled": {
+            "title": "Diagnostics Enabled",
+            "type": "boolean"
+          },
+          "otp_body_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Otp Body Id"
+          },
+          "provider": {
+            "default": "MeliPayamak",
+            "title": "Provider",
+            "type": "string"
+          },
+          "sender": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sender"
+          },
+          "sending_enabled": {
+            "default": false,
+            "title": "Sending Enabled",
+            "type": "boolean"
+          },
+          "sms_mfa_enabled": {
+            "default": false,
+            "title": "Sms Mfa Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "configured",
+          "diagnostics_enabled"
+        ],
+        "title": "SmsStatus",
+        "type": "object"
+      },
       "StartEnrollment": {
         "additionalProperties": false,
         "properties": {
@@ -7622,6 +7709,48 @@
           }
         },
         "summary": "Research Export"
+      }
+    },
+    "/v1/sms/probe": {
+      "post": {
+        "operationId": "sms_probe_v1_sms_probe_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SmsAccountProbe"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Sms Probe",
+        "tags": [
+          "sms"
+        ]
+      }
+    },
+    "/v1/sms/status": {
+      "get": {
+        "operationId": "sms_status_v1_sms_status_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SmsStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Sms Status",
+        "tags": [
+          "sms"
+        ]
       }
     },
     "/v1/workspace/ai/registry": {
