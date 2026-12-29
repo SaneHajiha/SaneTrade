@@ -137,7 +137,7 @@ def _browser(url: str, folder: Path, static: Path) -> int:
         thread.start()
         worker: subprocess.Popen[bytes] | None = None
         try:
-            for _ in range(100):
+            for _ in range(300):
                 if server.started or not thread.is_alive():
                     break
                 sleep(0.05)

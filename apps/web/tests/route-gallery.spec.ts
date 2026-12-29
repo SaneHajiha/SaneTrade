@@ -4,6 +4,13 @@ const routes = [
   "capture", "price-chart", "workspace", "research", "data", "notification",
   "sms", "project", "accounts", "security", "help",
 ]
+const workspaceRoutes = [
+  ["strategies", "نسخه‌ها و قواعد"],
+  ["runs", "بک‌تست و بهینه‌سازی"],
+  ["signals", "سیگنال و سناریو"],
+  ["ai", "شورای پژوهش"],
+  ["audit", "ممیزی"],
+] as const
 
 test("owner route inventory in both themes against the disposable API and database", async ({ page }) => {
   const url = process.env.SANETRADE_WORKSPACE_TEST_URL
@@ -44,6 +51,16 @@ test("owner route inventory in both themes against the disposable API and databa
         expect.soft(await page.evaluate(() => document.documentElement.scrollWidth), `${id} ${theme} ${width}`)
           .toBeLessThanOrEqual(width + 1)
         await page.screenshot({path: `${output}/${id}-${theme}-${width}.png`, animations: "disabled"})
+      }
+      for (const [id, label] of workspaceRoutes) {
+        await page.evaluate(route => { location.hash = "workspace/" + route }, id)
+        const tab = page.getByRole("button", {name: label, exact: true})
+        await expect(tab).toHaveAttribute("aria-pressed", "true")
+        expect.soft(await page.evaluate(() => document.documentElement.scrollWidth), `${id} ${theme} ${width}`)
+          .toBeLessThanOrEqual(width + 1)
+        await page.screenshot({
+          path: `${output}/workspace-${id}-${theme}-${width}.png`, animations: "disabled",
+        })
       }
     }
   }
