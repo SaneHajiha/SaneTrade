@@ -282,7 +282,7 @@ def dispatch_one(
     *,
     fallback: Bot | None = None,
     standby_for: Bot | None = None,
-    security_selection: tuple[bool, bool] = (False, False),
+    security_selection: tuple[bool, bool, bool] = (False, False, False),
 ) -> str:
     if bot.approved_chat is None:
         raise ValueError("No approved delivery destination")
@@ -328,12 +328,14 @@ def dispatch_one(
             AND state='queued' AND ready_at <= ?
             AND (kind<>'SECURITY_LOGIN' OR ?)
             AND (kind<>'SECURITY_PASSWORD_CHANGED' OR ?)
+            AND (kind<>'SECURITY_LOGIN_ANOMALY' OR ?)
             AND (? IS NULL OR EXISTS(
                 SELECT 1 FROM notification_delivery AS origin
                 WHERE origin.id=notification_delivery.id AND origin.channel=? AND origin.chat=?
                 AND origin.state='failed' AND origin.kind=notification_delivery.kind
             )) ORDER BY CASE kind WHEN 'SECURITY_PASSWORD_CHANGED' THEN 0
-                WHEN 'SECURITY_LOGIN' THEN 1 ELSE 2 END, ready_at,id LIMIT 1)
+                WHEN 'SECURITY_LOGIN_ANOMALY' THEN 1 WHEN 'SECURITY_LOGIN' THEN 2 ELSE 3 END,
+                ready_at,id LIMIT 1)
             RETURNING id,kind,attempts,expires_at
         """,
             (

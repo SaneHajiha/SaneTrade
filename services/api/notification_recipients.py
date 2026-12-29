@@ -50,6 +50,9 @@ class RecipientDraft(BaseModel):
     enabled: bool = False
     access: Literal["receiver", "technical_only"] = "receiver"
     topics: set[Topic] = Field(default_factory=set, max_length=12)
+    topic_channels: dict[Topic, Literal["bale", "telegram", "both"]] = Field(
+        default_factory=dict, exclude_if=lambda value: not value
+    )
     daily_tehran: str | None = Field(default=None, pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$")
     weekly: WeeklyHealth | None = None
     monthly: MonthlyHealth | None = None
@@ -472,7 +475,11 @@ def publish(request: Request, body: Publication) -> DeliveryBatch:
             AND (CAST(:targets AS uuid[]) IS NULL OR r.id=ANY(CAST(:targets AS uuid[])))
             AND (:is_test OR (
                 r.profile->>'access' IS DISTINCT FROM 'technical_only'
-                AND (CAST(:topic AS text) IS NULL OR jsonb_exists(r.profile->'topics', :topic))
+                AND (CAST(:topic AS text) IS NULL OR (
+                    jsonb_exists(r.profile->'topics', :topic)
+                    AND COALESCE(r.profile->'topic_channels'->>CAST(:topic AS text), 'both')
+                        IN ('both', l.channel)
+                ))
             ))
         """),
             {

@@ -17,6 +17,7 @@ class ChannelPreferences(BaseModel):
     model_config = ConfigDict(extra="forbid")
     fallback_to_other: bool = False
     security_login: bool = False
+    security_login_anomaly: bool = Field(default=False, exclude_if=lambda value: not value)
     security_password_changed: bool = False
     quiet_hours: "QuietHours | None" = None
     mt5_disconnect: bool = False

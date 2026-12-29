@@ -168,7 +168,7 @@ def _claim_invite(
         )
 
 
-def _permitted(profile: RecipientDraft, kind: Incident) -> bool:
+def _permitted(profile: RecipientDraft, kind: Incident, channel: Channel) -> bool:
     if kind in ("TEST", "TEST_REPORT"):
         return True
     if kind == "MANUAL_TEXT":
@@ -176,12 +176,16 @@ def _permitted(profile: RecipientDraft, kind: Incident) -> bool:
     topic = TOPICS.get(kind)
     if kind in PUBLICATION_TOPICS and profile.access == "technical_only":
         return False
-    if topic == "technical":
-        return bool({"technical", "health"} & profile.topics)
-    return topic is not None and topic in profile.topics
+    if topic is None:
+        return False
+    options: set[Topic] = {"technical", "health"} if topic == "technical" else {topic}
+    return any(
+        profile.topic_channels.get(value, "both") in ("both", channel)
+        for value in options & profile.topics
+    )
 
 
-def _due(profile: RecipientDraft, now: datetime) -> list[tuple[Incident, UUID]]:
+def _due(profile: RecipientDraft, now: datetime, channel: Channel) -> list[tuple[Incident, UUID]]:
     local = now.astimezone(TEHRAN)
     week, month = profile.weekly, profile.monthly
     options: dict[Incident, str | None] = {
@@ -191,7 +195,7 @@ def _due(profile: RecipientDraft, now: datetime) -> list[tuple[Incident, UUID]]:
     }
     results = []
     for kind, hour_minute in options.items():
-        if hour_minute is None or not _permitted(profile, kind):
+        if hour_minute is None or not _permitted(profile, kind, channel):
             continue
         hour, minute = map(int, hour_minute.split(":"))
         start = local.replace(hour=hour, minute=minute, second=0, microsecond=0)
@@ -264,9 +268,9 @@ def fan_out(engine: Engine, bot: Bot, capture: CaptureStatus, now: datetime) -> 
         ).all()
         for target in targets:
             profile = RecipientDraft.model_validate({**target.profile, "name": target.name})
-            due = [(kind, key) for kind, key in events if _permitted(profile, kind)] + _due(
-                profile, now
-            )
+            due = [
+                (kind, key) for kind, key in events if _permitted(profile, kind, bot.channel)
+            ] + _due(profile, now, bot.channel)
             for kind, key in due:
                 queue_event(
                     conn,
@@ -355,7 +359,9 @@ def send_one(engine: Engine, bot: Bot, *, automatic: bool = True) -> bool:
             and target.chat != bot.approved_chat
             and (not has_publication or publication is not None)
             and _permitted(
-                RecipientDraft.model_validate({**target.profile, "name": target.name}), kind
+                RecipientDraft.model_validate({**target.profile, "name": target.name}),
+                kind,
+                bot.channel,
             )
         ):
             try:

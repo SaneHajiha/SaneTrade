@@ -5,9 +5,10 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from packages.strategy_core.atr import ClosedRange, atr_series
+from services.api.archive_scanner import ArchiveScanner, scanner
 from services.api.data_center import archive_inventory
 from services.api.history_replay import collect
 from services.api.owner_chart import PERIODS
@@ -20,6 +21,7 @@ class MarketSnapshot(BaseModel):
     close_usd: Decimal | None = None
     atr14_sma_usd: Decimal | None = None
     consecutive_bars: int = 0
+    structure: ArchiveScanner = Field(default_factory=ArchiveScanner)
 
 
 def market_snapshot(root: Path) -> MarketSnapshot:
@@ -46,4 +48,5 @@ def market_snapshot(root: Path) -> MarketSnapshot:
         close_usd=Decimal(str(latest.close)),
         atr14_sma_usd=atr,
         consecutive_bars=len(tail),
+        structure=scanner(bars),
     )

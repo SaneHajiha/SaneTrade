@@ -123,6 +123,9 @@ def test_recipient_owner_approval_publication_dedup_and_isolation(database, monk
             }.get
         )
         assert client.get(base).status_code == 403
+        library = "/v1/workspace/baseline-library"
+        assert client.get(library, headers=viewer).status_code == 403
+        assert client.get(library, headers=owner).json()["decision"] == "NO_CANDIDATE"
         assert client.post(base, json={"name": "Viewer"}, headers=viewer).status_code == 403
         ids = []
         body = {"name": "نمونه دعوت", "topics": ["ai_analysis", "chart_image"], "enabled": True}
@@ -190,6 +193,11 @@ def test_recipient_owner_approval_publication_dedup_and_isolation(database, monk
         publication = dict(
             event_key=str(uuid4()), confirmed=True, kind="AI_ANALYSIS", content="نمونه پژوهشی"
         )
+        restricted = {**body, "topic_channels": {"ai_analysis": "bale"}}
+        assert client.put(base + "/" + ids[0], json=restricted, headers=owner).status_code == 200
+        blocked = {**publication, "event_key": str(uuid4()), "recipients": [ids[0]]}
+        assert client.post(base + "/publish", json=blocked, headers=owner).status_code == 409
+        assert client.put(base + "/" + ids[0], json=body, headers=owner).status_code == 200
         for _ in range(2):
             assert (
                 client.post(base + "/publish", json=publication, headers=owner).status_code == 202

@@ -9,6 +9,7 @@ const kinds = {
   recorder_stale: "توقف ضبط",
   transfer_failure: "خطای انتقال",
   disk_low: "کمبود فضای دیسک",
+  security_login_anomaly: "چند تلاش ناموفق ورود به مقصد خصوصی مالک",
   security_login: "ورود موفق حساب به مقصد خصوصی مالک",
   security_password_changed: "تغییر رمز حساب به مقصد خصوصی مالک",
   core_failure: "در دسترس نبودن وضعیت Core",

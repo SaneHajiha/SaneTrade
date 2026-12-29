@@ -289,6 +289,175 @@
         "title": "ArchiveMonth",
         "type": "object"
       },
+      "ArchiveScanner": {
+        "properties": {
+          "bos_ticks": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bos Ticks"
+          },
+          "box_ceiling_ticks": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Box Ceiling Ticks"
+          },
+          "box_floor_ticks": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Box Floor Ticks"
+          },
+          "box_midpoint_ticks": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Box Midpoint Ticks"
+          },
+          "expiry_label": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expiry Label"
+          },
+          "last_closed_label": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Closed Label"
+          },
+          "preset": {
+            "const": "A_G1_RESEARCH",
+            "default": "A_G1_RESEARCH",
+            "title": "Preset",
+            "type": "string"
+          },
+          "provenance": {
+            "const": "HISTORICAL_REPLAY",
+            "default": "HISTORICAL_REPLAY",
+            "title": "Provenance",
+            "type": "string"
+          },
+          "reference_close_ticks": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference Close Ticks"
+          },
+          "reward_risk": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reward Risk"
+          },
+          "run_confirmed": {
+            "default": false,
+            "title": "Run Confirmed",
+            "type": "boolean"
+          },
+          "run_down": {
+            "default": 0,
+            "title": "Run Down",
+            "type": "integer"
+          },
+          "run_up": {
+            "default": 0,
+            "title": "Run Up",
+            "type": "integer"
+          },
+          "status": {
+            "default": "INSUFFICIENT_HISTORY",
+            "enum": [
+              "INSUFFICIENT_HISTORY",
+              "WAIT_STRUCTURE",
+              "WAIT_BOS",
+              "RESEARCH_CANDIDATE"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "stop_ticks": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stop Ticks"
+          },
+          "target_ticks": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Ticks"
+          },
+          "trend": {
+            "anyOf": [
+              {
+                "enum": [
+                  "UP",
+                  "DOWN"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trend"
+          }
+        },
+        "title": "ArchiveScanner",
+        "type": "object"
+      },
       "ArchiveShortCandidate": {
         "additionalProperties": false,
         "properties": {
@@ -470,6 +639,49 @@
           "occurred_at"
         ],
         "title": "AuditRow",
+        "type": "object"
+      },
+      "BaselineLibrary": {
+        "properties": {
+          "adjusted_tails": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Adjusted Tails",
+            "type": "object"
+          },
+          "decision": {
+            "const": "NO_CANDIDATE",
+            "default": "NO_CANDIDATE",
+            "title": "Decision",
+            "type": "string"
+          },
+          "provenance": {
+            "const": "SYNTHETIC",
+            "default": "SYNTHETIC",
+            "title": "Provenance",
+            "type": "string"
+          },
+          "summaries": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ReplaySummary"
+            },
+            "title": "Summaries",
+            "type": "object"
+          }
+        },
+        "required": [
+          "summaries",
+          "adjusted_tails"
+        ],
+        "title": "BaselineLibrary",
         "type": "object"
       },
       "BatchDelivery": {
@@ -831,6 +1043,11 @@
           "security_login": {
             "default": false,
             "title": "Security Login",
+            "type": "boolean"
+          },
+          "security_login_anomaly": {
+            "default": false,
+            "title": "Security Login Anomaly",
             "type": "boolean"
           },
           "security_password_changed": {
@@ -3600,6 +3817,9 @@
             "title": "Source",
             "type": "string"
           },
+          "structure": {
+            "$ref": "#/components/schemas/ArchiveScanner"
+          },
           "time_basis": {
             "const": "UNVERIFIED_DST",
             "default": "UNVERIFIED_DST",
@@ -5701,6 +5921,21 @@
             "title": "Pending Links",
             "type": "object"
           },
+          "topic_channels": {
+            "additionalProperties": {
+              "enum": [
+                "bale",
+                "telegram",
+                "both"
+              ],
+              "type": "string"
+            },
+            "propertyNames": {
+              "$ref": "#/components/schemas/Topic"
+            },
+            "title": "Topic Channels",
+            "type": "object"
+          },
           "topics": {
             "items": {
               "$ref": "#/components/schemas/Topic"
@@ -5780,6 +6015,21 @@
             "title": "Name",
             "type": "string"
           },
+          "topic_channels": {
+            "additionalProperties": {
+              "enum": [
+                "bale",
+                "telegram",
+                "both"
+              ],
+              "type": "string"
+            },
+            "propertyNames": {
+              "$ref": "#/components/schemas/Topic"
+            },
+            "title": "Topic Channels",
+            "type": "object"
+          },
           "topics": {
             "items": {
               "$ref": "#/components/schemas/Topic"
@@ -5839,6 +6089,41 @@
           "codes"
         ],
         "title": "Recovery",
+        "type": "object"
+      },
+      "ReplaySummary": {
+        "properties": {
+          "attempted_entries": {
+            "title": "Attempted Entries",
+            "type": "integer"
+          },
+          "net_r": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net R"
+          },
+          "outcomes": {
+            "title": "Outcomes",
+            "type": "integer"
+          },
+          "settled": {
+            "title": "Settled",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "outcomes",
+          "settled",
+          "net_r",
+          "attempted_entries"
+        ],
+        "title": "ReplaySummary",
         "type": "object"
       },
       "ReplayTrade": {
@@ -10140,6 +10425,24 @@
           }
         },
         "summary": "Audit"
+      }
+    },
+    "/v1/workspace/baseline-library": {
+      "get": {
+        "operationId": "baseline_library_v1_workspace_baseline_library_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BaselineLibrary"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Baseline Library"
       }
     },
     "/v1/workspace/chart/{symbol}/{period}/{day}": {

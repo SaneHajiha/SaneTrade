@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react"
 import type { FormEvent } from "react"
 import type { components } from "./api-schema"
 import type { Session } from "./accountClient"
+import { StrategyLibrary } from "./StrategyLibrary"
 import { SignalReview, signalStateAt, signalStatus } from "./SignalReview"
 import { ResearchLandscape } from "./ResearchLandscape"
 import { HistoricalBacktestForm, OwnerArchiveShortScan, OwnerBacktestForm, OwnerBacktestResult } from "./OwnerBacktest"
@@ -307,6 +308,7 @@ function SignedWorkspace({ session, preview }: { session: Session; preview:boole
     {error && <p role="alert">{error}</p>}
     {loading && <p role="status">در حال دریافت فضای پژوهش</p>}
     <div hidden={focus!=="all"&&focus!=="strategies"}>
+    {!delegated && session.role === "owner" && <StrategyLibrary token={token} />}
     {strategies && <><h3>نسخه‌های استراتژی</h3>
     {draftWrite && <>
       <div className="chart-fields">

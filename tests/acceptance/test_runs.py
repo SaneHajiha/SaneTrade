@@ -81,3 +81,29 @@ def test_synthetic_run_is_symmetric_under_price_reflection() -> None:
         body_high=300 - falling.body_low,
         body_low=300 - falling.body_high,
     )
+
+
+def test_long_run_span_reports_full_interleaving_and_expires_at_exact_cap():
+    prices = []
+    for index in range(5):
+        low = 100 - 5 * index
+        prices.append((low + 12, low + 13, low, low + 1))
+        if index < 4:
+            prices.extend([(140, 142, 138, 140)] * 8)
+    tape = [
+        BarClosed(EventTimes(end, end, end), end - timedelta(hours=4), *bar)
+        for i, bar in enumerate(prices, 1)
+        for end in (START + timedelta(hours=4 * i),)
+    ]
+    completed = []
+    for limit in (None, 36, 37):
+        policy = replace(POLICY, max_span=limit)
+        state = RunState()
+        result = []
+        for bar in tape:
+            state, events = step(state, bar, policy)
+            result.extend(events)
+        completed.append(
+            [(event.span, event.skipped) for event in result if event.direction == "DOWN"]
+        )
+    assert completed == [[(37, 32)], [], [(37, 32)]]

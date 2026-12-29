@@ -1,0 +1,79 @@
+"""Execute a synthetic contest with common fixed research exits and costs."""
+
+from dataclasses import asdict
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+from functools import partial
+from random import Random
+
+from packages.data.timebase import EventTimes
+from packages.strategy_core.backtest import ResearchAccount, tick_backtest
+from packages.strategy_core.costs import ObservedQuote, Scenario
+from packages.strategy_core.events import BarClosed
+from packages.strategy_core.replay_benchmarks import (
+    baseline_tapes,
+    empirical_upper_tail,
+    holm_family,
+    matched_entry_null,
+    summarize,
+)
+
+
+def experiment(seed: int, repetitions: int) -> dict[str, object]:
+    rng = Random(seed)  # noqa: S311 - bounded synthetic research
+    start = datetime(2026, 3, 16, tzinfo=UTC)
+    price = 1000
+    bars: list[BarClosed] = []
+    quotes: list[ObservedQuote] = []
+    for index in range(130):
+        opened = start + timedelta(minutes=index)
+        ceiled = opened + timedelta(minutes=1)
+        previous = price
+        price += rng.randint(-24, 24)
+        bars.append(
+            BarClosed(
+                EventTimes(ceiled, ceiled, ceiled),
+                opened,
+                previous,
+                max(previous, price) + 1,
+                min(previous, price) - 1,
+                price,
+            )
+        )
+        quotes.append(ObservedQuote(ceiled + timedelta(seconds=1), price, price + 2))
+    tape = tuple(bars)
+    baselines = baseline_tapes(tape, lookback=8)
+    replay = partial(
+        tick_backtest,
+        quotes=tuple(quotes),
+        account=ResearchAccount(Decimal("0.01"), Decimal(1), Decimal(1), Decimal(20), Decimal(12)),
+        scenario=Scenario("base", Decimal(1), 0, 1, Decimal(1), Decimal(1), timedelta(seconds=1)),
+        pip_size=Decimal("0.01"),
+        entry_atr_ticks={},
+        atr_reward_multiple=None,
+        rollovers=(),
+    )
+    summaries = {
+        name: summarize(replay(signals), len(signals)) for name, signals in baselines.items()
+    }
+    null = {
+        name: matched_entry_null(
+            tape, signals, replay, lookback=8, seed=seed + index, repetitions=repetitions
+        )
+        if signals
+        else ()
+        for index, (name, signals) in enumerate(baselines.items())
+    }
+    tails = {name: empirical_upper_tail(summaries[name], draws) for name, draws in null.items()}
+    return {
+        "provenance": "SYNTHETIC",
+        "seed": seed,
+        "baseline_summaries": {name: asdict(summary) for name, summary in summaries.items()},
+        "matched_entry_null": {
+            name: [asdict(item) for item in draws] for name, draws in null.items()
+        },
+        "synthetic_exploratory_tails": tails,
+        "synthetic_holm_adjusted_tails": holm_family(tails),
+        "decision": "NO_CANDIDATE",
+        "decision_reason": "No preregistered independent test or verified out-of-sample data",
+    }

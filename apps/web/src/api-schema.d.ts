@@ -824,6 +824,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/workspace/baseline-library": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Baseline Library */
+        get: operations["baseline_library_v1_workspace_baseline_library_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/workspace/chart/{symbol}/{period}/{day}": {
         parameters: {
             query?: never;
@@ -1438,6 +1455,64 @@ export interface components {
             /** Year */
             year: number;
         };
+        /** ArchiveScanner */
+        ArchiveScanner: {
+            /** Bos Ticks */
+            bos_ticks?: number | null;
+            /** Box Ceiling Ticks */
+            box_ceiling_ticks?: number | null;
+            /** Box Floor Ticks */
+            box_floor_ticks?: number | null;
+            /** Box Midpoint Ticks */
+            box_midpoint_ticks?: string | null;
+            /** Expiry Label */
+            expiry_label?: number | null;
+            /** Last Closed Label */
+            last_closed_label?: number | null;
+            /**
+             * Preset
+             * @default A_G1_RESEARCH
+             * @constant
+             */
+            preset: "A_G1_RESEARCH";
+            /**
+             * Provenance
+             * @default HISTORICAL_REPLAY
+             * @constant
+             */
+            provenance: "HISTORICAL_REPLAY";
+            /** Reference Close Ticks */
+            reference_close_ticks?: number | null;
+            /** Reward Risk */
+            reward_risk?: string | null;
+            /**
+             * Run Confirmed
+             * @default false
+             */
+            run_confirmed: boolean;
+            /**
+             * Run Down
+             * @default 0
+             */
+            run_down: number;
+            /**
+             * Run Up
+             * @default 0
+             */
+            run_up: number;
+            /**
+             * Status
+             * @default INSUFFICIENT_HISTORY
+             * @enum {string}
+             */
+            status: "INSUFFICIENT_HISTORY" | "WAIT_STRUCTURE" | "WAIT_BOS" | "RESEARCH_CANDIDATE";
+            /** Stop Ticks */
+            stop_ticks?: number | null;
+            /** Target Ticks */
+            target_ticks?: number | null;
+            /** Trend */
+            trend?: ("UP" | "DOWN") | null;
+        };
         /** ArchiveShortCandidate */
         ArchiveShortCandidate: {
             /** Bos Ticks */
@@ -1532,6 +1607,29 @@ export interface components {
              * Format: date-time
              */
             occurred_at: string;
+        };
+        /** BaselineLibrary */
+        BaselineLibrary: {
+            /** Adjusted Tails */
+            adjusted_tails: {
+                [key: string]: string | null;
+            };
+            /**
+             * Decision
+             * @default NO_CANDIDATE
+             * @constant
+             */
+            decision: "NO_CANDIDATE";
+            /**
+             * Provenance
+             * @default SYNTHETIC
+             * @constant
+             */
+            provenance: "SYNTHETIC";
+            /** Summaries */
+            summaries: {
+                [key: string]: components["schemas"]["ReplaySummary"];
+            };
         };
         /** BatchDelivery */
         BatchDelivery: {
@@ -1683,6 +1781,11 @@ export interface components {
              * @default false
              */
             security_login: boolean;
+            /**
+             * Security Login Anomaly
+             * @default false
+             */
+            security_login_anomaly: boolean;
             /**
              * Security Password Changed
              * @default false
@@ -2765,6 +2868,7 @@ export interface components {
              * @constant
              */
             source: "XCHIEF_NATIVE_H4";
+            structure?: components["schemas"]["ArchiveScanner"];
             /**
              * Time Basis
              * @default UNVERIFIED_DST
@@ -3544,6 +3648,10 @@ export interface components {
             pending_links?: {
                 [key: string]: string;
             };
+            /** Topic Channels */
+            topic_channels?: {
+                [key: string]: "bale" | "telegram" | "both";
+            };
             /** Topics */
             topics?: components["schemas"]["Topic"][];
             weekly?: components["schemas"]["WeeklyHealth"] | null;
@@ -3571,6 +3679,10 @@ export interface components {
             monthly?: components["schemas"]["MonthlyHealth"] | null;
             /** Name */
             name: string;
+            /** Topic Channels */
+            topic_channels?: {
+                [key: string]: "bale" | "telegram" | "both";
+            };
             /** Topics */
             topics?: components["schemas"]["Topic"][];
             weekly?: components["schemas"]["WeeklyHealth"] | null;
@@ -3589,6 +3701,17 @@ export interface components {
         Recovery: {
             /** Codes */
             codes: string[];
+        };
+        /** ReplaySummary */
+        ReplaySummary: {
+            /** Attempted Entries */
+            attempted_entries: number;
+            /** Net R */
+            net_r: string | null;
+            /** Outcomes */
+            outcomes: number;
+            /** Settled */
+            settled: number;
         };
         /** ReplayTrade */
         ReplayTrade: {
@@ -5975,6 +6098,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AuditRow"][];
+                };
+            };
+        };
+    };
+    baseline_library_v1_workspace_baseline_library_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BaselineLibrary"];
                 };
             };
         };

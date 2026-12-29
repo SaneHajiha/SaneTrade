@@ -131,9 +131,16 @@ def tick(
     choices = (
         security_enabled and prefs.security_login,
         security_enabled and prefs.security_password_changed,
+        security_enabled and prefs.security_login_anomaly,
     )
     for key, security_kind in security_events:
-        selected = choices[0] if security_kind == "SECURITY_LOGIN" else choices[1]
+        selected = dict(
+            zip(
+                ("SECURITY_LOGIN", "SECURITY_PASSWORD_CHANGED", "SECURITY_LOGIN_ANOMALY"),
+                choices,
+                strict=True,
+            )
+        )[security_kind]
         if selected:
             enqueue(conn, bot, key, security_kind, lifetime_seconds=86400)
     quiet = prefs.quiet_hours
@@ -227,7 +234,11 @@ def channel_tick(
                 recent_security(database, now)
                 if security_enabled
                 and selection.enabled
-                and (selection.security_login or selection.security_password_changed)
+                and (
+                    selection.security_login
+                    or selection.security_password_changed
+                    or selection.security_login_anomaly
+                )
                 else ()
             )
             tick(delivery, bot, selection, capture, now, fallback, events, security_enabled)
