@@ -49,8 +49,8 @@ trap rollback_on_error EXIT
 
 cp --preserve=mode,ownership -- "$active" "$candidate"
 if ! grep -qFx "$include" "$active"; then
-    awk -v include="$include" '
-        /^    location = \/v1\/auth\/login \{/ { print include }
+    awk -v include_line="$include" '
+        /^    location = \/v1\/auth\/login \{/ { print include_line }
         { print }
     ' "$active" > "$candidate"
 fi

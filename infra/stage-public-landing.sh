@@ -26,9 +26,9 @@ if [[ -s "$private/nginx.pid" ]]; then
     test ! -e "$private/nginx.pid"
 fi
 sed "s|/var/www/sanetrade-landing/current|$stage|g" "$stage/locations.conf" > "$private/locations.conf"
-awk -v include="    include $private/locations.conf;" '
+awk -v include_line="    include $private/locations.conf;" '
     /include \/var\/www\/sanetrade-landing\/current\/locations.conf;/ { next }
-    /^    location = \/v1\/auth\/login \{/ { print include }
+    /^    location = \/v1\/auth\/login \{/ { print include_line }
     { print }
 ' "$active" | sed -e 's/    listen 80;/    listen 127.0.0.1:18080;/' \
     -e 's/    listen 443 ssl;/    listen 127.0.0.1:18443 ssl;/' \
