@@ -39,7 +39,11 @@ cat > "$private/nginx.conf" <<EOF
 pid $private/nginx.pid;
 error_log $private/error.log warn;
 events { worker_connections 64; }
-http { include /etc/nginx/mime.types; include $private/site.conf; }
+http {
+    include /etc/nginx/mime.types;
+    include /etc/nginx/conf.d/sanetrade-melipayamak-support-zone.conf;
+    include $private/site.conf;
+}
 EOF
 nginx -t -c "$private/nginx.conf"
 nginx -c "$private/nginx.conf"
