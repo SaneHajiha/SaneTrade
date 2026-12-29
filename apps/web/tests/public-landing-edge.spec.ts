@@ -15,7 +15,7 @@ for (const width of [320, 390, 768, 1440]) {
     expect(response?.status()).toBe(200)
     await expect(page.locator("html")).toHaveAttribute("dir", "rtl")
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("پژوهش و پایش بازار با سن‌ترید")
-    for (const section of ["about", "contact", "privacy", "terms", "sms"]) {
+    for (const section of ["about", "contact", "privacy", "terms", "service-sms"]) {
       await expect(page.locator(`#${section}`)).toBeVisible()
     }
     for (const purpose of ["تأیید شمارهٔ موبایل", "احراز هویت دومرحله‌ای", "بازیابی رمز عبور", "هشدارهای امنیتی"]) {
@@ -36,8 +36,10 @@ for (const width of [320, 390, 768, 1440]) {
 }
 
 test("legacy account link and installed window still open the existing panel", async ({ page }) => {
+  await page.goto(origin + "/#service-sms")
+  await expect(page).toHaveURL(origin + "/#service-sms")
   await page.goto(origin + "/#sms")
-  await expect(page).toHaveURL(origin + "/#sms")
+  await expect(page).toHaveURL(origin + "/login#sms")
   await page.goto(origin + "/#workspace/runs")
   await expect(page).toHaveURL(origin + "/login#workspace/runs")
   await page.addInitScript(() => Object.defineProperty(navigator, "standalone", { value: true }))
