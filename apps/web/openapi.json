@@ -1235,6 +1235,37 @@
         "title": "ConfirmEnrollment",
         "type": "object"
       },
+      "Confirmation": {
+        "additionalProperties": false,
+        "properties": {
+          "challenge": {
+            "format": "password",
+            "maxLength": 32,
+            "minLength": 32,
+            "title": "Challenge",
+            "type": "string",
+            "writeOnly": true
+          },
+          "code": {
+            "$ref": "#/components/schemas/OneTimeCode"
+          },
+          "mobile": {
+            "format": "password",
+            "maxLength": 24,
+            "minLength": 10,
+            "title": "Mobile",
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "challenge",
+          "mobile",
+          "code"
+        ],
+        "title": "Confirmation",
+        "type": "object"
+      },
       "ConsoleSettings": {
         "properties": {
           "available": {
@@ -3086,6 +3117,20 @@
         ],
         "type": "string"
       },
+      "MobileStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "verified": {
+            "title": "Verified",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "verified"
+        ],
+        "title": "MobileStatus",
+        "type": "object"
+      },
       "ModelCard": {
         "properties": {
           "budget": {
@@ -4833,6 +4878,32 @@
           "sha256"
         ],
         "title": "PromptPin",
+        "type": "object"
+      },
+      "Proof": {
+        "additionalProperties": false,
+        "properties": {
+          "authenticator": {
+            "$ref": "#/components/schemas/OneTimeCode"
+          },
+          "mobile": {
+            "format": "password",
+            "maxLength": 24,
+            "minLength": 10,
+            "title": "Mobile",
+            "type": "string",
+            "writeOnly": true
+          },
+          "password": {
+            "$ref": "#/components/schemas/Password"
+          }
+        },
+        "required": [
+          "mobile",
+          "password",
+          "authenticator"
+        ],
+        "title": "Proof",
         "type": "object"
       },
       "ProviderUser": {
@@ -7144,6 +7215,25 @@
         "title": "StartEnrollment",
         "type": "object"
       },
+      "Started": {
+        "additionalProperties": false,
+        "properties": {
+          "challenge": {
+            "title": "Challenge",
+            "type": "string"
+          },
+          "expires_in": {
+            "title": "Expires In",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "challenge",
+          "expires_in"
+        ],
+        "title": "Started",
+        "type": "object"
+      },
       "Status": {
         "enum": [
           "TEMP",
@@ -8000,6 +8090,109 @@
           }
         },
         "summary": "Logout"
+      }
+    },
+    "/v1/auth/mobile": {
+      "get": {
+        "operationId": "status_v1_auth_mobile_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MobileStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Status",
+        "tags": [
+          "authentication"
+        ]
+      }
+    },
+    "/v1/auth/mobile/confirm": {
+      "post": {
+        "operationId": "confirm_v1_auth_mobile_confirm_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Confirmation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MobileStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Confirm",
+        "tags": [
+          "authentication"
+        ]
+      }
+    },
+    "/v1/auth/mobile/start": {
+      "post": {
+        "operationId": "start_v1_auth_mobile_start_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Proof"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Started"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start",
+        "tags": [
+          "authentication"
+        ]
       }
     },
     "/v1/auth/recipient-options": {

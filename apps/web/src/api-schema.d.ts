@@ -157,6 +157,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/auth/mobile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Status */
+        get: operations["status_v1_auth_mobile_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/mobile/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Confirm */
+        post: operations["confirm_v1_auth_mobile_confirm_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/mobile/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start */
+        post: operations["start_v1_auth_mobile_start_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/auth/recipient-options": {
         parameters: {
             query?: never;
@@ -1718,6 +1769,20 @@ export interface components {
             code: components["schemas"]["OneTimeCode"];
             login: components["schemas"]["LoginName"];
         };
+        /** Confirmation */
+        Confirmation: {
+            /**
+             * Challenge
+             * Format: password
+             */
+            challenge: string;
+            code: components["schemas"]["OneTimeCode"];
+            /**
+             * Mobile
+             * Format: password
+             */
+            mobile: string;
+        };
         /** ConsoleSettings */
         ConsoleSettings: {
             /** Available */
@@ -2462,6 +2527,11 @@ export interface components {
         };
         /** @enum {string} */
         Metric: "close_ticks" | "atr_ticks" | "box_height_ticks" | "spread_ticks";
+        /** MobileStatus */
+        MobileStatus: {
+            /** Verified */
+            verified: boolean;
+        };
         /** ModelCard */
         ModelCard: {
             /** Budget */
@@ -3098,6 +3168,16 @@ export interface components {
             sha256: string;
             /** Version */
             version: string;
+        };
+        /** Proof */
+        Proof: {
+            authenticator: components["schemas"]["OneTimeCode"];
+            /**
+             * Mobile
+             * Format: password
+             */
+            mobile: string;
+            password: components["schemas"]["Password"];
         };
         ProviderUser: string;
         /** Publication */
@@ -3975,6 +4055,13 @@ export interface components {
             new_password: components["schemas"]["Password"];
             password: components["schemas"]["Password"];
         };
+        /** Started */
+        Started: {
+            /** Challenge */
+            challenge: string;
+            /** Expires In */
+            expires_in: number;
+        };
         /** @enum {string} */
         Status: "TEMP" | "CONFIRMED" | "SUPERSEDED" | "INVALIDATED" | "EXPIRED";
         /** @enum {string} */
@@ -4438,6 +4525,92 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    status_v1_auth_mobile_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MobileStatus"];
+                };
+            };
+        };
+    };
+    confirm_v1_auth_mobile_confirm_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Confirmation"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MobileStatus"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_v1_auth_mobile_start_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Proof"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Started"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };

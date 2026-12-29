@@ -37,6 +37,8 @@ class Settings(BaseSettings):
     sms_credentials_file: Path | None = Field(default=None, exclude=True, repr=False)
     sms_diagnostics_enabled: bool = False
     sms_external_writes_enabled: bool = False
+    sms_mobile_verification_enabled: bool = False
+    sms_security_alerts_enabled: bool = False
     project_progress_file: Path | None = Field(default=None, exclude=True, repr=False)
 
     def connection_url(self) -> str | URL | None:

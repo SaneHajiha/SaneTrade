@@ -12,6 +12,7 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, SecretStr
 from segno import make_qr
 from sqlalchemy import Connection, Engine, text
+from starlette.background import BackgroundTask
 
 from services.api.audit import append_event
 from services.api.auth import Auth, LoginBody
@@ -355,10 +356,19 @@ def change_password(request: Request, body: ChangePassword) -> Response:
     principal = getattr(request.state, "managed_principal", None)
     if principal is None:
         raise HTTPException(403, "forbidden")
-    _store(request).update_password(
+    accounts = _store(request)
+    accounts.update_password(
         principal[0],
         body.password.get_secret_value(),
         body.new_password.get_secret_value(),
         body.code.get_secret_value(),
     )
+    settings = request.app.state.settings
+    if settings.sms_security_alerts_enabled and settings.sms_external_writes_enabled:
+        from services.api.sms_mobile import send_password_change_alert
+
+        return Response(
+            status_code=204,
+            background=BackgroundTask(send_password_change_alert, settings, accounts, principal[0]),
+        )
     return Response(status_code=204)

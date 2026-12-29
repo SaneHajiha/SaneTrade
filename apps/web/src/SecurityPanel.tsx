@@ -4,6 +4,7 @@ import { Icon } from "./Visuals"
 import type { FormEvent } from "react"
 import { accountCall, type Session } from "./accountClient"
 import { MemberEnrollment, MemberPassword } from "./MemberEnrollment"
+import { MemberMobile } from "./MemberMobile"
 import type { components } from "./api-schema"
 
 export function SecurityPanel({ session, setSession, managed }: {
@@ -103,6 +104,7 @@ export function SecurityPanel({ session, setSession, managed }: {
         </form>
       )}
       {managed && !session && <MemberEnrollment />}
+      {session?.permissions && <MemberMobile session={session} />}
       {session?.permissions && <MemberPassword session={session} signedOut={() => {
         setSession(null)
         setNotice("رمز تغییر کرد. با رمز تازه وارد شوید.")

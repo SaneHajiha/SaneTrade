@@ -40,6 +40,8 @@ from services.api.research_preview import ResearchPreview, build_preview
 from services.api.research_report import EXTENSIONS, Export, export_report
 from services.api.settings import Settings
 from services.api.sms_admin import router as sms_router
+from services.api.sms_mobile import MOBILE_SELF_SERVICE
+from services.api.sms_mobile import router as sms_mobile_router
 from services.api.telemetry import (
     OperationsHealth,
     QueueHealth,
@@ -171,6 +173,7 @@ def make_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(recipient_router)
     app.include_router(accounts_router)
     app.include_router(sms_router)
+    app.include_router(sms_mobile_router)
     app.include_router(project_router)
     requests: dict[str, deque[float]] = defaultdict(deque)
 
@@ -284,6 +287,7 @@ def make_app(settings: Settings | None = None) -> FastAPI:
                     )
                 )
                 and path not in {"/v1/auth/change-password", "/v1/auth/session/renew"}
+                and path not in MOBILE_SELF_SERVICE
                 and not (
                     getattr(request.state, "managed_principal", None) is not None
                     and _scoped_research(path, request.method)
