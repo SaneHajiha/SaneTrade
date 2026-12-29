@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react"
 import type { components } from "./api-schema"
+import "./project-progress.css"
 
 type Registry = components["schemas"]["ProjectProgress"]
 type State = components["schemas"]["ProjectTask"]["state"]
@@ -60,17 +61,42 @@ export function ProjectProgress({ token }: { token: string }) {
   const total = tasks.length + criteria.length + decisions.length
   const pageItems = <T,>(input: T[]) => input.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE)
 
-  return <section className="chart" aria-labelledby="project-progress-title">
-    <h2 id="project-progress-title">وضعیت پذیرش پروژه</h2>
-    <p>منبع ثبت‌شده <bdi dir="ltr">{registry.revision.slice(0, 12)}</bdi> ·
-      <time dir="ltr" dateTime={registry.as_of_utc}>{registry.as_of_utc.slice(0, 16).replace("T", " ")} UTC</time></p>
-    <dl className="reading-list">
-      {registry.measures.map(item => <div key={item.title}>
-        <dt>{item.title}<small> · {item.basis}</small></dt>
-        <dd><span>{fa.format(item.confirmed)} از {fa.format(item.total)}</span>
-          {" · "}<bdi dir="ltr">{fa.format(Math.round(item.confirmed * 1000 / item.total) / 10)}٪</bdi></dd>
-      </div>)}
-    </dl>
+  const actions = (["READY_NOW", "READY_FOR_VALIDATION", "WAIT_OWNER"] as const).map(state => ({
+    state, count: registry.tasks.filter(item => item.state === state).length,
+  }))
+
+  function selectQueue(state: State) {
+    setView("tasks")
+    setQuery("")
+    setFilter(state)
+    setPage(0)
+  }
+
+  return <section className="chart project-overview" aria-labelledby="project-progress-title">
+    <header className="project-header">
+      <div>
+        <h2 id="project-progress-title">وضعیت پذیرش پروژه</h2>
+        <p>رجیستری <bdi dir="ltr">{registry.revision.slice(0, 12)}</bdi> ·
+          <time dir="ltr" dateTime={registry.as_of_utc}>{registry.as_of_utc.slice(0, 16).replace("T", " ")} UTC</time></p>
+      </div>
+      <button className="theme" type="button" onClick={() => setReload(value => value + 1)}>بازخوانی رجیستری</button>
+    </header>
+    <div className="project-metrics" aria-label="خلاصهٔ پیشرفت">
+      {registry.measures.map(item => <article className="project-metric" key={item.title}>
+        <h3>{item.title}</h3>
+        <div className="project-metric-value"><strong><bdi dir="ltr">
+          {fa.format(Math.round(item.confirmed * 1000 / item.total) / 10)}٪
+        </bdi></strong><span>{fa.format(item.confirmed)} از {fa.format(item.total)}</span></div>
+        <progress value={item.confirmed} max={item.total} aria-label={item.title}/>
+        <p>{item.basis}</p>
+      </article>)}
+    </div>
+    <nav className="project-queues" aria-label="میان‌بر اقدام‌های باز">
+      {actions.map(({state, count}) => <button key={state} className="theme" type="button"
+        aria-pressed={view === "tasks" && filter === state} onClick={() => selectQueue(state)}>
+        {labels[state]} <bdi>{fa.format(count)}</bdi>
+      </button>)}
+    </nav>
     <div className="chart-fields" aria-label="فیلترهای رجیستری">
       <label>نمایش
         <select aria-label="نمایش" value={view} onChange={event => {

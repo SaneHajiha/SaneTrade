@@ -833,6 +833,15 @@ def _historical_sheets(report: HistoricalReport) -> list[tuple[str, list[list[Ce
     metadata: list[list[Cell]] = [
         ["provenance", report.provenance],
         ["execution", report.execution],
+        [
+            "execution_from_utc",
+            report.execution_window.covered_from if report.execution_window else None,
+        ],
+        [
+            "execution_through_utc",
+            report.execution_window.covered_through if report.execution_window else None,
+        ],
+        ["execution_scope", report.execution_window.selection if report.execution_window else None],
         ["clock", report.clock],
         ["costs", report.costs],
         ["source_sha256", report.source_sha256],

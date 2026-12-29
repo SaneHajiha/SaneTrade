@@ -414,6 +414,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/data/periods": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Data Periods */
+        get: operations["data_periods_v1_data_periods_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/data/research-catalog": {
         parameters: {
             query?: never;
@@ -1267,6 +1284,41 @@ export interface components {
         AdvisoryRole: "evidence" | "owner" | "smc" | "technical" | "volatility" | "macro" | "news" | "gold" | "order_flow" | "bull" | "bear" | "quant" | "researcher" | "optimizer" | "risk_explainer" | "critic" | "judge" | "summary";
         /** Format: password */
         ApiKey: string;
+        /** ArchiveInventory */
+        ArchiveInventory: {
+            /** Canonical Configured */
+            canonical_configured: boolean;
+            /** Derived M1 Dates */
+            derived_m1_dates: string[];
+            /** Months */
+            months: components["schemas"]["ArchiveMonth"][];
+            /** Native H4 Dates */
+            native_h4_dates: string[];
+            /** Research Configured */
+            research_configured: boolean;
+        };
+        /** ArchiveMonth */
+        ArchiveMonth: {
+            /**
+             * Canonical Manifests
+             * @default 0
+             */
+            canonical_manifests: number;
+            /**
+             * H4 Days Indexed
+             * @default 0
+             */
+            h4_days_indexed: number;
+            /**
+             * M1 Days Indexed
+             * @default 0
+             */
+            m1_days_indexed: number;
+            /** Month */
+            month: number;
+            /** Year */
+            year: number;
+        };
         /** ArchiveShortCandidate */
         ArchiveShortCandidate: {
             /** Bos Ticks */
@@ -1759,6 +1811,8 @@ export interface components {
         DailyResearchCoverage: {
             /** Candles */
             candles?: number | null;
+            /** Closure Source */
+            closure_source?: string | null;
             /**
              * Day
              * Format: date
@@ -1770,7 +1824,7 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "AVAILABLE" | "MISSING" | "REJECTED";
+            status: "AVAILABLE" | "MISSING" | "REJECTED" | "MARKET_CLOSED";
         };
         /** @enum {string} */
         Dataset: "reviewed" | "xchief-h4-native" | "xchief-m1-derived";
@@ -1887,6 +1941,28 @@ export interface components {
              */
             start: string;
         };
+        /** HistoricalExecutionWindow */
+        HistoricalExecutionWindow: {
+            /**
+             * Covered From
+             * Format: date-time
+             */
+            covered_from: string;
+            /**
+             * Covered Through
+             * Format: date-time
+             */
+            covered_through: string;
+            /** Excluded H4 Bars */
+            excluded_h4_bars: number;
+            /** H4 Bars */
+            h4_bars: number;
+            /**
+             * Selection
+             * @enum {string}
+             */
+            selection: "FULL_DATES" | "REVIEWED_SUBWINDOW";
+        };
         /** HistoricalFrequency */
         HistoricalFrequency: {
             /**
@@ -1928,6 +2004,7 @@ export interface components {
              * @enum {string}
              */
             execution: "STRUCTURAL_ONLY" | "M1_CHECKED_BID_ASK";
+            execution_window?: components["schemas"]["HistoricalExecutionWindow"] | null;
             /** Gap Resets */
             gap_resets: number;
             /** H1 Bars */
@@ -4770,6 +4847,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    data_periods_v1_data_periods_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArchiveInventory"];
                 };
             };
         };

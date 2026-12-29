@@ -13,6 +13,7 @@ from packages.strategy_core.costs import ObservedQuote
 from packages.strategy_core.research_rules import ResearchRules, RuleCheck, evaluate_group
 from packages.strategy_core.signals import Signal
 from services.api.historical_study import (
+    ChunkedExecutionWitness,
     ExecutionMinute,
     ExecutionWitness,
     HistoricalStudy,
@@ -26,6 +27,7 @@ from services.api.historical_study import (
 from services.api.history_replay import HistoricalStep, trace
 from services.api.owner_chart import Candle
 from services.api.workspace import _owner_download
+from tools.pack_quote_chunks import pack
 
 START = datetime(2026, 3, 5, tzinfo=UTC)
 AT = START + timedelta(hours=60)
@@ -284,3 +286,78 @@ def test_native_m1_volume_preserves_ask_only_and_equal_timestamp_rows():
                 "ticks": [ticks[0].model_copy(update={"flags": None}), *ticks[1:]],
             }
         )
+
+
+def test_explicit_chunked_subwindow_keeps_results_inside_reviewed_quotes(tmp_path: Path) -> None:
+    day = tmp_path / "xchief-h4-native/XAUUSD.p/H4/2026-03-05"
+    day.mkdir(parents=True)
+    label = int(START.timestamp())
+    snapshot = json.dumps(
+        {
+            "provenance": "XCHIEF_NATIVE_H4",
+            "symbol": "XAUUSD.p",
+            "time_basis": "UNVERIFIED_DST",
+            "input_sha256": ["b" * 64],
+            "quality": "BROKER_H4_UNVERIFIED_DST",
+            "candles": [
+                {"time": label + 14400 * i, "open": 3400, "high": 3400, "low": 3400, "close": 3400}
+                for i in range(4)
+            ],
+        }
+    ).encode()
+    snapshot_hash = hashlib.sha256(snapshot).hexdigest()
+    (day / (snapshot_hash + ".json")).write_bytes(snapshot)
+    folder = tmp_path / "xchief-execution-reviewed" / f"{PARAMS.start}_{PARAMS.end}"
+    folder.mkdir(parents=True)
+    quote_file = tmp_path / "fixture.ndjson"
+    start = START + timedelta(hours=4)
+    start_micros = int(start.timestamp()) * 1_000_000
+    with quote_file.open("w", encoding="ascii") as stream:
+        for i in range(480):
+            stream.write(json.dumps([start_micros + i * 60_000_000, 340000, 340016, 2]) + "\n")
+    quote_hash = hashlib.sha256(quote_file.read_bytes()).hexdigest()
+    chunks = pack(quote_file, folder, quote_hash)
+    original = ChunkedExecutionWitness(
+        schema_version=3,
+        source="XCHIEF_XAUUSD_P_REVIEWED",
+        covered_from=start,
+        covered_through=start + timedelta(hours=8),
+        utc_offset_minutes=0,
+        evidence_sha256=quote_hash,
+        native_h4_sha256=[snapshot_hash],
+        tick_value_per_lot=Decimal(1),
+        minutes=[
+            ExecutionMinute(
+                opened_at=start + timedelta(minutes=i),
+                open_ticks=340000,
+                high_ticks=340000,
+                low_ticks=340000,
+                close_ticks=340000,
+                tick_volume=1,
+                quote_rows=1,
+            )
+            for i in range(480)
+        ],
+        chunks=chunks.chunks,
+        rollovers=[],
+    )
+
+    def save(witness):
+        for path in folder.glob("*.json"):
+            path.unlink()
+        data = witness.model_dump_json().encode()
+        (folder / (hashlib.sha256(data).hexdigest() + ".json")).write_bytes(data)
+
+    save(original)
+    with pytest.raises(ValueError, match="native H4 window"):
+        historical_study(tmp_path, uuid4(), RULES, PARAMS)
+    save(original.model_copy(update={"selection": "REVIEWED_SUBWINDOW"}))
+    report = historical_study(tmp_path, uuid4(), RULES, PARAMS)
+    assert report.provenance == "RESEARCH_UNVERIFIED"
+    assert report.execution_window is not None
+    assert report.execution_window.selection == "REVIEWED_SUBWINDOW"
+    assert report.execution_window.covered_from == start
+    assert report.execution_window.h4_bars == 2
+    assert report.execution_window.excluded_h4_bars == 2
+    assert report.h4_steps == 1 and report.tick_count == 480
+    assert all(not portfolio.trades for portfolio in report.portfolios)

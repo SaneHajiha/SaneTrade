@@ -9,6 +9,7 @@ from packages.data.timebase import utc
 
 type Frame = Literal["M1", "M15", "H1", "H4"]
 FRAMES: dict[Frame, int] = {"M1": 60, "M15": 900, "H1": 3600, "H4": 14_400}
+MT5_BID_CHANGED = 2
 
 
 @dataclass(frozen=True)
@@ -33,11 +34,21 @@ class QuoteTick:
     sequence: int
     bid_ticks: int
     ask_ticks: int
+    native_flags: int | None = None
 
     def __post_init__(self) -> None:
         if self.sequence < 0 or not 0 < self.bid_ticks <= self.ask_ticks:
             raise ValueError("Invalid source ordering or quote")
+        if self.native_flags is not None and not 0 <= self.native_flags <= 2**32 - 1:
+            raise ValueError("Invalid MT5 quote flags")
         object.__setattr__(self, "event_time", utc(self.event_time))
+
+    @property
+    def bar_volume(self) -> int:
+        """Flagged xChief quotes count Bid changes. Unflagged inputs count observations."""
+        if self.native_flags is None:
+            return 1
+        return int(bool(self.native_flags & MT5_BID_CHANGED))
 
 
 @dataclass(frozen=True)
@@ -101,8 +112,10 @@ def build_bars(
                 low_ticks=min(prior.low_ticks, bid),
                 close_ticks=bid,
                 close_spread_ticks=spread,
-                volume=prior.volume + 1,
+                volume=prior.volume + tick.bar_volume,
             )
         else:
-            result.append(AggregatedBar(opening, closing, offset, bid, bid, bid, bid, spread, 1))
+            result.append(
+                AggregatedBar(opening, closing, offset, bid, bid, bid, bid, spread, tick.bar_volume)
+            )
     return tuple(result)
