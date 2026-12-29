@@ -179,6 +179,7 @@ p[role=alert]{padding:.65rem .9rem;background:var(--danger-bg);color:var(--dange
 
 /* Overview */
 .overview{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(325px,1fr);gap:var(--gutter)}
+.market-snapshot{grid-column:1/-1}
 .sandbox .overview{grid-template-columns:1fr}
 .overview .market-cover{position:relative;overflow:hidden;isolation:isolate;color:#f1fffb;border-color:#1b4549;
   background:linear-gradient(114deg,#103c47,#0f2232 68%);display:flex;align-items:center;padding:clamp(22px,2.4vw,38px)}
