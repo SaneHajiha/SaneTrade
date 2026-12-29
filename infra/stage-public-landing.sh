@@ -46,7 +46,7 @@ http {
 }
 EOF
 nginx -t -c "$private/nginx.conf"
-nginx -c "$private/nginx.conf"
+nginx -c "$private/nginx.conf" 9>&-
 bash "$stage/check.sh" 18443
 redirect=$(curl --silent --show-error --max-time 8 \
     --resolve trade.sanehajiha.ir:18080:127.0.0.1 -o /dev/null -w '%{http_code} %{redirect_url}' \
