@@ -120,6 +120,7 @@ def fixed_counter_buy(
         "countertrend",
         candle.prices.close,
         box.midpoint,
+        box_bottom_ticks=Decimal(box.lower),
     )
 
 

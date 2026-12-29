@@ -23,6 +23,13 @@ type BodyId = Annotated[int, Field(strict=True, gt=0, le=2**31 - 1)]
 type Sender = Annotated[str, Field(pattern=r"^[0-9]{4,24}$")]
 type ProviderUser = Annotated[str, Field(pattern=r"^[!-~]{1,128}$")]
 type ApiKey = Annotated[SecretStr, Field(min_length=8, max_length=512)]
+type Purpose = Literal["sign_in", "verify_mobile", "recover_password"]
+APPROVED_BODY_IDS: dict[Purpose, int] = {
+    "sign_in": 635761,
+    "verify_mobile": 635762,
+    "recover_password": 635763,
+}
+
 type Delivery = Literal["sending", "accepted", "delivered", "failed", "unknown"]
 
 
@@ -42,6 +49,11 @@ class Templates(BaseModel):
     recover_password: BodyId | None = None
     security_alert: BodyId | None = None
     notification: BodyId | None = None
+
+
+def approved_template(templates: Templates, purpose: Purpose) -> int | None:
+    configured: int | None = getattr(templates, purpose)
+    return configured if configured == APPROVED_BODY_IDS[purpose] else None
 
 
 class RequestedUses(BaseModel):
@@ -88,6 +100,8 @@ class ConsoleSettings(BaseModel):
     test_enabled: bool = False
     test_daily_limit: int = TEST_LIMIT
     external_writes: bool = False
+    approved_templates: dict[Purpose, int] = Field(default_factory=lambda: APPROVED_BODY_IDS.copy())
+    enabled_uses: dict[Purpose, bool] = Field(default_factory=dict)
 
 
 class SmsAttempt(BaseModel):
@@ -167,13 +181,21 @@ class SmsStore:
                 raise SmsConflict("sms_api_key_invalid")
             if (
                 body.test_enabled
-                and not (body.sender or body.templates.test)
-                or body.requested.sign_in
+                or body.requested.notifications
+                or body.templates.test is not None
+                or body.templates.security_alert is not None
+                or body.templates.notification is not None
+                or any(
+                    getattr(body.templates, purpose) not in (None, approved)
+                    for purpose, approved in APPROVED_BODY_IDS.items()
+                )
+            ):
+                raise SmsConflict("sms_unapproved_template_or_use")
+            if (
+                body.requested.sign_in
                 and not (body.templates.sign_in and body.templates.verify_mobile)
                 or body.requested.recover_password
                 and not body.templates.recover_password
-                or body.requested.notifications
-                and not body.templates.notification
             ):
                 raise SmsConflict("sms_template_or_sender_required")
             stored = StoredSettings(

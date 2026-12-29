@@ -55,19 +55,23 @@ def test_mobile_enrollment_requires_flags_session_totp_and_a_single_use_code(
     fixture = StoredSettings(
         username="fake-provider",
         api_key=secrets.token_urlsafe(24),
-        templates=Templates(verify_mobile=1, security_alert=2, sign_in=3, recover_password=4),
+        templates=Templates(
+            verify_mobile=635762, security_alert=635764, sign_in=635761, recover_password=635763
+        ),
         requested=RequestedUses(notifications=True, sign_in=True, recover_password=True),
     )
     monkeypatch.setattr(sms_mobile, "_current", lambda _: (1, fixture))
     monkeypatch.setattr(sms_signin, "_current", lambda _: (1, fixture))
     captured: list[str] = []
+    templates: list[int] = []
 
     class FakeProvider:
         def __init__(self, *values: object):
             pass
 
         def send_pattern(self, mobile: str, body_id: int, parameters: tuple[str, ...]) -> Receipt:
-            assert mobile == "+989123456789" and body_id in {1, 2, 3, 4}
+            assert mobile == "+989123456789" and len(parameters) == 1 and parameters[0].isdigit()
+            templates.append(body_id)
             captured.extend(parameters)
             return Receipt(1)
 
@@ -150,7 +154,7 @@ def test_mobile_enrollment_requires_flags_session_totp_and_a_single_use_code(
                 "new_password": replacement,
             },
         )
-        assert changed.status_code == 204 and captured[-1] == "تغییر رمز عبور"
+        assert changed.status_code == 204 and templates == [635762, 635761, 635763]
         assert client.get("/v1/auth/mobile").status_code == 403
         now[0] += 30
         assert (

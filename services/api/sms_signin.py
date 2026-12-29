@@ -7,7 +7,6 @@ from typing import Literal
 from cryptography.exceptions import InvalidTag
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import Field, SecretStr
-from starlette.background import BackgroundTask
 
 from services.api.accounts import Input, LoginName, OneTimeCode, Password
 from services.api.auth import LoginResult, password_verifier
@@ -15,8 +14,8 @@ from services.api.managed_auth import SESSION_SECONDS, Accounts, digest
 from services.api.settings import Settings
 from services.api.sms_admin import _current, _operation
 from services.api.sms_challenges import OtpThrottled
-from services.api.sms_console import StoredSettings
-from services.api.sms_mobile import Started, mobile_otp, send_password_change_alert
+from services.api.sms_console import StoredSettings, approved_template
+from services.api.sms_mobile import Started, mobile_otp
 from services.api.sms_provider import MeliPayamak, SmsError
 
 BASE = "/v1/auth/sms"
@@ -54,13 +53,13 @@ def _enabled(config: Settings, state: StoredSettings | None, flow: Flow) -> int 
     if not config.sms_external_writes_enabled or state is None:
         return None
     if flow == "sign_in" and config.sms_sign_in_enabled and state.requested.sign_in:
-        return state.templates.sign_in
+        return approved_template(state.templates, "sign_in")
     if (
         flow == "recover_password"
         and config.sms_password_recovery_enabled
         and state.requested.recover_password
     ):
-        return state.templates.recover_password
+        return approved_template(state.templates, "recover_password")
     return None
 
 
@@ -220,7 +219,6 @@ def finish(
         return Response(
             status_code=204,
             headers={"Cache-Control": "no-store"},
-            background=BackgroundTask(send_password_change_alert, config, accounts, body.login),
         )
     response.headers["Cache-Control"] = "no-store"
     if config.production_sessions:

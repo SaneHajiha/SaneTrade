@@ -5,7 +5,6 @@ import sqlite3
 from time import time
 from typing import NamedTuple
 
-from cryptography.exceptions import InvalidTag
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import Field, SecretStr
 
@@ -14,7 +13,7 @@ from services.api.managed_auth import Accounts, digest, private_state_key
 from services.api.settings import Settings
 from services.api.sms_admin import _current, _operation
 from services.api.sms_challenges import OtpChallenges, OtpThrottled
-from services.api.sms_console import StoredSettings
+from services.api.sms_console import StoredSettings, approved_template
 from services.api.sms_provider import MeliPayamak, SmsError, ir_mobile
 
 BASE = "/v1/auth/mobile"
@@ -64,7 +63,8 @@ def _service(request: Request, response: Response) -> Service:
         raise HTTPException(404, "mobile_verification_disabled")
     with _operation():
         _, state = _current(config)
-    if state is None or state.templates.verify_mobile is None:
+    template = approved_template(state.templates, "verify_mobile") if state else None
+    if state is None or template is None:
         raise HTTPException(503, "mobile_template_unavailable")
     otp = mobile_otp(accounts)
     with accounts.db() as db:
@@ -75,7 +75,7 @@ def _service(request: Request, response: Response) -> Service:
             CREATE TABLE IF NOT EXISTS member_mobile_delivery(
                 login TEXT PRIMARY KEY REFERENCES member(login), challenge TEXT NOT NULL);
         """)
-    return Service(accounts, principal[0], digest(token), state, state.templates.verify_mobile, otp)
+    return Service(accounts, principal[0], digest(token), state, template, otp)
 
 
 def mobile_otp(accounts: Accounts) -> OtpChallenges:
@@ -192,40 +192,3 @@ def confirm(body: Confirmation, request: Request, response: Response) -> MobileS
         db.execute("DELETE FROM member_mobile_delivery WHERE login=?", (service.login,))
         service.accounts.record(db, service.login, service.login, "mobile_verified")
     return MobileStatus(verified=True)
-
-
-def send_password_change_alert(config: Settings, accounts: Accounts, login: str) -> None:
-    if not (config.sms_security_alerts_enabled and config.sms_external_writes_enabled):
-        return
-    try:
-        _, state = _current(config)
-        if (
-            state is None
-            or not state.requested.notifications
-            or state.templates.security_alert is None
-        ):
-            return
-        now = int(time())
-        with accounts.db(write=True) as db:
-            row = db.execute(
-                "SELECT sealed FROM member_mobile JOIN member USING(login) "
-                "WHERE login=? AND enabled AND NOT deleted",
-                (login,),
-            ).fetchone()
-            sent = db.execute(
-                "SELECT 1 FROM member_audit WHERE login=? AND event='sms_security_alert_attempt' "
-                "AND at>? LIMIT 1",
-                (login, now - 3600),
-            ).fetchone()
-            if not row or sent:
-                return
-            sealed = row["sealed"]
-            aad = f"sanetrade.sms.mobile:{login}".encode()
-            number = accounts.cipher.decrypt(sealed[:12], sealed[12:], aad).decode()
-            accounts.record(db, login, login, "sms_security_alert_attempt")
-        MeliPayamak(state.username, state.api_key).send_pattern(
-            number, state.templates.security_alert, ("تغییر رمز عبور",)
-        )
-    except (InvalidTag, OSError, SmsError, ValueError, sqlite3.Error):
-        # A provider or private-store failure cannot change the completed password reset.
-        return

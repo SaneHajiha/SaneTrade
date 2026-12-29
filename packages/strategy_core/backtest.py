@@ -10,7 +10,14 @@ from typing import Literal
 
 from packages.data.timebase import utc
 from packages.strategy_core.costs import ObservedQuote, Rollover, Scenario, estimate_cost
-from packages.strategy_core.signals import ExitPlan, Signal, plan_exits
+from packages.strategy_core.signals import (
+    FIXED_STOP_PRICE_V1,
+    FIXED_TARGET_PRICE_V1,
+    ExitPlan,
+    FixedPolicy,
+    Signal,
+    plan_exits,
+)
 from packages.strategy_core.signals import Portfolio as Portfolio
 
 type ExitReason = Literal["STOP", "TARGET", "OTHER_EXIT", "AMBIGUOUS", "OPEN", "BUSY", "UNFILLED"]
@@ -282,7 +289,8 @@ def tick_backtest(
     rollovers: tuple[RolloverEvent, ...],
     observed_through: datetime | None = None,
     rule_exits: dict[str, datetime] | None = None,
-    fixed_policy: Literal["LEGACY_SYNTHETIC", "OWNER_CANDIDATE"] = "LEGACY_SYNTHETIC",
+    fixed_policy: FixedPolicy = "LEGACY_SYNTHETIC",
+    fixed_distances: tuple[Decimal, Decimal] = (FIXED_STOP_PRICE_V1, FIXED_TARGET_PRICE_V1),
     fixed_spread_ticks: int | None = None,
 ) -> tuple[ReplayTrade, ...]:
     """Run separate portfolios with gross executable excursions through each observed exit."""
@@ -306,7 +314,7 @@ def tick_backtest(
     lots = account.lots if venue is None else venue.volume(account.lots)
     closed: dict[Portfolio, datetime | None] = {}
     results: list[ReplayTrade] = []
-    owner_study = fixed_policy == "OWNER_CANDIDATE" and atr_reward_multiple == Decimal(2)
+    owner_study = fixed_policy != "LEGACY_SYNTHETIC" and atr_reward_multiple == Decimal(2)
     owner_portfolios: tuple[Portfolio, ...] = ("FIXED", "ATR_A", "ATR_B")
 
     def executable_quote(index: int) -> ObservedQuote:
@@ -357,6 +365,7 @@ def tick_backtest(
             atr_ticks=entry_atr_ticks.get(signal.breakout_id),
             atr_reward_multiple=atr_reward_multiple,
             fixed_policy=fixed_policy,
+            fixed_distances=fixed_distances,
         )
         plans = {plan.portfolio: plan for plan in variants}
         for portfolio in owner_portfolios if owner_study else tuple(plans):
@@ -386,7 +395,7 @@ def tick_backtest(
             # Compare protection to the immediately executable Bid (long) or Ask (short).
             exit_side = _fill(signal.side, False, entry, scenario, slippage=False)
             checked = plan if venue is None else _venue_plan(plan, exit_side, venue)
-            if fixed_policy == "OWNER_CANDIDATE" and not (
+            if fixed_policy != "LEGACY_SYNTHETIC" and not (
                 plan.stop_ticks < exit_side < plan.target_ticks
                 if plan.signal.side == "LONG"
                 else plan.target_ticks < exit_side < plan.stop_ticks

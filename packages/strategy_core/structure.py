@@ -15,6 +15,7 @@ from packages.strategy_core.runs import Direction, RunConfirmed, RunPolicy, RunS
 type Status = Literal["TEMP", "CONFIRMED", "SUPERSEDED", "INVALIDATED", "EXPIRED"]
 type GapPolicy = Literal["count_as_bos", "require_body_cross", "ignore"]
 type MitigationMode = Literal["touch", "wick", "close"]
+type PriorRangeResolver = Callable[[RunConfirmed], tuple[RunConfirmed | None, PriorRange | None]]
 type BoundaryKernel = Callable[[int, int, int, int, int, int, bool], tuple[bool, ...]]
 
 
@@ -135,6 +136,8 @@ def step_structure(
     *,
     atr_ticks: Decimal | None,
     prior_range: PriorRange | None = None,
+    pre_run_range_for: PriorRangeResolver | None = None,
+    trace_box_wait: bool = False,
     kernel: BoundaryKernel = boundary_flags,
 ) -> tuple[StructureState, tuple[StructureEvent, ...]]:
     state = prior
@@ -196,17 +199,25 @@ def step_structure(
     for run in confirmations:
         emit("RUN_CONFIRMED", 2, run.direction)
         opposite = state.last_up if run.direction == "DOWN" else state.last_down
+        geometry = policy.geometry
+        anchor_range = prior_range
+        if geometry == "G2b" and pre_run_range_for is not None:
+            opposite, anchor_range = pre_run_range_for(run)
+            if opposite is not None:
+                geometry = "G2"
         box = build_box(
             run,
-            policy.geometry,
+            geometry,
             last_opposite=opposite,
-            pre_run_range=prior_range,
+            pre_run_range=anchor_range,
             atr_ticks=atr_ticks,
             min_height_atr=policy.min_height_atr,
             max_height_atr=policy.max_height_atr,
         )
         if isinstance(box, Box):
             state = replace(state, pending=Candidate(run.direction, box))
+        elif trace_box_wait:
+            emit(f"BOX_WAIT_{box.reason}", 2, run.direction)
         state = (
             replace(state, last_up=run) if run.direction == "UP" else replace(state, last_down=run)
         )

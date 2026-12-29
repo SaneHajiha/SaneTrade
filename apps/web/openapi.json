@@ -1313,9 +1313,29 @@
       },
       "ConsoleSettings": {
         "properties": {
+          "approved_templates": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "propertyNames": {
+              "$ref": "#/components/schemas/Purpose"
+            },
+            "title": "Approved Templates",
+            "type": "object"
+          },
           "available": {
             "title": "Available",
             "type": "boolean"
+          },
+          "enabled_uses": {
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "propertyNames": {
+              "$ref": "#/components/schemas/Purpose"
+            },
+            "title": "Enabled Uses",
+            "type": "object"
           },
           "external_writes": {
             "default": false,
@@ -1885,6 +1905,15 @@
           "NO_QUOTE",
           "ATR_UNAVAILABLE",
           "INVALID_EXIT_PLAN"
+        ],
+        "type": "string"
+      },
+      "Geometry": {
+        "enum": [
+          "G1",
+          "G2",
+          "G2b",
+          "G3"
         ],
         "type": "string"
       },
@@ -2588,15 +2617,48 @@
             "title": "Entry Window Seconds",
             "type": "integer"
           },
-          "geometry": {
-            "default": "G1",
+          "fixed_semantics": {
+            "default": "LEGACY_PIP_V1",
             "enum": [
-              "G1",
-              "G2",
-              "G3"
+              "LEGACY_PIP_V1",
+              "ABSOLUTE_PRICE_V1"
             ],
-            "title": "Geometry",
+            "title": "Fixed Semantics",
             "type": "string"
+          },
+          "fixed_stop_price": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 10000.0,
+                "multipleOf": 0.01,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "default": "20",
+            "title": "Fixed Stop Price"
+          },
+          "fixed_target_price": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 10000.0,
+                "multipleOf": 0.01,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "default": "40",
+            "title": "Fixed Target Price"
+          },
+          "geometry": {
+            "$ref": "#/components/schemas/Geometry",
+            "default": "G1"
           },
           "inside_ref": {
             "default": "immediate_prev",
@@ -2776,15 +2838,28 @@
             "title": "Entry Window Seconds",
             "type": "integer"
           },
-          "geometry": {
-            "default": "G1",
+          "fixed_semantics": {
+            "default": "LEGACY_PIP_V1",
             "enum": [
-              "G1",
-              "G2",
-              "G3"
+              "LEGACY_PIP_V1",
+              "ABSOLUTE_PRICE_V1"
             ],
-            "title": "Geometry",
+            "title": "Fixed Semantics",
             "type": "string"
+          },
+          "fixed_stop_price": {
+            "default": "20",
+            "title": "Fixed Stop Price",
+            "type": "string"
+          },
+          "fixed_target_price": {
+            "default": "40",
+            "title": "Fixed Target Price",
+            "type": "string"
+          },
+          "geometry": {
+            "$ref": "#/components/schemas/Geometry",
+            "default": "G1"
           },
           "inside_ref": {
             "default": "immediate_prev",
@@ -5320,6 +5395,14 @@
         ],
         "title": "Publication",
         "type": "object"
+      },
+      "Purpose": {
+        "enum": [
+          "sign_in",
+          "verify_mobile",
+          "recover_password"
+        ],
+        "type": "string"
       },
       "QueueHealth": {
         "properties": {

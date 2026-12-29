@@ -80,6 +80,8 @@ export function OwnerArchiveShortScan({ token }: { token: string }) {
     <form className="chart-fields" onSubmit={submit}>
       <label>آغاز آرشیو H4<input name="start" type="date" required /></label>
       <label>پایان آرشیو H4<input name="end" type="date" required /></label>
+      <label>فاصلهٔ حد ضرر ثابت (واحد قیمت XAUUSD)<input name="fixed_stop_price" type="number" min={0.01} max={10000} step={0.01} defaultValue={20} required /></label>
+      <label>فاصلهٔ حد سود فروش ثابت (واحد قیمت XAUUSD)<input name="fixed_target_price" type="number" min={0.01} max={10000} step={0.01} defaultValue={40} required /></label>
       <label>تعداد کندل حرکت H4<input name="count" type="number" defaultValue={5} min={2} max={15} required /></label>
       <button type="submit" disabled={busy}>{busy ? "در حال خواندن…" : "بررسی فرصت‌های فروش"}</button>
     </form>
@@ -194,8 +196,11 @@ export function HistoricalBacktestForm({ versions, busy, token, onRun }: {
       start: String(form.get("start")), end: String(form.get("end")),
       capital: String(form.get("capital")), lots: String(form.get("lots")),
       run_count: Number(form.get("run_count")), spread_ticks: Number(form.get("spread")),
+      fixed_semantics: "ABSOLUTE_PRICE_V1",
+      fixed_stop_price: String(form.get("fixed_stop_price")),
+      fixed_target_price: String(form.get("fixed_target_price")),
       run_variant: form.get("run_variant") === "B" ? "B" : "A",
-      geometry: form.get("geometry") === "G3" ? "G3" : form.get("geometry") === "G2" ? "G2" : "G1",
+      geometry: form.get("geometry") === "G2b" ? "G2b" : form.get("geometry") === "G3" ? "G3" : form.get("geometry") === "G2" ? "G2" : "G1",
       run_max_span: form.get("run_max_span") ? Number(form.get("run_max_span")) : null,
       inside_ref: form.get("inside_ref") === "last_counted" ? "last_counted" : "immediate_prev",
       inside_strict: form.get("inside_strict") === "on",
@@ -236,12 +241,15 @@ export function HistoricalBacktestForm({ versions, busy, token, onRun }: {
       </div>}
       <label>سرمایهٔ پژوهشی USD<input name="capital" type="number" min={0.01} max={10000000} step={0.01} required /></label>
       <label>حجم پژوهشی (لات)<input name="lots" type="number" min={0.01} max={0.1} step={0.01} defaultValue={0.01} required /></label>
+      <label>فاصلهٔ حد ضرر ثابت (واحد قیمت XAUUSD)<input name="fixed_stop_price" type="number" min={0.01} max={10000} step={0.01} defaultValue={20} required /></label>
+      <label>فاصلهٔ حد سود فروش ثابت (واحد قیمت XAUUSD)<input name="fixed_target_price" type="number" min={0.01} max={10000} step={0.01} defaultValue={40} required /></label>
       <label>تعداد کندل حرکت H4<input name="run_count" type="number" min={2} max={15} required /></label>
       <label>روش شمارش پژوهشی<select name="run_variant">
         <option value="A">A · شمارش سخت‌گیرانه</option><option value="B">B · عبور از کندل نامنطبق</option>
       </select></label>
       <label>هندسهٔ پژوهشی باکس<select name="geometry">
         <option value="G1">G1 · سایه</option><option value="G2">G2 · سوئینگ مخالف تأییدشده</option><option value="G3">G3 · بدنه</option>
+        <option value="G2b">G2b · سوئینگ مخالف با جایگزین پیش از حرکت</option>
       </select></label>
       <label>سقف طول حرکت (اختیاری)<input name="run_max_span" type="number" min={2} max={128} /></label>
       <label>نسبت بدنهٔ دوجی<input name="doji_body_ratio" type="number" min={0} max={1} step={0.01} defaultValue={0.1} required /></label>
@@ -423,6 +431,9 @@ export function OwnerBacktestResult({ report }: { report: Report }) {
     <h3>نتیجهٔ بک‌تست سه‌پرتفویی</h3>
     <button className="owner-study-print-control" type="button" onClick={printReport}>چاپ یا ذخیرهٔ PDF</button>
     <p>{historical ? "تاریخچهٔ بومی xChief" : "دادهٔ مصنوعی"} · {historical && report.costs === "DATED_XCHIEF_COMMISSION" ? "کمیسیون مستند · لغزش فرضی" : "هزینهٔ فرضی"} · سرمایه <bdi>{show(report.parameters.capital)}</bdi> USD</p>
+    {historical && <p>{report.parameters.fixed_semantics === "ABSOLUTE_PRICE_V1"
+      ? "حدهای ثابت بر حسب واحد قیمت XAUUSD محاسبه شده‌اند."
+      : "اجرای پژوهشی قدیمی با واحد پیپ. برای مقایسهٔ قیمت مطلق اجرای جدید لازم است."}</p>}
     {historical && <><HistoricalExecutionChart report={report} /><HistoricalCandidates report={report} /></>}
     {report.portfolios.length > 0 && <div className="scroll-table"><table>
       <thead><tr><th>پرتفوی</th><th>بسته</th><th>برد</th><th>باخت</th><th>درصد برد</th>

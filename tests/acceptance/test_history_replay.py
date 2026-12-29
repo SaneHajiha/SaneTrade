@@ -7,7 +7,8 @@ import pytest
 from pydantic import ValidationError
 
 from packages.strategy_core.research_rules import ResearchRules
-from services.api.history_replay import HistoryRequest, history, price
+from services.api.history_replay import HistoryRequest, history, price, trace
+from services.api.owner_chart import Candle
 from tools.export_research_charts import export
 
 KEY = UUID(int=7)
@@ -69,3 +70,25 @@ def test_synthetic_bad_grid_and_corruption(tmp_path):
     file.write_bytes(file.read_bytes() + b" ")
     with pytest.raises(ValueError, match="identity"):
         history(tmp_path, KEY, rules, BODY)
+
+
+def test_g2b_fallback_uses_only_the_contiguous_prefix_before_the_run(tmp_path):
+    rules = scenario(tmp_path)
+    rows = [
+        (15, 20, 6, 15),  # pre-run anchor
+        (14, 21, 9, 10),
+        (11, 30, 7, 8),  # wider wick during the run cannot anchor the box
+        (7.5, 9, 5, 6),  # strict BOS
+        (6, 22, 5, 6),
+    ]
+    series = [
+        Candle(time=DAY + index * 14400, open=o, high=h, low=low, close=c)
+        for index, (o, h, low, c) in enumerate(rows)
+    ]
+    fallback, _, _ = trace(series, "H4", rules, 2, geometry="G2b", trace_box_wait=True)
+    strict, _, _ = trace(series, "H4", rules, 2, geometry="G2", trace_box_wait=True)
+    assert "BOX_WAIT_ANCHOR_UNAVAILABLE" in strict[2].events
+    assert "BOS" in fallback[3].events
+    assert fallback[3].upper_ticks == 2000
+    prefix, _, _ = trace(series[:-1], "H4", rules, 2, geometry="G2b")
+    assert prefix == fallback[:3]

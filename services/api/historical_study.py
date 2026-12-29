@@ -19,6 +19,7 @@ from packages.data.timebase import EventTimes, utc
 from packages.strategy_core.atr import ClosedRange
 from packages.strategy_core.backtest import ResearchAccount, RolloverEvent, tick_backtest
 from packages.strategy_core.costs import ObservedQuote, Rollover, Scenario
+from packages.strategy_core.geometry import Geometry
 from packages.strategy_core.owner_portfolios import VARIANTS
 from packages.strategy_core.owner_research_signals import (
     ClosedCandle,
@@ -28,7 +29,7 @@ from packages.strategy_core.owner_research_signals import (
     fixed_counter_buy,
 )
 from packages.strategy_core.research_rules import ResearchRules, StrictModel, TickCount
-from packages.strategy_core.signals import Signal
+from packages.strategy_core.signals import FIXED_STOP_PRICE_V1, FIXED_TARGET_PRICE_V1, Signal
 from services.api.data_center import research_range
 from services.api.history_replay import HistoricalStep, collect, price, trace
 from services.api.owner_chart import PERIODS, Candle
@@ -51,8 +52,13 @@ type CandidateStatus = Literal[
 class HistoricalStudy(OwnerStudy):
     end: date = Field(ge=date(2000, 1, 1), le=date(2090, 1, 1))
     run_count: int = Field(strict=True, ge=2, le=15)
+    fixed_semantics: Literal["LEGACY_PIP_V1", "ABSOLUTE_PRICE_V1"] = "LEGACY_PIP_V1"
+    fixed_stop_price: Decimal = Field(default=FIXED_STOP_PRICE_V1, gt=0, le=10000, multiple_of=0.01)
+    fixed_target_price: Decimal = Field(
+        default=FIXED_TARGET_PRICE_V1, gt=0, le=10000, multiple_of=0.01
+    )
     run_variant: Literal["A", "B"] = "A"
-    geometry: Literal["G1", "G2", "G3"] = "G1"
+    geometry: Geometry = "G1"
     run_max_span: int | None = Field(default=None, strict=True, ge=2, le=128)
     inside_ref: Literal["immediate_prev", "last_counted"] = "immediate_prev"
     inside_strict: bool = True
@@ -64,6 +70,10 @@ class HistoricalStudy(OwnerStudy):
 
     @model_validator(mode="after")
     def bounded(self) -> Self:
+        if self.fixed_semantics == "LEGACY_PIP_V1" and (
+            self.fixed_stop_price != 20 or self.fixed_target_price != 40
+        ):
+            raise ValueError("Price distances require ABSOLUTE_PRICE_V1")
         if self.run_max_span is not None and self.run_max_span < self.run_count:
             raise ValueError("Run span must accommodate the configured count")
         if not 0 <= (self.end - self.start).days < 366:
@@ -671,7 +681,12 @@ def _portfolios(
         ),
         observed_through=witness.covered_through,
         rule_exits=rules_exits,
-        fixed_policy="OWNER_CANDIDATE",
+        fixed_policy=(
+            "OWNER_ABSOLUTE_V1"
+            if params.fixed_semantics == "ABSOLUTE_PRICE_V1"
+            else "OWNER_CANDIDATE"
+        ),
+        fixed_distances=(params.fixed_stop_price, params.fixed_target_price),
         fixed_spread_ticks=params.spread_ticks if params.spread_basis == "FIXED_SCENARIO" else None,
     )
     sides = {row.breakout_id: row.side for row in signals}
@@ -718,6 +733,7 @@ def historical_study(
         evaluation_from_label=boundary,
         run_variant=params.run_variant,
         geometry=params.geometry,
+        trace_box_wait=True,
         run_max_span=params.run_max_span,
         inside_ref=params.inside_ref,
         inside_strict=params.inside_strict,
@@ -787,6 +803,9 @@ def historical_study(
         name
         for name, value in (
             ("commission_basis", "SCENARIO"),
+            ("fixed_semantics", "LEGACY_PIP_V1"),
+            ("fixed_stop_price", Decimal(20)),
+            ("fixed_target_price", Decimal(40)),
             ("run_variant", "A"),
             ("geometry", "G1"),
             ("run_max_span", None),

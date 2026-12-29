@@ -1852,8 +1852,16 @@ export interface components {
         };
         /** ConsoleSettings */
         ConsoleSettings: {
+            /** Approved Templates */
+            approved_templates?: {
+                [key: string]: number;
+            };
             /** Available */
             available: boolean;
+            /** Enabled Uses */
+            enabled_uses?: {
+                [key: string]: boolean;
+            };
             /**
              * External Writes
              * @default false
@@ -2053,6 +2061,8 @@ export interface components {
         };
         /** @enum {string} */
         FillRejection: "ENTRY_EXPIRED" | "ENTRY_DEVIATION" | "VOLUME" | "MARGIN" | "STOP_DISTANCE" | "NO_QUOTE" | "ATR_UNAVAILABLE" | "INVALID_EXIT_PLAN";
+        /** @enum {string} */
+        Geometry: "G1" | "G2" | "G2b" | "G3";
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -2332,11 +2342,23 @@ export interface components {
             /** Entry Window Seconds */
             entry_window_seconds: number;
             /**
-             * Geometry
-             * @default G1
+             * Fixed Semantics
+             * @default LEGACY_PIP_V1
              * @enum {string}
              */
-            geometry: "G1" | "G2" | "G3";
+            fixed_semantics: "LEGACY_PIP_V1" | "ABSOLUTE_PRICE_V1";
+            /**
+             * Fixed Stop Price
+             * @default 20
+             */
+            fixed_stop_price: number | string;
+            /**
+             * Fixed Target Price
+             * @default 40
+             */
+            fixed_target_price: number | string;
+            /** @default G1 */
+            geometry: components["schemas"]["Geometry"];
             /**
              * Inside Ref
              * @default immediate_prev
@@ -2440,11 +2462,23 @@ export interface components {
             /** Entry Window Seconds */
             entry_window_seconds: number;
             /**
-             * Geometry
-             * @default G1
+             * Fixed Semantics
+             * @default LEGACY_PIP_V1
              * @enum {string}
              */
-            geometry: "G1" | "G2" | "G3";
+            fixed_semantics: "LEGACY_PIP_V1" | "ABSOLUTE_PRICE_V1";
+            /**
+             * Fixed Stop Price
+             * @default 20
+             */
+            fixed_stop_price: string;
+            /**
+             * Fixed Target Price
+             * @default 40
+             */
+            fixed_target_price: string;
+            /** @default G1 */
+            geometry: components["schemas"]["Geometry"];
             /**
              * Inside Ref
              * @default immediate_prev
@@ -3395,6 +3429,8 @@ export interface components {
             /** Recipients */
             recipients?: string[] | null;
         };
+        /** @enum {string} */
+        Purpose: "sign_in" | "verify_mobile" | "recover_password";
         /** QueueHealth */
         QueueHealth: {
             /** Due */
