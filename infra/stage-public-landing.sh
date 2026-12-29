@@ -7,7 +7,6 @@ source_dir=$(cd -- "$2" && pwd)
 stage="/var/www/sanetrade-landing/releases/$revision"
 active=/etc/nginx/sites-available/sanetrade-production
 private=/run/sanetrade-landing-preflight
-include='    include /var/www/sanetrade-landing/current/locations.conf;'
 
 exec 9>/run/lock/sanetrade-landing.lock
 flock -n 9
@@ -27,13 +26,14 @@ if [[ -s "$private/nginx.pid" ]]; then
     test ! -e "$private/nginx.pid"
 fi
 sed "s|/var/www/sanetrade-landing/current|$stage|g" "$stage/locations.conf" > "$private/locations.conf"
-sed -e '\|/var/www/sanetrade-landing/current/locations.conf|d' \
-    -e "\|^    location = /v1/auth/login {|i\$include" \
-    -e 's/    listen 80;/    listen 127.0.0.1:18080;/' \
+awk -v include="    include $private/locations.conf;" '
+    /include \/var\/www\/sanetrade-landing\/current\/locations.conf;/ { next }
+    /^    location = \/v1\/auth\/login \{/ { print include }
+    { print }
+' "$active" | sed -e 's/    listen 80;/    listen 127.0.0.1:18080;/' \
     -e 's/    listen 443 ssl;/    listen 127.0.0.1:18443 ssl;/' \
-    -e "s|/var/www/sanetrade-landing/current/locations.conf|$private/locations.conf|" \
     -e "s|/var/log/nginx/sanetrade-access.log|$private/access.log|" \
-    "$active" > "$private/site.conf"
+    > "$private/site.conf"
 test "$(grep -cF "include $private/locations.conf;" "$private/site.conf")" = 1
 cat > "$private/nginx.conf" <<EOF
 pid $private/nginx.pid;

@@ -9,7 +9,7 @@ active=/etc/nginx/sites-available/sanetrade-production
 include='    include /var/www/sanetrade-landing/current/locations.conf;'
 private=/run/sanetrade-landing-preflight
 [[ -f "$stage/locations.conf" && -f "$stage/check.sh" ]]
-grep -qF "$stage/locations.conf" "$private/site.conf"
+grep -qF "root $stage;" "$private/locations.conf"
 bash "$stage/check.sh" 18443
 
 exec 9>/run/lock/sanetrade-landing.lock
@@ -47,11 +47,12 @@ rollback_on_error() {
 }
 trap rollback_on_error EXIT
 
-if grep -qFx "$include" "$active"; then
-    cp --preserve=mode,ownership -- "$active" "$candidate"
-else
-    cp --preserve=mode,ownership -- "$active" "$candidate"
-    sed "\|^    location = /v1/auth/login {|i\$include" "$active" > "$candidate"
+cp --preserve=mode,ownership -- "$active" "$candidate"
+if ! grep -qFx "$include" "$active"; then
+    awk -v include="$include" '
+        /^    location = \/v1\/auth\/login \{/ { print include }
+        { print }
+    ' "$active" > "$candidate"
 fi
 test "$(grep -cFx "$include" "$candidate")" = 1
 ln -s -- "$stage" "$next"
@@ -59,6 +60,6 @@ mv -Tf -- "$next" "$base/current"
 mv -Tf -- "$candidate" "$active"
 nginx -t
 systemctl reload nginx
-bash "$stage/check.sh"
+bash "$stage/check.sh" 443
 trap - EXIT
 printf 'PUBLIC_LANDING_ACTIVE %s\nBackup %s\n' "$revision" "$backup"
