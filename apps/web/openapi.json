@@ -2996,6 +2996,62 @@
         ],
         "type": "string"
       },
+      "MarketSnapshot": {
+        "properties": {
+          "atr14_sma_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Atr14 Sma Usd"
+          },
+          "close_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Close Usd"
+          },
+          "consecutive_bars": {
+            "default": 0,
+            "title": "Consecutive Bars",
+            "type": "integer"
+          },
+          "last_bar_label_s": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Bar Label S"
+          },
+          "source": {
+            "const": "XCHIEF_NATIVE_H4",
+            "default": "XCHIEF_NATIVE_H4",
+            "title": "Source",
+            "type": "string"
+          },
+          "time_basis": {
+            "const": "UNVERIFIED_DST",
+            "default": "UNVERIFIED_DST",
+            "title": "Time Basis",
+            "type": "string"
+          }
+        },
+        "title": "MarketSnapshot",
+        "type": "object"
+      },
       "MemberSession": {
         "properties": {
           "created_at": {
@@ -9295,6 +9351,24 @@
           }
         },
         "summary": "Archive Coverage"
+      }
+    },
+    "/v1/workspace/market-snapshot": {
+      "get": {
+        "operationId": "archive_market_snapshot_v1_workspace_market_snapshot_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MarketSnapshot"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Archive Market Snapshot"
       }
     },
     "/v1/workspace/notifications": {

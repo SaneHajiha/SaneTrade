@@ -47,6 +47,7 @@ from services.api.historical_study import (
 )
 from services.api.history_replay import HistoryReport, HistoryRequest, history
 from services.api.managed_auth import Permission
+from services.api.market_snapshot import MarketSnapshot, market_snapshot
 from services.api.owner_chart import ChartSnapshot, Dataset, Frame, chart
 from services.api.owner_fixtures import OwnerFixture, ReviewedFixture, list_fixtures, save_fixture
 from services.api.owner_study import OwnerStudy, OwnerStudyReport, execute_owner_study
@@ -643,6 +644,18 @@ def historical_report(request: Request, key: UUID) -> HistoricalReport:
         if run.status != "done" or run.sampler != "historical_research":
             raise HTTPException(409, "run_result_unavailable")
         return _historical_report(conn, key)
+
+
+@router.get("/market-snapshot", response_model=MarketSnapshot)
+def archive_market_snapshot(request: Request) -> MarketSnapshot:
+    _require_archive_owner(request)
+    root: Path | None = request.app.state.settings.owner_research_chart_root
+    if root is None:
+        raise HTTPException(503, "historical_archive_unavailable")
+    try:
+        return market_snapshot(root)
+    except (OSError, ValueError):
+        raise HTTPException(422, "historical_archive_invalid") from None
 
 
 @router.get("/historical-coverage", response_model=HistoricalCoverage)

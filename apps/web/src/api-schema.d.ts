@@ -756,6 +756,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/workspace/market-snapshot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Archive Market Snapshot */
+        get: operations["archive_market_snapshot_v1_workspace_market_snapshot_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/workspace/notifications": {
         parameters: {
             query?: never;
@@ -2402,6 +2419,32 @@ export interface components {
         };
         /** @enum {string} */
         Marker: "A" | "B" | "BOX_HIGH" | "BOX_LOW" | "BOS" | "CHOCH" | "MITIGATION" | "DISCOUNT" | "VALID_CANDLE" | "INVALID_CANDLE" | "SWING" | "REJECT" | "ENTRY" | "SL" | "TP";
+        /** MarketSnapshot */
+        MarketSnapshot: {
+            /** Atr14 Sma Usd */
+            atr14_sma_usd?: string | null;
+            /** Close Usd */
+            close_usd?: string | null;
+            /**
+             * Consecutive Bars
+             * @default 0
+             */
+            consecutive_bars: number;
+            /** Last Bar Label S */
+            last_bar_label_s?: number | null;
+            /**
+             * Source
+             * @default XCHIEF_NATIVE_H4
+             * @constant
+             */
+            source: "XCHIEF_NATIVE_H4";
+            /**
+             * Time Basis
+             * @default UNVERIFIED_DST
+             * @constant
+             */
+            time_basis: "UNVERIFIED_DST";
+        };
         /** MemberSession */
         MemberSession: {
             /**
@@ -5457,6 +5500,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    archive_market_snapshot_v1_workspace_market_snapshot_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MarketSnapshot"];
                 };
             };
         };

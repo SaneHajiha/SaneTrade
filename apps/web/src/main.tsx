@@ -16,6 +16,7 @@ import { SecurityPanel, Logout } from "./SecurityPanel"
 const Workspace = lazy(()=>import("./Workspace").then(m=>({default:m.Workspace})))
 const UserManagement = lazy(()=>import("./UserManagement").then(m=>({default:m.UserManagement})))
 import { ManagedDashboard } from "./ManagedDashboard"
+import { MarketSnapshot } from "./MarketSnapshot"
 import type { Session } from "./accountClient"
 import type { components } from "./api-schema"
 import "./style.css"
@@ -177,6 +178,7 @@ function App() {
         <div><dt>قیمت زنده</dt><dd><bdi dir="ltr" data-testid="quote">—</bdi><small> در دسترس نیست</small></dd></div>
       </dl>
     </section>
+        {session?.role === "owner" && <MarketSnapshot token={session.access_token}/>}
         <CaptureStatus live={production === true} token={session?.access_token ?? ""}
           onChange={observe} queueAllowed={session?.role === "owner" || session?.role === "operator"} />
 </div>
