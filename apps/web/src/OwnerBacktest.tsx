@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import type { FormEvent, MouseEvent } from "react"
 import { accountCall } from "./accountClient"
+import { HistoricalExecutionChart } from "./HistoricalExecutionChart"
 import type { components } from "./api-schema"
 
 type Version = components["schemas"]["Version"]
@@ -193,6 +194,12 @@ export function HistoricalBacktestForm({ versions, busy, token, onRun }: {
       start: String(form.get("start")), end: String(form.get("end")),
       capital: String(form.get("capital")), lots: String(form.get("lots")),
       run_count: Number(form.get("run_count")), spread_ticks: Number(form.get("spread")),
+      run_variant: form.get("run_variant") === "B" ? "B" : "A",
+      geometry: form.get("geometry") === "G3" ? "G3" : form.get("geometry") === "G2" ? "G2" : "G1",
+      run_max_span: form.get("run_max_span") ? Number(form.get("run_max_span")) : null,
+      inside_ref: form.get("inside_ref") === "last_counted" ? "last_counted" : "immediate_prev",
+      inside_strict: form.get("inside_strict") === "on",
+      doji_body_ratio: String(form.get("doji_body_ratio")),
       slippage_ticks: Number(form.get("slippage")),
       commission_basis: datedCommission ? "DATED_XCHIEF" : "SCENARIO",
       commission_per_lot_side: datedCommission ? "0" : String(form.get("commission")),
@@ -230,6 +237,18 @@ export function HistoricalBacktestForm({ versions, busy, token, onRun }: {
       <label>سرمایهٔ پژوهشی USD<input name="capital" type="number" min={0.01} max={10000000} step={0.01} required /></label>
       <label>حجم پژوهشی (لات)<input name="lots" type="number" min={0.01} max={0.1} step={0.01} defaultValue={0.01} required /></label>
       <label>تعداد کندل حرکت H4<input name="run_count" type="number" min={2} max={15} required /></label>
+      <label>روش شمارش پژوهشی<select name="run_variant">
+        <option value="A">A · شمارش سخت‌گیرانه</option><option value="B">B · عبور از کندل نامنطبق</option>
+      </select></label>
+      <label>هندسهٔ پژوهشی باکس<select name="geometry">
+        <option value="G1">G1 · سایه</option><option value="G2">G2 · سوئینگ مخالف تأییدشده</option><option value="G3">G3 · بدنه</option>
+      </select></label>
+      <label>سقف طول حرکت (اختیاری)<input name="run_max_span" type="number" min={2} max={128} /></label>
+      <label>نسبت بدنهٔ دوجی<input name="doji_body_ratio" type="number" min={0} max={1} step={0.01} defaultValue={0.1} required /></label>
+      <label>مرجع کندل داخلی<select name="inside_ref">
+        <option value="immediate_prev">کندل بلافاصله قبل</option><option value="last_counted">آخرین کندل شمرده‌شده</option>
+      </select></label>
+      <label><input name="inside_strict" type="checkbox" defaultChecked /> کندل داخلی با مرز اکید</label>
       <label>حد مهلت ورود (ثانیه)<input name="window" type="number" min={1} max={3600} required /></label>
       <label>حد انحراف ورود (تیک)<input name="deviation" type="number" min={0} max={10000} required /></label>
       {currentCoverage?.dated_commission_available && <label>
@@ -404,7 +423,7 @@ export function OwnerBacktestResult({ report }: { report: Report }) {
     <h3>نتیجهٔ بک‌تست سه‌پرتفویی</h3>
     <button className="owner-study-print-control" type="button" onClick={printReport}>چاپ یا ذخیرهٔ PDF</button>
     <p>{historical ? "تاریخچهٔ بومی xChief" : "دادهٔ مصنوعی"} · {historical && report.costs === "DATED_XCHIEF_COMMISSION" ? "کمیسیون مستند · لغزش فرضی" : "هزینهٔ فرضی"} · سرمایه <bdi>{show(report.parameters.capital)}</bdi> USD</p>
-    {historical && <HistoricalCandidates report={report} />}
+    {historical && <><HistoricalExecutionChart report={report} /><HistoricalCandidates report={report} /></>}
     {report.portfolios.length > 0 && <div className="scroll-table"><table>
       <thead><tr><th>پرتفوی</th><th>بسته</th><th>برد</th><th>باخت</th><th>درصد برد</th>
         <th>خالص</th><th>ضریب سود</th><th>امید ریاضی</th><th>افت مانده</th><th>هزینه</th><th>اشغال</th></tr></thead>

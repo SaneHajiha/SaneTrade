@@ -2067,6 +2067,25 @@ export interface components {
              */
             status: "ok";
         };
+        /** HistoricalChartBar */
+        HistoricalChartBar: {
+            /** Box Lower Ticks */
+            box_lower_ticks?: number | null;
+            /** Box Upper Ticks */
+            box_upper_ticks?: number | null;
+            /** Close Ticks */
+            close_ticks: number;
+            /** Events */
+            events?: string[];
+            /** High Ticks */
+            high_ticks: number;
+            /** Low Ticks */
+            low_ticks: number;
+            /** Open Ticks */
+            open_ticks: number;
+            /** Time */
+            time: number;
+        };
         /** HistoricalCoverage */
         HistoricalCoverage: {
             /** Calendar Days */
@@ -2175,6 +2194,8 @@ export interface components {
         HistoricalReport: {
             /** Candidates */
             candidates: components["schemas"]["Candidate"][];
+            /** Chart Bars */
+            chart_bars?: components["schemas"]["HistoricalChartBar"][];
             /**
              * Clock
              * @enum {string}
@@ -2299,12 +2320,34 @@ export interface components {
              */
             currency: "USD";
             /**
+             * Doji Body Ratio
+             * @default 0.1
+             */
+            doji_body_ratio: number | string;
+            /**
              * End
              * Format: date
              */
             end: string;
             /** Entry Window Seconds */
             entry_window_seconds: number;
+            /**
+             * Geometry
+             * @default G1
+             * @enum {string}
+             */
+            geometry: "G1" | "G2" | "G3";
+            /**
+             * Inside Ref
+             * @default immediate_prev
+             * @enum {string}
+             */
+            inside_ref: "immediate_prev" | "last_counted";
+            /**
+             * Inside Strict
+             * @default true
+             */
+            inside_strict: boolean;
             /**
              * Lots
              * @default 0.01
@@ -2314,6 +2357,14 @@ export interface components {
             max_entry_ticks: number;
             /** Run Count */
             run_count: number;
+            /** Run Max Span */
+            run_max_span?: number | null;
+            /**
+             * Run Variant
+             * @default A
+             * @enum {string}
+             */
+            run_variant: "A" | "B";
             /** Slippage Ticks */
             slippage_ticks: number;
             /**
@@ -2377,12 +2428,34 @@ export interface components {
              */
             currency: "USD";
             /**
+             * Doji Body Ratio
+             * @default 0.1
+             */
+            doji_body_ratio: string;
+            /**
              * End
              * Format: date
              */
             end: string;
             /** Entry Window Seconds */
             entry_window_seconds: number;
+            /**
+             * Geometry
+             * @default G1
+             * @enum {string}
+             */
+            geometry: "G1" | "G2" | "G3";
+            /**
+             * Inside Ref
+             * @default immediate_prev
+             * @enum {string}
+             */
+            inside_ref: "immediate_prev" | "last_counted";
+            /**
+             * Inside Strict
+             * @default true
+             */
+            inside_strict: boolean;
             /**
              * Lots
              * @default 0.01
@@ -2392,6 +2465,14 @@ export interface components {
             max_entry_ticks: number;
             /** Run Count */
             run_count: number;
+            /** Run Max Span */
+            run_max_span?: number | null;
+            /**
+             * Run Variant
+             * @default A
+             * @enum {string}
+             */
+            run_variant: "A" | "B";
             /** Slippage Ticks */
             slippage_ticks: number;
             /**

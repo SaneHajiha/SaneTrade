@@ -294,3 +294,7 @@ p[role=alert]{padding:.65rem .9rem;background:var(--danger-bg);color:var(--dange
 @media(prefers-reduced-motion:no-preference){
   button,a{transition:color .15s,background-color .15s,border-color .15s}
 }
+.historical-execution-chart { min-inline-size: 0; margin-block: 1rem; }
+.historical-execution-chart label { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+.historical-execution-chart select { max-inline-size: 100%; }
+.historical-candle-canvas { block-size: clamp(240px, 42vh, 430px); inline-size: 100%; margin-block: .75rem; }

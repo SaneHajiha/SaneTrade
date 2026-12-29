@@ -149,3 +149,12 @@ nav svg,.matches svg{width:20px;flex:none}
   .top .brand{font-size:17px;gap:.25rem}
 }
 @media(max-width:350px){.entry-actions .install-app svg{display:none}}
+.pane-feedback{padding:1rem 1.25rem;border:1px solid var(--line);border-radius:var(--radius);background:var(--panel)}
+.pane-feedback p{margin-block:0 .6rem}
+.pane-feedback button{margin-inline-end:.5rem}
+.desk .scroll-table{overscroll-behavior-inline:contain;scrollbar-color:var(--muted) var(--field)}
+.desk :is(button,input,select,textarea,a):focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+@media(max-width:930px){
+  .bar>button{min-block-size:44px;min-inline-size:44px}
+  .desk .chart-fields>:is(button,label){min-inline-size:0}
+}

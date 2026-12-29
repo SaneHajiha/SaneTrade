@@ -127,13 +127,28 @@ def trace(
     run_count: int,
     *,
     evaluation_from_label: int | None = None,
+    run_variant: Literal["A", "B"] = "A",
+    geometry: Literal["G1", "G2", "G3"] = "G1",
+    run_max_span: int | None = None,
+    inside_ref: Literal["immediate_prev", "last_counted"] = "immediate_prev",
+    inside_strict: bool = True,
+    doji_body_ratio: Decimal = Decimal("0.1"),
 ) -> tuple[list[HistoricalStep], int, int]:
     if len(series) < 2:
         raise ValueError("At least two successive observations required")
     # Preset must be explicitly selected. Its parameters never change a baseline.
     policy = StructurePolicy(
-        RunPolicy("A", run_count, Decimal("0.1"), "immediate_prev", True, None, None, False),
-        "G1",
+        RunPolicy(
+            run_variant,
+            run_count,
+            doji_body_ratio,
+            inside_ref,
+            inside_strict,
+            run_max_span,
+            None,
+            False,
+        ),
+        geometry,
         "ignore",
         "wick",
         None,

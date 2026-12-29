@@ -1913,6 +1913,69 @@
         "title": "Health",
         "type": "object"
       },
+      "HistoricalChartBar": {
+        "additionalProperties": false,
+        "properties": {
+          "box_lower_ticks": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Box Lower Ticks"
+          },
+          "box_upper_ticks": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Box Upper Ticks"
+          },
+          "close_ticks": {
+            "title": "Close Ticks",
+            "type": "integer"
+          },
+          "events": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "high_ticks": {
+            "title": "High Ticks",
+            "type": "integer"
+          },
+          "low_ticks": {
+            "title": "Low Ticks",
+            "type": "integer"
+          },
+          "open_ticks": {
+            "title": "Open Ticks",
+            "type": "integer"
+          },
+          "time": {
+            "title": "Time",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "time",
+          "open_ticks",
+          "high_ticks",
+          "low_ticks",
+          "close_ticks"
+        ],
+        "title": "HistoricalChartBar",
+        "type": "object"
+      },
       "HistoricalCoverage": {
         "additionalProperties": false,
         "properties": {
@@ -2138,6 +2201,13 @@
               "$ref": "#/components/schemas/Candidate"
             },
             "title": "Candidates",
+            "type": "array"
+          },
+          "chart_bars": {
+            "items": {
+              "$ref": "#/components/schemas/HistoricalChartBar"
+            },
+            "title": "Chart Bars",
             "type": "array"
           },
           "clock": {
@@ -2493,6 +2563,20 @@
             "title": "Currency",
             "type": "string"
           },
+          "doji_body_ratio": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "default": "0.1",
+            "title": "Doji Body Ratio"
+          },
           "end": {
             "format": "date",
             "title": "End",
@@ -2503,6 +2587,30 @@
             "maximum": 3600.0,
             "title": "Entry Window Seconds",
             "type": "integer"
+          },
+          "geometry": {
+            "default": "G1",
+            "enum": [
+              "G1",
+              "G2",
+              "G3"
+            ],
+            "title": "Geometry",
+            "type": "string"
+          },
+          "inside_ref": {
+            "default": "immediate_prev",
+            "enum": [
+              "immediate_prev",
+              "last_counted"
+            ],
+            "title": "Inside Ref",
+            "type": "string"
+          },
+          "inside_strict": {
+            "default": true,
+            "title": "Inside Strict",
+            "type": "boolean"
           },
           "lots": {
             "anyOf": [
@@ -2529,6 +2637,28 @@
             "minimum": 2.0,
             "title": "Run Count",
             "type": "integer"
+          },
+          "run_max_span": {
+            "anyOf": [
+              {
+                "maximum": 128.0,
+                "minimum": 2.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Max Span"
+          },
+          "run_variant": {
+            "default": "A",
+            "enum": [
+              "A",
+              "B"
+            ],
+            "title": "Run Variant",
+            "type": "string"
           },
           "slippage_ticks": {
             "maximum": 20.0,
@@ -2630,6 +2760,11 @@
             "title": "Currency",
             "type": "string"
           },
+          "doji_body_ratio": {
+            "default": "0.1",
+            "title": "Doji Body Ratio",
+            "type": "string"
+          },
           "end": {
             "format": "date",
             "title": "End",
@@ -2640,6 +2775,30 @@
             "maximum": 3600.0,
             "title": "Entry Window Seconds",
             "type": "integer"
+          },
+          "geometry": {
+            "default": "G1",
+            "enum": [
+              "G1",
+              "G2",
+              "G3"
+            ],
+            "title": "Geometry",
+            "type": "string"
+          },
+          "inside_ref": {
+            "default": "immediate_prev",
+            "enum": [
+              "immediate_prev",
+              "last_counted"
+            ],
+            "title": "Inside Ref",
+            "type": "string"
+          },
+          "inside_strict": {
+            "default": true,
+            "title": "Inside Strict",
+            "type": "boolean"
           },
           "lots": {
             "default": "0.01",
@@ -2657,6 +2816,28 @@
             "minimum": 2.0,
             "title": "Run Count",
             "type": "integer"
+          },
+          "run_max_span": {
+            "anyOf": [
+              {
+                "maximum": 128.0,
+                "minimum": 2.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Max Span"
+          },
+          "run_variant": {
+            "default": "A",
+            "enum": [
+              "A",
+              "B"
+            ],
+            "title": "Run Variant",
+            "type": "string"
           },
           "slippage_ticks": {
             "maximum": 20.0,

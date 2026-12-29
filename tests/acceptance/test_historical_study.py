@@ -374,6 +374,11 @@ def test_explicit_chunked_subwindow_keeps_results_inside_reviewed_quotes(tmp_pat
     assert report.execution_window.h4_bars == 2
     assert report.execution_window.excluded_h4_bars == 2
     assert report.h4_steps == 1 and report.tick_count == 480
+    assert [bar.time for bar in report.chart_bars] == [
+        int(start.timestamp()),
+        int(start.timestamp()) + 14400,
+    ]
+    assert report.chart_bars[-1].events == []
     assert all(not portfolio.trades for portfolio in report.portfolios)
     dated = PARAMS.model_copy(
         update={"commission_basis": "DATED_XCHIEF", "commission_per_lot_side": Decimal(0)}
