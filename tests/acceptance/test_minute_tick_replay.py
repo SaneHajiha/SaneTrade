@@ -1,13 +1,18 @@
+import hashlib
+from dataclasses import asdict, replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
+from random import Random
 
 import pytest
 
 from packages.strategy_core.backtest import MinuteQuote
 from packages.strategy_core.costs import ObservedQuote
 from packages.strategy_core.minute_tick_replay import TickMinute, resolve_m1_tick
+from packages.strategy_core.research_cache import ResearchCache, outcome_key, structure_key
 from packages.strategy_core.signals import ExitPlan, Signal
+from packages.strategy_core.structure import wire
 
 START = datetime(2026, 3, 5, tzinfo=UTC)
 END = START + timedelta(minutes=1)
@@ -79,9 +84,6 @@ def test_unambiguous_m1_execution_and_no_early_ohlc_access() -> None:
 
 def test_stage_rankings_and_cache_preserve_reference_outcomes(tmp_path: Path) -> None:
     import json
-    from dataclasses import asdict, replace
-
-    from packages.strategy_core.research_cache import ResearchCache, outcome_key, structure_key
 
     plans = {
         "A": replace(PLAN, fill_ticks=Decimal(101)),
@@ -130,5 +132,50 @@ def test_stage_rankings_and_cache_preserve_reference_outcomes(tmp_path: Path) ->
     try:
         assert cache.get_or_compute(key, evaluate) == direct
         assert cache.get_or_compute(key, lambda: pytest.fail("Outcome cache must hit")) == direct
+    finally:
+        cache.close()
+
+
+def test_ten_thousand_distinct_outcome_configs_match_cold_cache(tmp_path: Path) -> None:
+    random = Random(390)  # noqa: S311 - reproducible synthetic inputs
+
+    def digest(value: object) -> str:
+        return hashlib.sha256(wire(value)).hexdigest()
+
+    structure = structure_key(
+        source=digest(asdict(BAR)),
+        policy=digest("synthetic-policy"),
+        version=digest("v1"),
+        stage="validation",
+    )
+    signal = digest(asdict(PLAN.signal))
+    costs = digest("synthetic-no-cost")
+    resolver = digest("m1-conservative-v1")
+
+    def unexpected_miss() -> bytes:
+        pytest.fail("A previously recorded outcome should hit")
+
+    cache = ResearchCache(tmp_path / "outcomes.sqlite")
+    try:
+        # Distinct stop/target pairs, with a reproducible randomized evaluation order.
+        config_ids = random.sample(range(90 * 125), 10_000)
+        for config in config_ids:
+            stop_index, target_index = divmod(config, 125)
+            plan = replace(
+                PLAN, stop_ticks=Decimal(10 + stop_index), target_ticks=Decimal(101 + target_index)
+            )
+            key = outcome_key(
+                structure=structure,
+                signal=signal,
+                exits=digest(asdict(plan)),
+                costs=costs,
+                resolver=resolver,
+            )
+            result = resolve_m1_tick(plan, (BAR,), (), entry_at=START, as_of=END)
+            direct = wire(asdict(result))
+            assert cache.get_or_compute(key, lambda outcome=direct: outcome) == direct
+            assert cache.get_or_compute(key, unexpected_miss) == direct
+        usage = cache.usage("outcome")
+        assert (usage.hits, usage.misses) == (10_000, 10_000)
     finally:
         cache.close()
