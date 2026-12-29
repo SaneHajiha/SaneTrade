@@ -1219,3 +1219,56 @@ def test_security_notification_outbox_projects_only_sanitized_recent_events(data
     assert {kind for _, kind in first} == {"SECURITY_PASSWORD_CHANGED", "SECURITY_LOGIN"}
     assert recent_security(engine, now) == first
     assert recent_security(engine, now + timedelta(minutes=5)) == ()
+
+
+def test_autopsy_candidate_requires_frozen_plan_and_never_reuses_source(database):
+    from services.api.trial_ledger import AutopsyPreregistration, EvidenceWindow
+
+    _, engine, _ = database
+    as_of = datetime(2026, 12, 12, tzinfo=UTC)
+    source = "a" * 64
+    origin = EvidenceWindow(
+        starts_at=as_of - timedelta(days=2), ends_at=as_of - timedelta(days=1), sources={source}
+    )
+    plan = AutopsyPreregistration(
+        origin=origin,
+        registered_at=as_of,
+        evaluation_from=as_of + timedelta(days=1),
+        evaluation_scope="FORWARD_NON_HOLDOUT",
+    )
+    hypothesis = Hypothesis(
+        provenance="SYNTHETIC",
+        statement="Test a new causal feature",
+        objective="Synthetic expectancy",
+        dataset_sha256=source,
+        evaluation_policy_sha256="b" * 64,
+        autopsy=plan,
+    )
+    trial = Trial(
+        fold="forward", stage="oos", seed=1, code_sha256="c" * 64, parameter_sha256="d" * 64
+    )
+    evaluation = EvidenceWindow(
+        starts_at=plan.evaluation_from,
+        ends_at=plan.evaluation_from + timedelta(days=1),
+        sources={"e" * 64, "f" * 64},
+    )
+    actor, other, key = uuid4(), uuid4(), uuid4()
+    with engine.begin() as conn:
+        conn.execute(
+            text("INSERT INTO users(id, login) VALUES(:id, 'synthetic-autopsy')"), {"id": actor}
+        )
+        preregister(conn, key, actor, hypothesis)
+        for rejected in (
+            trial,
+            trial.model_copy(update={"forward_evidence": origin}),
+            trial.model_copy(
+                update={"forward_evidence": evaluation.model_copy(update={"sources": {source}})}
+            ),
+        ):
+            with pytest.raises(ValueError, match="fresh forward"):
+                record_trial(conn, uuid4(), actor, key, "manual", rejected)
+        with pytest.raises(ValueError, match="preregistered"):
+            record_trial(conn, uuid4(), other, key, "manual", trial)
+        accepted = trial.model_copy(update={"forward_evidence": evaluation})
+        identity = record_trial(conn, uuid4(), actor, key, "manual", accepted)
+        assert identity == record_trial(conn, uuid4(), actor, key, "manual", accepted)
