@@ -163,3 +163,65 @@ def test_pinned_remote_rejects_non_global_dns_before_creating_a_socket(monkeypat
     assert connection.host == providers.REMOTE
     with pytest.raises(OSError, match="exclusively to global"):
         connection.connect()
+
+
+def test_thousand_contexts_route_deterministically_and_abstain_without_admitted_evidence():
+    topics = (
+        "structure",
+        "risk",
+        "news",
+        "volatility",
+        "technical",
+        "research",
+        "autopsy",
+        "macro",
+        "gold",
+        "order_flow_proxy",
+    )
+    policy = Policy("fixture", "a" * 64, Decimal(0), Decimal(0), 128, 5)
+    future = Evidence("future-fixture", NOW + timedelta(days=1), "fixture", "SYNTHETIC", "research")
+    for mask in range(1000):
+        evidence = tuple(
+            Evidence(f"sample-{i}", NOW, "fixture", "SYNTHETIC", topic)
+            for i, topic in enumerate(topics)
+            if mask & (1 << i)
+        )
+        panel = "live" if mask % 2 else "research"
+        options = dict(
+            through=NOW,
+            max_latency_seconds=5,
+            news_near=bool(mask & 4),
+            volatility_high=bool(mask & 8),
+            panel=panel,
+            clock=lambda: 0.0,
+        )
+        calls = []
+        allowed = {role.id: set(role.topics) for role in ROLES if role.panel == panel}
+
+        def mock(request, calls=calls, allowed=allowed):
+            keys = tuple(item.key for item in request.evidence)
+            calls.append((request.role, keys))
+            assert "future-fixture" not in keys
+            assert all(item.topic in allowed[request.role] for item in request.evidence)
+            body = json.dumps({"stance": "neutral", "statement_fa": "نمونه", "evidence_ids": keys})
+            return Completion(body, request.model_digest, Decimal(0))
+
+        first = route(mock, policy, (*evidence, future), **options)
+        first_calls = tuple(calls)
+        calls.clear()
+        second = route(mock, policy, (*evidence, future), **options)
+        assert (first.inactive, first.rounds, first.agreement, first.cost) == (
+            second.inactive,
+            second.rounds,
+            second.agreement,
+            second.cost,
+        )
+        assert tuple(calls) == first_calls
+        if not any(
+            item.topic in accepted_topics
+            for item in evidence
+            for accepted_topics in allowed.values()
+        ):
+            assert not calls and not first.runs and first.agreement == "insufficient"
+    with pytest.raises(ValueError, match="only public or synthetic"):
+        Evidence("restricted-fixture", NOW, "fixture", "HOLDOUT", "research")

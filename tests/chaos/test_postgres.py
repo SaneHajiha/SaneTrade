@@ -723,14 +723,21 @@ def test_synthetic_box_history_is_append_only_and_as_of(database):
     later = now + timedelta(hours=4)
     temp = BoxVersion(1, "DOWN", 50, 80, Decimal(65), None, now, 1)
     invalid = BoxVersion(1, "DOWN", 50, 80, Decimal(65), None, now, 1, "INVALIDATED")
+    lifted = BoxVersion(2, "DOWN", 40, 80, Decimal(60), Decimal(65), later, 2)
     events = (
         StructureEvent(1, "a" * 64, now, "BOX_CREATED", 3, "DOWN", temp),
         StructureEvent(2, "b" * 64, later, "BOX_INVALIDATED", 5, "DOWN", invalid),
+        StructureEvent(3, "c" * 64, later, "LIFT", 3, "DOWN", lifted),
     )
     with engine.begin() as conn:
         append_structure(conn, replay_id, events)
         append_structure(conn, replay_id, events)
-        assert box_as_of(conn, replay_id, 1, now)["status"] == "TEMP"
+        first = box_as_of(conn, replay_id, 1, now)
+        newer = box_as_of(conn, replay_id, 2, later)
+        assert first["status"] == "TEMP" and first["initial_midpoint"] == "65"
+        assert newer["prior_midpoint"] == "65" and newer["initial_midpoint"] == "60"
+        assert newer["lower"] == 40 and newer["upper"] == 80
+        assert box_as_of(conn, replay_id, 2, now) is None
         assert box_as_of(conn, replay_id, 1, later)["status"] == "INVALIDATED"
     with pytest.raises(DBAPIError, match="append-only"), engine.begin() as conn:
         conn.execute(text("DELETE FROM structure_journal"))
