@@ -8,6 +8,7 @@ import type { components } from "./api-schema"
 type Report = components["schemas"]["HistoricalReport"]
 const price = (ticks: number | string) => Number(ticks) / 100
 const time = (seconds: number) => seconds as UTCTimestamp
+const formatPrice = new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 2 })
 
 export function HistoricalExecutionChart({ report }: { report: Report }) {
   const container = useRef<HTMLDivElement>(null)
@@ -88,7 +89,7 @@ export function HistoricalExecutionChart({ report }: { report: Report }) {
     </select></label>}
     <div ref={container} dir="ltr" className="historical-candle-canvas" />
     {active && <p>ورود <bdi>{active.entry_at}</bdi> · خروج <bdi>{active.exit_at ?? "—"}</bdi>
-      {" · "}حد ضرر <bdi>{active.stop_ticks == null ? "—" : price(active.stop_ticks)}</bdi>
-      {" · "}هدف <bdi>{active.target_ticks == null ? "—" : price(active.target_ticks)}</bdi></p>}
+      {" · "}حد ضرر <bdi>{active.stop_ticks == null ? "—" : formatPrice.format(price(active.stop_ticks))}</bdi>
+      {" · "}هدف <bdi>{active.target_ticks == null ? "—" : formatPrice.format(price(active.target_ticks))}</bdi></p>}
   </section>
 }
