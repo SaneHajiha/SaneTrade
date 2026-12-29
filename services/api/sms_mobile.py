@@ -66,12 +66,7 @@ def _service(request: Request, response: Response) -> Service:
         _, state = _current(config)
     if state is None or state.templates.verify_mobile is None:
         raise HTTPException(503, "mobile_template_unavailable")
-    store = accounts.path.with_suffix(".mobile.sqlite3")
-    key_path = accounts.path.with_suffix(".mobile.key")
-    if store.exists() and not key_path.is_file():
-        raise HTTPException(503, "mobile_otp_key_unavailable")
-    otp = OtpChallenges(store, private_state_key(key_path))
-    otp.initialize()
+    otp = mobile_otp(accounts)
     with accounts.db() as db:
         db.executescript("""
             CREATE TABLE IF NOT EXISTS member_mobile(
@@ -81,6 +76,16 @@ def _service(request: Request, response: Response) -> Service:
                 login TEXT PRIMARY KEY REFERENCES member(login), challenge TEXT NOT NULL);
         """)
     return Service(accounts, principal[0], digest(token), state, state.templates.verify_mobile, otp)
+
+
+def mobile_otp(accounts: Accounts) -> OtpChallenges:
+    store = accounts.path.with_suffix(".mobile.sqlite3")
+    key_path = accounts.path.with_suffix(".mobile.key")
+    if store.exists() and not key_path.is_file():
+        raise HTTPException(503, "mobile_otp_key_unavailable")
+    otp = OtpChallenges(store, private_state_key(key_path))
+    otp.initialize()
+    return otp
 
 
 def _context(service: Service, db: sqlite3.Connection, now: int) -> sqlite3.Row:

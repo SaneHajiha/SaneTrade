@@ -482,15 +482,20 @@ class Accounts:
                 event = "recovery_login"
             else:
                 return None
-            token = secrets.token_urlsafe(32)
-            now = int(time())
-            db.execute("DELETE FROM member_session WHERE expires<=?", (now,))
-            db.execute(
-                "INSERT INTO member_session VALUES(?,?,?,?,?)",
-                (secrets.token_hex(16), digest(token), login, now, now + SESSION_SECONDS),
-            )
-            self.record(db, login, login, event)
-            return token, str(current["role"])
+            return self.issue_session(db, login, str(current["role"]), event)
+
+    def issue_session(
+        self, db: sqlite3.Connection, login: str, role: str, event: str
+    ) -> tuple[str, str]:
+        token = secrets.token_urlsafe(32)
+        now = int(time())
+        db.execute("DELETE FROM member_session WHERE expires<=?", (now,))
+        db.execute(
+            "INSERT INTO member_session VALUES(?,?,?,?,?)",
+            (secrets.token_hex(16), digest(token), login, now, now + SESSION_SECONDS),
+        )
+        self.record(db, login, login, event)
+        return token, role
 
     def update_password(self, login: str, old: str, new: str, code: str) -> None:
         if old == new or not self.attempt(login):

@@ -42,6 +42,8 @@ from services.api.settings import Settings
 from services.api.sms_admin import router as sms_router
 from services.api.sms_mobile import MOBILE_SELF_SERVICE
 from services.api.sms_mobile import router as sms_mobile_router
+from services.api.sms_signin import SMS_AUTH_PATHS
+from services.api.sms_signin import router as sms_signin_router
 from services.api.telemetry import (
     OperationsHealth,
     QueueHealth,
@@ -54,7 +56,7 @@ from services.api.workspace import router as workspace_router
 
 PRODUCTION_ORIGIN = "https://trade.sanehajiha.ir"
 SESSION_COOKIE = "__Host-sanetrade"
-PUBLIC_AUTH = frozenset(
+PUBLIC_AUTH = SMS_AUTH_PATHS | frozenset(
     {
         "/v1/auth/login",
         "/v1/auth/session",
@@ -174,6 +176,7 @@ def make_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(accounts_router)
     app.include_router(sms_router)
     app.include_router(sms_mobile_router)
+    app.include_router(sms_signin_router)
     app.include_router(project_router)
     requests: dict[str, deque[float]] = defaultdict(deque)
 

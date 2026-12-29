@@ -327,6 +327,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/auth/sms/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Options */
+        get: operations["options_v1_auth_sms_options_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/sms/{flow}/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Finish */
+        post: operations["finish_v1_auth_sms__flow__finish_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/sms/{flow}/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start */
+        post: operations["start_v1_auth_sms__flow__start_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/auth/users": {
         parameters: {
             query?: never;
@@ -1758,6 +1809,22 @@ export interface components {
                 [key: string]: boolean | null;
             };
         };
+        /** Completion */
+        Completion: {
+            /**
+             * Challenge
+             * Format: password
+             */
+            challenge: string;
+            code: components["schemas"]["OneTimeCode"];
+            login: components["schemas"]["LoginName"];
+            new_password?: components["schemas"]["Password"] | null;
+            /**
+             * Proof
+             * Format: password
+             */
+            proof: string;
+        };
         Condition: components["schemas"]["NumericCondition"] | components["schemas"]["StructureCondition"];
         /** ConfirmEnrollment */
         ConfirmEnrollment: {
@@ -1975,6 +2042,15 @@ export interface components {
         };
         /** @enum {string} */
         ExitReason: "STOP" | "TARGET" | "OTHER_EXIT" | "AMBIGUOUS" | "OPEN" | "BUSY" | "UNFILLED";
+        /** Factor */
+        Factor: {
+            login: components["schemas"]["LoginName"];
+            /**
+             * Proof
+             * Format: password
+             */
+            proof: string;
+        };
         /** @enum {string} */
         FillRejection: "ENTRY_EXPIRED" | "ENTRY_DEVIATION" | "VOLUME" | "MARGIN" | "STOP_DISTANCE" | "NO_QUOTE" | "ATR_UNAVAILABLE" | "INVALID_EXIT_PLAN";
         /** HTTPValidationError */
@@ -2690,6 +2766,13 @@ export interface components {
             queue: components["schemas"]["QueueHealth"] | null;
             /** Queue Status */
             queue_status: string;
+        };
+        /** Options */
+        Options: {
+            /** Recover Password */
+            recover_password: boolean;
+            /** Sign In */
+            sign_in: boolean;
         };
         /** OwnerFixture */
         OwnerFixture: {
@@ -4789,6 +4872,96 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SessionRenewal"];
+                };
+            };
+        };
+    };
+    options_v1_auth_sms_options_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Options"];
+                };
+            };
+        };
+    };
+    finish_v1_auth_sms__flow__finish_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                flow: "sign_in" | "recover_password";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Completion"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoginResult"] | null;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_v1_auth_sms__flow__start_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                flow: "sign_in" | "recover_password";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Factor"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Started"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
