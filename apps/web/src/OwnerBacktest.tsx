@@ -261,6 +261,16 @@ const historicalDecision = {
   NO_EXECUTION_EVIDENCE: "واجد ساختار؛ شاهد اجرا موجود نیست",
 }
 
+const executionOutcomes: Record<string, string> = {
+  STOP: "خروج با حد ضرر", TARGET: "خروج در هدف", OTHER_EXIT: "خروج طبق قاعده",
+  OPEN: "موقعیت باز در پایان بازه", BUSY: "پرتفوی موقعیت باز داشت",
+  AMBIGUOUS: "ترتیب اجرای حدها نامشخص", UNFILLED: "ورود انجام نشد",
+  ENTRY_EXPIRED: "پایان مهلت ورود", ENTRY_DEVIATION: "انحراف بیشتر از سقف ورود",
+  VOLUME: "حجم نامعتبر", MARGIN: "وجه تضمین ناکافی", STOP_DISTANCE: "فاصلهٔ حد ضرر نامعتبر",
+  NO_QUOTE: "مظنهٔ اجرایی موجود نبود", ATR_UNAVAILABLE: "ATR هنگام سیگنال در دسترس نبود",
+  INVALID_EXIT_PLAN: "حدهای خروج نامعتبر",
+}
+
 const historicalLimitations: Record<string, { label: string; reason: string }> = {
   NO_REVIEWED_UTC_AND_COMPLETE_M1_BID_ASK: {
     label: "ورود، خروج و سود",
@@ -310,6 +320,18 @@ function HistoricalCandidates({ report }: {report: HistoricalReport}) {
         SETTLED: "معاملهٔ تسویه‌شده ثبت شد",
       })[report.diagnostics.result]}</dd></div>
     </dl>}
+    {report.diagnostics && Object.keys(report.diagnostics.portfolio_outcomes).length > 0 &&
+      <div className="scroll-table"><table>
+        <caption>نتیجهٔ اجرا و دلیل رد در هر پرتفوی</caption>
+        <thead><tr><th scope="col">پرتفوی</th><th scope="col">نتیجه</th><th scope="col">تعداد</th></tr></thead>
+        <tbody>{Object.entries(report.diagnostics.portfolio_outcomes).flatMap(([variant, counts]) =>
+          Object.keys(counts).length
+            ? Object.entries(counts).map(([reason, count]) => <tr key={variant + reason}>
+              <th scope="row"><bdi>{variant}</bdi></th><td>{executionOutcomes[reason] ?? reason}</td><td>{show(count)}</td>
+            </tr>)
+            : <tr key={variant}><th scope="row"><bdi>{variant}</bdi></th><td>فرصتی برای اجرا شکل نگرفت</td><td>{show(0)}</td></tr>
+        )}</tbody>
+      </table></div>}
     <p>شاهد اجرا · H1 {show(report.h1_bars)} · M1 {show(report.m1_bars)} · Tick {show(report.tick_count)}</p>
     {report.execution === "STRUCTURAL_ONLY" && <p>فقط نتیجهٔ ساختاری در دسترس است. ورود، خروج و سود بدون شاهد کامل اجرا محاسبه نمی‌شوند.</p>}
     {Object.keys(report.unavailable).length > 0 && <section aria-label="محدودیت‌های گزارش">
@@ -414,7 +436,7 @@ export function OwnerBacktestResult({ report }: { report: Report }) {
       <div className="scroll-table"><table>
         <thead><tr><th>فرصت</th><th>خروجی</th><th>ورود (تیک)</th><th>حد ضرر</th><th>هدف</th><th>خروج (تیک)</th><th>خالص USD</th></tr></thead>
         <tbody>{row.trades.map(item => <tr key={item.breakout_id}>
-          <th scope="row"><bdi>{item.breakout_id}</bdi></th><td><bdi>{item.rejection ?? item.reason}</bdi></td>
+          <th scope="row"><bdi>{item.breakout_id}</bdi></th><td>{executionOutcomes[item.rejection ?? item.reason] ?? item.reason}</td>
           <td>{show(item.fill_ticks)}{historical && item.entry_at && <p><bdi>{item.entry_at}</bdi></p>}</td>
           <td>{show(item.stop_ticks)}</td><td>{show(item.target_ticks)}</td>
           <td>{show(item.exit_ticks)}{historical && item.exit_at && <p><bdi>{item.exit_at}</bdi></p>}</td><td>{show(item.net_cash)}</td>
