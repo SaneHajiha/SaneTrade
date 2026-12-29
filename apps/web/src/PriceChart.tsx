@@ -252,6 +252,19 @@ export function PriceChart({ theme, session }: {
     await loadSnapshot(coreDate, dataset, frame)
   }
 
+  function showSynthetic() {
+    latestRequest.current++
+    setMessage("")
+    setLoading(false)
+    setPicked(null)
+    setReplay(null)
+    setMarks([])
+    setPeriod(syntheticChart.period)
+    setSourceIdentity("synthetic-v1")
+    setCoreSource(null)
+    setSource(syntheticChart)
+  }
+
   const shown=bars[(replay??bars.length)-1]
   const displayPrice=(value:number)=>source.synthetic?value.toFixed(2):String(value)
   return (
@@ -280,6 +293,12 @@ export function PriceChart({ theme, session }: {
           </button>
           {session?.role === "owner" && <button type="button" className="theme" onClick={downloadResearchChart}>
             خروجی تصویر پژوهشی
+          </button>}
+          {session && !source.synthetic && <button type="button" className="theme" onClick={showSynthetic}>
+            نمایش نمونهٔ مصنوعی
+          </button>}
+          {session && !bars.length && source.synthetic && !loading && <button type="button" className="theme" onClick={showSynthetic}>
+            نمایش نمونهٔ مصنوعی
           </button>}
         </div>
       </div>
@@ -323,7 +342,6 @@ export function PriceChart({ theme, session }: {
         <bdi>XAUUSD.p</bdi>
         <strong>نمودار آمادهٔ بارگذاری است</strong>
         <p>{session.role==="owner"?"تاریخ آرشیو را انتخاب کنید یا از پایین صفحه فایل خود را باز کنید.":"از پایین صفحه فایل کندل‌ها را انتخاب کنید."}</p>
-        <button className="theme" type="button" onClick={()=>{setMessage("");setSource(syntheticChart)}}>نمایش نمونهٔ مصنوعی</button>
       </div>}
       {shown && <div dir="ltr" className="ohlc"><strong>{source.synthetic?"SYNTHETIC":coreSource?"XAUUSD.p":"LOCAL"}</strong>
         <span>{period}</span><span>O {displayPrice(shown.open)}</span><span>H {displayPrice(shown.high)}</span>
