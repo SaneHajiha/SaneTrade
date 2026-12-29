@@ -5,7 +5,7 @@ domain=trade.sanehajiha.ir
 base="https://$domain"
 curl_args=(--silent --show-error --max-time 10)
 if [[ $# = 1 ]]; then
-    [[ $1 =~ ^[0-9]{4,5}$ ]]
+    [[ $1 =~ ^[1-9][0-9]{0,4}$ ]] && (( $1 <= 65535 ))
     curl_args+=(--resolve "$domain:$1:127.0.0.1")
     base="$base:$1"
 fi

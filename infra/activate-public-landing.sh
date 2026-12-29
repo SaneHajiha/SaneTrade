@@ -61,6 +61,12 @@ mv -Tf -- "$next" "$base/current"
 mv -Tf -- "$candidate" "$active"
 nginx -t
 systemctl reload nginx
+for _ in {1..20}; do
+    status=$(curl --silent --max-time 2 --resolve trade.sanehajiha.ir:443:127.0.0.1 \
+        -o /dev/null -w '%{http_code}' https://trade.sanehajiha.ir/landing.css) || status=000
+    [[ $status != 200 ]] || break
+    sleep .25
+done
 bash "$stage/check.sh" 443
 trap - EXIT
 printf 'PUBLIC_LANDING_ACTIVE %s\nBackup %s\n' "$revision" "$backup"
