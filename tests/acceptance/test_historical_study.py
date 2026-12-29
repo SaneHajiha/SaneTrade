@@ -17,6 +17,7 @@ from services.api.historical_study import (
     ExecutionMinute,
     ExecutionWitness,
     HistoricalStudy,
+    ReviewedCommission,
     TickRow,
     _portfolios,
     _shorts,
@@ -148,6 +149,16 @@ def test_synthetic_historical_adapter_produces_three_distinct_exits_and_charges_
         assert row.spread_cash == Decimal("0.15")
         assert row.slippage_cash == Decimal("0.02")
         assert row.commission_cash == Decimal("0.04")
+    fees = ReviewedCommission(
+        source="XCHIEF_ACCOUNT_TERMS_REVIEWED",
+        effective_from=START,
+        effective_through=AT + timedelta(hours=4),
+        document_sha256="b" * 64,
+        entry_usd_per_lot=Decimal(2),
+        exit_usd_per_lot=Decimal(3),
+    )
+    reviewed = _portfolios(PARAMS, witness, bars, [], [signal], quotes, fees)
+    assert [book.trades[0].commission_cash for book in reviewed] == [Decimal("0.05")] * 3
 
 
 def test_synthetic_historical_minutes_reject_changed_close_and_tick_multiplicity():
@@ -361,3 +372,35 @@ def test_explicit_chunked_subwindow_keeps_results_inside_reviewed_quotes(tmp_pat
     assert report.execution_window.excluded_h4_bars == 2
     assert report.h4_steps == 1 and report.tick_count == 480
     assert all(not portfolio.trades for portfolio in report.portfolios)
+    dated = PARAMS.model_copy(
+        update={"commission_basis": "DATED_XCHIEF", "commission_per_lot_side": Decimal(0)}
+    )
+    assert not historical_coverage(tmp_path, dated.start, dated.end).dated_commission_available
+    with pytest.raises(ValueError, match="commission evidence"):
+        historical_study(tmp_path, uuid4(), RULES, dated)
+    fees = ReviewedCommission(
+        source="XCHIEF_ACCOUNT_TERMS_REVIEWED",
+        effective_from=original.covered_from,
+        effective_through=original.covered_through,
+        document_sha256="a" * 64,
+        entry_usd_per_lot=Decimal(3),
+        exit_usd_per_lot=Decimal(3),
+    )
+    scoped = original.model_copy(update={"selection": "REVIEWED_SUBWINDOW"})
+    save(
+        scoped.model_copy(
+            update={
+                "commission_terms": fees.model_copy(
+                    update={"effective_through": original.covered_through - timedelta(seconds=1)}
+                )
+            }
+        )
+    )
+    assert not historical_coverage(tmp_path, dated.start, dated.end).dated_commission_available
+    with pytest.raises(ValueError, match="commission evidence"):
+        historical_study(tmp_path, uuid4(), RULES, dated)
+    save(scoped.model_copy(update={"commission_terms": fees}))
+    assert historical_coverage(tmp_path, dated.start, dated.end).dated_commission_available
+    report = historical_study(tmp_path, uuid4(), RULES, dated)
+    assert report.costs == "DATED_XCHIEF_COMMISSION" and report.commission_terms == fees
+    assert report.provenance == "RESEARCH_UNVERIFIED"

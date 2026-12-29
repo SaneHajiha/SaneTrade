@@ -1822,6 +1822,11 @@
             "title": "Calendar Days",
             "type": "integer"
           },
+          "dated_commission_available": {
+            "default": false,
+            "title": "Dated Commission Available",
+            "type": "boolean"
+          },
           "end": {
             "format": "date",
             "title": "End",
@@ -1990,9 +1995,22 @@
             "title": "Clock",
             "type": "string"
           },
+          "commission_terms": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReviewedCommission"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "costs": {
-            "const": "HYPOTHETICAL",
             "default": "HYPOTHETICAL",
+            "enum": [
+              "HYPOTHETICAL",
+              "DATED_XCHIEF_COMMISSION"
+            ],
             "title": "Costs",
             "type": "string"
           },
@@ -2284,6 +2302,15 @@
             ],
             "title": "Capital"
           },
+          "commission_basis": {
+            "default": "SCENARIO",
+            "enum": [
+              "SCENARIO",
+              "DATED_XCHIEF"
+            ],
+            "title": "Commission Basis",
+            "type": "string"
+          },
           "commission_per_lot_side": {
             "anyOf": [
               {
@@ -2419,6 +2446,15 @@
           },
           "capital": {
             "title": "Capital",
+            "type": "string"
+          },
+          "commission_basis": {
+            "default": "SCENARIO",
+            "enum": [
+              "SCENARIO",
+              "DATED_XCHIEF"
+            ],
+            "title": "Commission Basis",
             "type": "string"
           },
           "commission_per_lot_side": {
@@ -5698,6 +5734,49 @@
           "reason"
         ],
         "title": "RestoreDraft",
+        "type": "object"
+      },
+      "ReviewedCommission": {
+        "additionalProperties": false,
+        "properties": {
+          "document_sha256": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Document Sha256",
+            "type": "string"
+          },
+          "effective_from": {
+            "format": "date-time",
+            "title": "Effective From",
+            "type": "string"
+          },
+          "effective_through": {
+            "format": "date-time",
+            "title": "Effective Through",
+            "type": "string"
+          },
+          "entry_usd_per_lot": {
+            "title": "Entry Usd Per Lot",
+            "type": "string"
+          },
+          "exit_usd_per_lot": {
+            "title": "Exit Usd Per Lot",
+            "type": "string"
+          },
+          "source": {
+            "const": "XCHIEF_ACCOUNT_TERMS_REVIEWED",
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "effective_from",
+          "effective_through",
+          "document_sha256",
+          "entry_usd_per_lot",
+          "exit_usd_per_lot"
+        ],
+        "title": "ReviewedCommission",
         "type": "object"
       },
       "ReviewedFixture": {

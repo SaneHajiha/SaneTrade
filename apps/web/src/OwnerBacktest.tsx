@@ -151,12 +151,16 @@ export function HistoricalBacktestForm({ versions, busy, token, onRun }: {
   const [start, setStart] = useState("")
   const [end, setEnd] = useState("")
   const [coverage, setCoverage] = useState<Coverage>()
+  const [useDatedCommission, setUseDatedCommission] = useState(false)
+  const [scenarioCommission, setScenarioCommission] = useState("")
   const [checking, setChecking] = useState(false)
   const [coverageError, setCoverageError] = useState("")
   const ordered = start !== "" && end !== "" && start <= end
   const currentCoverage = coverage?.start === start && coverage.end === end ? coverage : undefined
+  const datedCommission = useDatedCommission && currentCoverage?.dated_commission_available === true
 
   async function checkCoverage() {
+    setUseDatedCommission(false)
     setChecking(true)
     setCoverage(undefined)
     setCoverageError("")
@@ -190,11 +194,12 @@ export function HistoricalBacktestForm({ versions, busy, token, onRun }: {
       capital: String(form.get("capital")), lots: String(form.get("lots")),
       run_count: Number(form.get("run_count")), spread_ticks: Number(form.get("spread")),
       slippage_ticks: Number(form.get("slippage")),
-      commission_per_lot_side: String(form.get("commission")),
+      commission_basis: datedCommission ? "DATED_XCHIEF" : "SCENARIO",
+      commission_per_lot_side: datedCommission ? "0" : String(form.get("commission")),
       entry_window_seconds: Number(form.get("window")),
       max_entry_ticks: Number(form.get("deviation")),
       smoothing: form.get("atr") === "wilder" ? "wilder" : "sma_tr",
-      spread_basis: form.get("spread_basis") === "FIXED_SCENARIO" ? "FIXED_SCENARIO" : "OBSERVED",
+      spread_basis: !datedCommission && form.get("spread_basis") === "FIXED_SCENARIO" ? "FIXED_SCENARIO" : "OBSERVED",
     })
   }
   return <section className="study-form historical" aria-label="بک‌تست تاریخچهٔ xChief">
@@ -205,9 +210,9 @@ export function HistoricalBacktestForm({ versions, busy, token, onRun }: {
         {allowed.map(version => <option key={version.id} value={version.id}>{version.title}</option>)}
       </select></label>
       <label>شروع تاریخچه<input name="start" type="date" min="2000-01-01" max="2090-01-01"
-        value={start} onChange={event => { setStart(event.target.value); setCoverageError("") }} required /></label>
+        value={start} onChange={event => { setStart(event.target.value); setCoverageError(""); setUseDatedCommission(false) }} required /></label>
       <label>پایان تاریخچه<input name="end" type="date" min={start || "2000-01-01"} max="2090-01-01"
-        value={end} onChange={event => { setEnd(event.target.value); setCoverageError("") }} required /></label>
+        value={end} onChange={event => { setEnd(event.target.value); setCoverageError(""); setUseDatedCommission(false) }} required /></label>
       <button type="button" className="theme" disabled={!ordered || checking}
         onClick={() => void checkCoverage()}>{checking ? "در حال بررسی پوشش…" : "بررسی پوشش بازه"}</button>
       {coverageError && <p role="alert">{coverageError}</p>}
@@ -227,13 +232,23 @@ export function HistoricalBacktestForm({ versions, busy, token, onRun }: {
       <label>تعداد کندل حرکت H4<input name="run_count" type="number" min={2} max={15} required /></label>
       <label>حد مهلت ورود (ثانیه)<input name="window" type="number" min={1} max={3600} required /></label>
       <label>حد انحراف ورود (تیک)<input name="deviation" type="number" min={0} max={10000} required /></label>
-      <label>منبع اسپرد<select name="spread_basis">
+      {currentCoverage?.dated_commission_available && <label>
+        <input type="checkbox" checked={datedCommission} onChange={event => setUseDatedCommission(event.target.checked)} />
+        استفاده از کمیسیون مستند xChief و اسپرد مشاهده‌شده
+      </label>}
+      {!datedCommission && <><label>منبع اسپرد<select name="spread_basis">
         <option value="OBSERVED">Bid/Ask مشاهده‌شده</option>
         <option value="FIXED_SCENARIO">فاصلهٔ فرضی روی Bid مشاهده‌شده</option>
       </select></label>
-      <label>اسپرد سناریو (تیک)<input name="spread" type="number" min={0} max={50} defaultValue={0} required /></label>
+      <label>اسپرد سناریو (تیک)<input name="spread" type="number" min={0} max={50} defaultValue={0} required /></label></>}
       <label>لغزش فرضی هر سمت (تیک)<input name="slippage" type="number" min={0} max={20} required /></label>
-      <label>کمیسیون فرضی هر سمت و لات<input name="commission" type="number" min={0} max={100} step={0.01} required /></label>
+      {!datedCommission && <>
+        <label>کمیسیون فرضی هر سمت و لات (USD)<input name="commission" type="number" min={0} max={100} step={0.01}
+          value={scenarioCommission} onChange={event => setScenarioCommission(event.target.value)} required /></label>
+        <button type="button" className="theme" onClick={() => setScenarioCommission("3")}>
+          سناریوی پژوهشی xPRIME · ۳ دلار هر سمت
+        </button>
+      </>}
       <label>هموارسازی ATR(14)<select name="atr"><option value="sma_tr">میانگین ساده</option><option value="wilder">Wilder</option></select></label>
       <button type="submit" disabled={busy}>ثبت بک‌تست تاریخی</button>
     </form> : <p>ابتدا یک نسخهٔ دارای قواعد ورود و خروج در استراتژی‌ساز ذخیره کنید.</p>}
@@ -254,6 +269,10 @@ const historicalLimitations: Record<string, { label: string; reason: string }> =
   HYPOTHETICAL_EXECUTION_COSTS: {
     label: "هزینهٔ معامله",
     reason: "هزینه‌های این اجرا از تنظیمات سناریو می‌آیند. سند هزینهٔ حساب برای این اجرا ثبت نشده است.",
+  },
+  SLIPPAGE_REMAINS_HYPOTHETICAL: {
+    label: "لغزش قیمت",
+    reason: "کمیسیون مستند در محاسبه اعمال شده است. لغزش ورود و خروج از تنظیمات سناریو می‌آید.",
   },
   SETTLED_BALANCE_ONLY_NO_MARK_TO_MARKET: {
     label: "ارزش لحظه‌ای پرتفوی",
@@ -347,7 +366,7 @@ export function OwnerBacktestResult({ report }: { report: Report }) {
   return <section className="owner-study-report" aria-label="نتیجهٔ بک‌تست سه‌پرتفویی">
     <h3>نتیجهٔ بک‌تست سه‌پرتفویی</h3>
     <button className="owner-study-print-control" type="button" onClick={printReport}>چاپ یا ذخیرهٔ PDF</button>
-    <p>{historical ? "تاریخچهٔ بومی xChief" : "دادهٔ مصنوعی"} · هزینهٔ فرضی · سرمایه <bdi>{show(report.parameters.capital)}</bdi> USD</p>
+    <p>{historical ? "تاریخچهٔ بومی xChief" : "دادهٔ مصنوعی"} · {historical && report.costs === "DATED_XCHIEF_COMMISSION" ? "کمیسیون مستند · لغزش فرضی" : "هزینهٔ فرضی"} · سرمایه <bdi>{show(report.parameters.capital)}</bdi> USD</p>
     {historical && <HistoricalCandidates report={report} />}
     {report.portfolios.length > 0 && <div className="scroll-table"><table>
       <thead><tr><th>پرتفوی</th><th>بسته</th><th>برد</th><th>باخت</th><th>درصد برد</th>

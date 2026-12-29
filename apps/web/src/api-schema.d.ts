@@ -1914,6 +1914,11 @@ export interface components {
             /** Calendar Days */
             calendar_days: number;
             /**
+             * Dated Commission Available
+             * @default false
+             */
+            dated_commission_available: boolean;
+            /**
              * End
              * Format: date
              */
@@ -1993,12 +1998,13 @@ export interface components {
              * @enum {string}
              */
             clock: "UNVERIFIED_DST" | "REVIEWED_UTC";
+            commission_terms?: components["schemas"]["ReviewedCommission"] | null;
             /**
              * Costs
              * @default HYPOTHETICAL
-             * @constant
+             * @enum {string}
              */
-            costs: "HYPOTHETICAL";
+            costs: "HYPOTHETICAL" | "DATED_XCHIEF_COMMISSION";
             /**
              * Execution
              * @enum {string}
@@ -2095,6 +2101,12 @@ export interface components {
             broker: "xChief";
             /** Capital */
             capital: number | string;
+            /**
+             * Commission Basis
+             * @default SCENARIO
+             * @enum {string}
+             */
+            commission_basis: "SCENARIO" | "DATED_XCHIEF";
             /** Commission Per Lot Side */
             commission_per_lot_side: number | string;
             /**
@@ -2167,6 +2179,12 @@ export interface components {
             broker: "xChief";
             /** Capital */
             capital: string;
+            /**
+             * Commission Basis
+             * @default SCENARIO
+             * @enum {string}
+             */
+            commission_basis: "SCENARIO" | "DATED_XCHIEF";
             /** Commission Per Lot Side */
             commission_per_lot_side: string;
             /**
@@ -3362,6 +3380,30 @@ export interface components {
             current: string;
             /** Reason */
             reason: string;
+        };
+        /** ReviewedCommission */
+        ReviewedCommission: {
+            /** Document Sha256 */
+            document_sha256: string;
+            /**
+             * Effective From
+             * Format: date-time
+             */
+            effective_from: string;
+            /**
+             * Effective Through
+             * Format: date-time
+             */
+            effective_through: string;
+            /** Entry Usd Per Lot */
+            entry_usd_per_lot: string;
+            /** Exit Usd Per Lot */
+            exit_usd_per_lot: string;
+            /**
+             * Source
+             * @constant
+             */
+            source: "XCHIEF_ACCOUNT_TERMS_REVIEWED";
         };
         /** ReviewedFixture */
         ReviewedFixture: {
