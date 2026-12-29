@@ -274,6 +274,10 @@ const historicalLimitations: Record<string, { label: string; reason: string }> =
     label: "لغزش قیمت",
     reason: "کمیسیون مستند در محاسبه اعمال شده است. لغزش ورود و خروج از تنظیمات سناریو می‌آید.",
   },
+  INSUFFICIENT_REVIEWED_PRE_WINDOW_H4: {
+    label: "آماده‌سازی پیش از بازه",
+    reason: "شاهد بازبینی‌شدهٔ کندل‌های متوالی قبل از اجرا برای همهٔ محاسبات این نسخه کافی نیست.",
+  },
   SETTLED_BALANCE_ONLY_NO_MARK_TO_MARKET: {
     label: "ارزش لحظه‌ای پرتفوی",
     reason: "این گزارش فقط ماندهٔ پس از تسویه را محاسبه می‌کند. ارزش معاملات باز در طول زمان محاسبه نشده است.",
@@ -294,6 +298,17 @@ function HistoricalCandidates({ report }: {report: HistoricalReport}) {
       {report.execution_window.selection === "REVIEWED_SUBWINDOW" &&
         <div><dt>پوشش اجرای این نتیجه</dt><dd>{show(report.execution_window.h4_bars)} کندل H4 داخل پنجره ·
           {show(report.execution_window.excluded_h4_bars)} کندل خارج از اجرا</dd></div>}
+    </dl>}
+    {report.diagnostics && <dl className="reading-list">
+      <div><dt>کندل H4 پیش از اجرا</dt><dd>{show(report.diagnostics.warmup_h4)} از حداقل {show(report.diagnostics.minimum_warmup_h4)}</dd></div>
+      <div><dt>سیگنال‌های واردشده به شبیه‌سازی</dt><dd>{show(report.diagnostics.entry_signals)}</dd></div>
+      <div><dt>نتیجهٔ بررسی</dt><dd>{({
+        STRUCTURAL_ONLY: "بررسی ساختاری",
+        NO_SETUP: "ساختار ورود در پنجره شکل نگرفت",
+        NO_ELIGIBLE_SIGNAL: "هیچ سیگنالی شرایط ورود را نداشت",
+        NO_SETTLED_TRADE: "معاملهٔ تسویه‌شده ثبت نشد",
+        SETTLED: "معاملهٔ تسویه‌شده ثبت شد",
+      })[report.diagnostics.result]}</dd></div>
     </dl>}
     <p>شاهد اجرا · H1 {show(report.h1_bars)} · M1 {show(report.m1_bars)} · Tick {show(report.tick_count)}</p>
     {report.execution === "STRUCTURAL_ONLY" && <p>فقط نتیجهٔ ساختاری در دسترس است. ورود، خروج و سود بدون شاهد کامل اجرا محاسبه نمی‌شوند.</p>}

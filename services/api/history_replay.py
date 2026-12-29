@@ -125,6 +125,8 @@ def trace(
     period: Frame,
     rules: ResearchRules,
     run_count: int,
+    *,
+    evaluation_from_label: int | None = None,
 ) -> tuple[list[HistoricalStep], int, int]:
     if len(series) < 2:
         raise ValueError("At least two successive observations required")
@@ -208,7 +210,9 @@ def trace(
             if lower is not None and c < lower:
                 short_bos = lower
         action: Literal["ENTER", "EXIT", "HOLD", "WAIT", "MISSING"]
-        if check.outcome == "MISSING":
+        if evaluation_from_label is not None and bar.time < evaluation_from_label:
+            action = "WAIT"
+        elif check.outcome == "MISSING":
             action = "MISSING"
         elif check.outcome == "MATCH":
             action = "EXIT" if active else "ENTER"

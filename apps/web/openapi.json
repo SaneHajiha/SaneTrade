@@ -1886,6 +1886,61 @@
         "title": "HistoricalCoverage",
         "type": "object"
       },
+      "HistoricalDiagnostics": {
+        "additionalProperties": false,
+        "properties": {
+          "candidate_statuses": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Candidate Statuses",
+            "type": "object"
+          },
+          "entry_signals": {
+            "title": "Entry Signals",
+            "type": "integer"
+          },
+          "minimum_warmup_h4": {
+            "title": "Minimum Warmup H4",
+            "type": "integer"
+          },
+          "portfolio_outcomes": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "type": "integer"
+              },
+              "type": "object"
+            },
+            "title": "Portfolio Outcomes",
+            "type": "object"
+          },
+          "result": {
+            "enum": [
+              "STRUCTURAL_ONLY",
+              "NO_SETUP",
+              "NO_ELIGIBLE_SIGNAL",
+              "NO_SETTLED_TRADE",
+              "SETTLED"
+            ],
+            "title": "Result",
+            "type": "string"
+          },
+          "warmup_h4": {
+            "title": "Warmup H4",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "warmup_h4",
+          "minimum_warmup_h4",
+          "entry_signals",
+          "candidate_statuses",
+          "portfolio_outcomes",
+          "result"
+        ],
+        "title": "HistoricalDiagnostics",
+        "type": "object"
+      },
       "HistoricalExecutionWindow": {
         "additionalProperties": false,
         "properties": {
@@ -2013,6 +2068,16 @@
             ],
             "title": "Costs",
             "type": "string"
+          },
+          "diagnostics": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HistoricalDiagnostics"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "execution": {
             "enum": [

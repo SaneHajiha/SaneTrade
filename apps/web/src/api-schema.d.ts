@@ -1963,6 +1963,30 @@ export interface components {
              */
             start: string;
         };
+        /** HistoricalDiagnostics */
+        HistoricalDiagnostics: {
+            /** Candidate Statuses */
+            candidate_statuses: {
+                [key: string]: number;
+            };
+            /** Entry Signals */
+            entry_signals: number;
+            /** Minimum Warmup H4 */
+            minimum_warmup_h4: number;
+            /** Portfolio Outcomes */
+            portfolio_outcomes: {
+                [key: string]: {
+                    [key: string]: number;
+                };
+            };
+            /**
+             * Result
+             * @enum {string}
+             */
+            result: "STRUCTURAL_ONLY" | "NO_SETUP" | "NO_ELIGIBLE_SIGNAL" | "NO_SETTLED_TRADE" | "SETTLED";
+            /** Warmup H4 */
+            warmup_h4: number;
+        };
         /** HistoricalExecutionWindow */
         HistoricalExecutionWindow: {
             /**
@@ -2022,6 +2046,7 @@ export interface components {
              * @enum {string}
              */
             costs: "HYPOTHETICAL" | "DATED_XCHIEF_COMMISSION";
+            diagnostics?: components["schemas"]["HistoricalDiagnostics"] | null;
             /**
              * Execution
              * @enum {string}

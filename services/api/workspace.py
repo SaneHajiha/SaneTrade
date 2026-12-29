@@ -877,6 +877,18 @@ def _historical_sheets(report: HistoricalReport) -> list[tuple[str, list[list[Ce
         ["m1_bars", report.m1_bars],
     ]
     metadata.extend([[metric, reason] for metric, reason in report.unavailable.items()])
+    if report.diagnostics is not None:
+        diagnostic = report.diagnostics
+        metadata.extend(
+            [
+                ["warmup_h4", diagnostic.warmup_h4],
+                ["minimum_warmup_h4", diagnostic.minimum_warmup_h4],
+                ["entry_signals", diagnostic.entry_signals],
+                ["evaluation_result", diagnostic.result],
+            ]
+        )
+        for variant, counts in diagnostic.portfolio_outcomes.items():
+            metadata.extend([[f"{variant}:{reason}", count] for reason, count in counts.items()])
     candidates: list[list[Cell]] = [
         ["provenance", "broker_label", "identity", "side", "decision", "close_ticks"],
     ]

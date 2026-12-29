@@ -17,6 +17,7 @@ from services.api.historical_study import (
     ExecutionMinute,
     ExecutionWitness,
     HistoricalStudy,
+    HistoricalWarmupWitness,
     ReviewedCommission,
     TickRow,
     _portfolios,
@@ -365,6 +366,8 @@ def test_explicit_chunked_subwindow_keeps_results_inside_reviewed_quotes(tmp_pat
     save(original.model_copy(update={"selection": "REVIEWED_SUBWINDOW"}))
     report = historical_study(tmp_path, uuid4(), RULES, PARAMS)
     assert report.provenance == "RESEARCH_UNVERIFIED"
+    assert report.diagnostics is not None
+    assert report.diagnostics.result == "NO_SETUP"
     assert report.execution_window is not None
     assert report.execution_window.selection == "REVIEWED_SUBWINDOW"
     assert report.execution_window.covered_from == start
@@ -404,3 +407,55 @@ def test_explicit_chunked_subwindow_keeps_results_inside_reviewed_quotes(tmp_pat
     report = historical_study(tmp_path, uuid4(), RULES, dated)
     assert report.costs == "DATED_XCHIEF_COMMISSION" and report.commission_terms == fees
     assert report.provenance == "RESEARCH_UNVERIFIED"
+
+    # This fixture supplies the preceding three closed days and one H4 bar on the entry day.
+    hashes = []
+    warmup_rows = []
+    for day_offset in range(3, -1, -1):
+        day_start = START - timedelta(days=day_offset)
+        if day_offset:
+            target = day.with_name(day_start.date().isoformat())
+            target.mkdir()
+            envelope = json.loads(snapshot)
+            envelope["candles"] = [
+                dict(envelope["candles"][0], time=int(day_start.timestamp()) + hour * 3600)
+                for hour in range(0, 24, 4)
+            ]
+            encoded = json.dumps(envelope).encode()
+            digest = hashlib.sha256(encoded).hexdigest()
+            (target / f"{digest}.json").write_bytes(encoded)
+            hours = range(0, 24, 4)
+        else:
+            digest = snapshot_hash
+            hours = range(1)
+        hashes.append(digest)
+        warmup_rows.extend(
+            {
+                "opened_at": day_start + timedelta(hours=hour),
+                "open_ticks": 340000,
+                "high_ticks": 340000,
+                "low_ticks": 340000,
+                "close_ticks": 340000,
+            }
+            for hour in hours
+        )
+    warmup = HistoricalWarmupWitness.model_validate(
+        {
+            "source": "XCHIEF_NATIVE_H4_POINT_IN_TIME_REVIEWED",
+            "snapshot_sha256": hashes,
+            "bars": warmup_rows,
+        }
+    )
+    save(scoped.model_copy(update={"warmup": warmup}))
+    report = historical_study(tmp_path, uuid4(), RULES, PARAMS)
+    assert report.diagnostics is not None and report.diagnostics.warmup_h4 == 19
+    assert report.h4_steps == 1 and report.tick_count == 480
+    assert all(not portfolio.trades for portfolio in report.portfolios)
+    wrong = warmup.bars[0].model_copy(update={"high_ticks": 340001})
+    save(
+        scoped.model_copy(
+            update={"warmup": warmup.model_copy(update={"bars": [wrong, *warmup.bars[1:]]})}
+        )
+    )
+    with pytest.raises(ValueError, match="reviewed native H4 archive"):
+        historical_study(tmp_path, uuid4(), RULES, PARAMS)

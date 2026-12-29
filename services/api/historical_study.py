@@ -3,6 +3,7 @@
 import hashlib
 import json
 from bisect import bisect_left, bisect_right
+from collections import Counter
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
@@ -173,10 +174,19 @@ class ExecutionWitness(WitnessHeader):
         return self
 
 
+class HistoricalWarmupWitness(StrictModel):
+    source: Literal["XCHIEF_NATIVE_H4_POINT_IN_TIME_REVIEWED"]
+    snapshot_sha256: list[Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]] = Field(
+        min_length=1, max_length=24
+    )
+    bars: list[ExecutionBar] = Field(min_length=1, max_length=128)
+
+
 class ChunkedExecutionWitness(WitnessHeader):
     schema_version: Literal[3]
     selection: Literal["FULL_DATES", "REVIEWED_SUBWINDOW"] = "FULL_DATES"
     chunks: list[Chunk] = Field(min_length=1, max_length=8192)
+    warmup: HistoricalWarmupWitness | None = None
 
     @model_validator(mode="after")
     def match_declared_counts(self) -> Self:
@@ -202,6 +212,17 @@ class HistoricalExecutionWindow(StrictModel):
     excluded_h4_bars: int
 
 
+class HistoricalDiagnostics(StrictModel):
+    warmup_h4: int
+    minimum_warmup_h4: int
+    entry_signals: int
+    candidate_statuses: dict[str, int]
+    portfolio_outcomes: dict[str, dict[str, int]]
+    result: Literal[
+        "STRUCTURAL_ONLY", "NO_SETUP", "NO_ELIGIBLE_SIGNAL", "NO_SETTLED_TRADE", "SETTLED"
+    ]
+
+
 class HistoricalReport(StrictModel):
     strategy_id: UUID
     parameters: HistoricalStudy
@@ -225,6 +246,7 @@ class HistoricalReport(StrictModel):
     candidates: list[Candidate]
     portfolios: list[PortfolioSummary]
     unavailable: dict[str, str]
+    diagnostics: HistoricalDiagnostics | None = None
 
 
 def _witness(root: Path, start: date, end: date) -> tuple[Witness, str, Path] | None:
@@ -314,6 +336,41 @@ def _execution_bars(witness: Witness, bars: list[Candle]) -> list[Candle]:
     if not inside or len(inside) == len(bars):
         raise ValueError("Reviewed subwindow must be a strict subset of the native H4 selection")
     return inside
+
+
+def _warmup_bars(root: Path, witness: Witness) -> tuple[list[Candle], list[str]]:
+    if not isinstance(witness, ChunkedExecutionWitness) or witness.warmup is None:
+        return [], []
+    warmup = witness.warmup
+    end = utc(witness.covered_from)
+    period = timedelta(seconds=PERIODS["H4"])
+    expected_start = end - len(warmup.bars) * period
+    if any(
+        utc(bar.opened_at) != expected_start + index * period
+        for index, bar in enumerate(warmup.bars)
+    ):
+        raise ValueError("Warm-up must be contiguous and end before the first evaluation bar")
+    offset = timedelta(minutes=witness.utc_offset_minutes)
+    start_day, last_day = (expected_start + offset).date(), (end - period + offset).date()
+    native, snapshots, sources, _, _ = collect(
+        root, "xchief-h4-native", start_day, (last_day - start_day).days + 1
+    )
+    selected = [
+        bar
+        for bar in native
+        if expected_start <= _stamp(bar.time, witness.utc_offset_minutes) < end
+    ]
+    if (
+        snapshots != warmup.snapshot_sha256
+        or len(selected) != len(warmup.bars)
+        or any(
+            _stamp(bar.time, witness.utc_offset_minutes) != utc(reference.opened_at)
+            or _prices(bar) != reference.ohlc
+            for bar, reference in zip(selected, warmup.bars, strict=True)
+        )
+    ):
+        raise ValueError("Warm-up does not match the reviewed native H4 archive")
+    return selected, [*snapshots, *sources]
 
 
 def _validated_quotes(
@@ -462,6 +519,8 @@ def _signals(
     used = set()
     for item in witness.approved_lows:
         at = utc(item.confirmation)
+        if not utc(witness.covered_from) <= at < utc(witness.covered_through):
+            raise ValueError("Approved confirmation is outside the evaluation window")
         if at in used:
             raise ValueError("Duplicate H1 confirmation")
         used.add(at)
@@ -628,17 +687,33 @@ def historical_study(
     sources = sorted(set(sources))
     admitted = _witness(root, params.start, params.end)
     execution_h4 = _execution_bars(admitted[0], h4) if admitted else h4
-    steps, gaps, _ = trace(execution_h4, "H4", rules, params.run_count)
+    warmup, warmup_sources = _warmup_bars(root, admitted[0]) if admitted else ([], [])
+    replay_h4 = [*warmup, *execution_h4]
+    boundary = execution_h4[0].time if warmup and execution_h4 else None
+    steps, gaps, _ = trace(replay_h4, "H4", rules, params.run_count, evaluation_from_label=boundary)
+    evaluation_steps = [row for row in steps if boundary is None or row.close_label_s > boundary]
     execution_window = None
     commission = None
-    candidates = _shorts(steps, admitted is not None)
+    candidates = _shorts(evaluation_steps, admitted is not None)
     portfolios = []
+    signals: list[Signal] = []
     counts = (0, 0, 0)
     unavailable = {
         "broker_costs": "HYPOTHETICAL_EXECUTION_COSTS",
         "equity": "SETTLED_BALANCE_ONLY_NO_MARK_TO_MARKET",
         "long_discovery": "B_REQUIRES_INDEPENDENTLY_APPROVED_ANNOTATION",
     }
+    minimum_warmup = max(
+        15,
+        params.run_count + 1,
+        *(
+            condition.lag + 1
+            for group in (rules.entry, rules.exit)
+            for condition in group.conditions
+        ),
+    )
+    if admitted and len(warmup) < minimum_warmup:
+        unavailable["warmup"] = "INSUFFICIENT_REVIEWED_PRE_WINDOW_H4"
     if params.commission_basis == "DATED_XCHIEF":
         commission = _applicable_commission(admitted[0]) if admitted else None
         if commission is None:
@@ -668,9 +743,11 @@ def historical_study(
             h4_bars=len(execution_h4),
             excluded_h4_bars=excluded_bars,
         )
-        signals = _signals(steps, execution_h4, candidates, witness, quotes)
-        portfolios = _portfolios(params, witness, execution_h4, steps, signals, quotes, commission)
-        sources = sorted({*sources, digest, witness.evidence_sha256})
+        signals = _signals(steps, replay_h4, candidates, witness, quotes)
+        portfolios = _portfolios(
+            params, witness, replay_h4, evaluation_steps, signals, quotes, commission
+        )
+        sources = sorted({*sources, digest, witness.evidence_sha256, *warmup_sources})
         counts = len(witness.h1), len(witness.minutes), len(quotes)
     else:
         unavailable["execution"] = "NO_REVIEWED_UTC_AND_COMPLETE_M1_BID_ASK"
@@ -692,6 +769,17 @@ def historical_study(
             separators=(",", ":"),
         ).encode()
     ).hexdigest()
+    result: Literal[
+        "STRUCTURAL_ONLY", "NO_SETUP", "NO_ELIGIBLE_SIGNAL", "NO_SETTLED_TRADE", "SETTLED"
+    ]
+    if admitted is None:
+        result = "STRUCTURAL_ONLY"
+    elif not candidates:
+        result = "NO_SETUP"
+    elif not signals:
+        result = "NO_ELIGIBLE_SIGNAL"
+    else:
+        result = "SETTLED" if any(book.settled for book in portfolios) else "NO_SETTLED_TRADE"
     return HistoricalReport(
         strategy_id=key,
         parameters=params,
@@ -706,7 +794,7 @@ def historical_study(
         source_hashes=sources,
         quality=sorted({*quality, *m1_quality}),
         m1_chart_days=m1_days,
-        h4_steps=len(steps),
+        h4_steps=len(evaluation_steps),
         h1_bars=counts[0],
         m1_bars=counts[1],
         tick_count=counts[2],
@@ -714,4 +802,15 @@ def historical_study(
         candidates=sorted(candidates, key=lambda row: (row.label_s, row.side)),
         portfolios=portfolios,
         unavailable=unavailable,
+        diagnostics=HistoricalDiagnostics(
+            warmup_h4=len(warmup),
+            minimum_warmup_h4=minimum_warmup,
+            entry_signals=len(signals),
+            candidate_statuses=dict(Counter(row.status for row in candidates)),
+            portfolio_outcomes={
+                book.variant: dict(Counter(row.rejection or row.reason for row in book.trades))
+                for book in portfolios
+            },
+            result=result,
+        ),
     )
