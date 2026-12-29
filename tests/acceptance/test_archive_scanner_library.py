@@ -25,12 +25,19 @@ def test_research_scanner_is_causal_at_the_newest_closed_bar_and_stops_across_ga
     )
 
 
-def test_baseline_library_has_three_shared_replays_and_cannot_promote():
+def test_baseline_library_has_seven_shared_replays_and_cannot_promote():
     result = library_result()
     assert result.provenance == "SYNTHETIC" and result.decision == "NO_CANDIDATE"
+    baseline = {"momentum", "range_break", "mean_reversion"}
     assert (
         result.summaries.keys()
         == result.adjusted_tails.keys()
-        == {"momentum", "range_break", "mean_reversion"}
+        == baseline
+        | {
+            "trend",
+            "volatility_break",
+            "mtf_structure",
+            "ensemble",
+        }
     )
-    assert all(item.settled > 0 for item in result.summaries.values())
+    assert all(result.summaries[name].settled > 0 for name in baseline)

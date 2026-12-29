@@ -10,6 +10,7 @@ from packages.strategy_core.replay_benchmarks import (
     BASELINES,
     baseline_tapes,
     empirical_upper_tail,
+    extended_tapes,
     holm_family,
     matched_entry_null,
     summarize,
@@ -41,6 +42,14 @@ def test_causal_baselines_and_matched_null_share_identical_replay_and_cost():
         assert (
             tuple(s for s in baseline[name] if s.available_at < bars[-1].times.available_at)
             == truncated[name]
+        )
+    extensions = extended_tapes(tape, (), lookback=4)
+    shorter = extended_tapes(tape[:-1], (), lookback=4)
+    assert extensions["mtf_structure"] == ()
+    for name in extensions:
+        assert (
+            tuple(s for s in extensions[name] if s.available_at < bars[-1].times.available_at)
+            == shorter[name]
         )
     common = partial(
         tick_backtest,

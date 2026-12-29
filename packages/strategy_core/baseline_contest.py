@@ -13,13 +13,14 @@ from packages.strategy_core.events import BarClosed
 from packages.strategy_core.replay_benchmarks import (
     baseline_tapes,
     empirical_upper_tail,
+    extended_tapes,
     holm_family,
     matched_entry_null,
     summarize,
 )
 
 
-def experiment(seed: int, repetitions: int) -> dict[str, object]:
+def experiment(seed: int, repetitions: int, *, extended: bool = False) -> dict[str, object]:
     rng = Random(seed)  # noqa: S311 - bounded synthetic research
     start = datetime(2026, 3, 16, tzinfo=UTC)
     price = 1000
@@ -42,7 +43,22 @@ def experiment(seed: int, repetitions: int) -> dict[str, object]:
         )
         quotes.append(ObservedQuote(ceiled + timedelta(seconds=1), price, price + 2))
     tape = tuple(bars)
-    baselines = baseline_tapes(tape, lookback=8)
+    baselines = {str(name): values for name, values in baseline_tapes(tape, lookback=8).items()}
+    if extended:
+        higher = tuple(
+            BarClosed(
+                tape[i + 3].times,
+                tape[i].opened_at,
+                tape[i].open_ticks,
+                max(item.high_ticks for item in tape[i : i + 4]),
+                min(item.low_ticks for item in tape[i : i + 4]),
+                tape[i + 3].close_ticks,
+            )
+            for i in range(0, len(tape) - 3, 4)
+        )
+        baselines.update(
+            {str(name): values for name, values in extended_tapes(tape, higher, lookback=8).items()}
+        )
     replay = partial(
         tick_backtest,
         quotes=tuple(quotes),

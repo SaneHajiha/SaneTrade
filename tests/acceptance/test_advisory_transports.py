@@ -147,3 +147,19 @@ def test_synthetic_local_context_limit_precedes_transport(monkeypatch):
     )
     with pytest.raises(OSError, match="budget"):
         providers.Ollama()(request)
+
+
+def test_pinned_remote_rejects_non_global_dns_before_creating_a_socket(monkeypatch):
+    address = ("192.0.2.1", 443)
+    monkeypatch.setattr(
+        providers.socket, "getaddrinfo", lambda *_args, **_kw: [(2, 1, 6, "", address)]
+    )
+    monkeypatch.setattr(
+        providers.socket,
+        "create_connection",
+        lambda *_args, **_kw: pytest.fail("No unapproved network destination should open"),
+    )
+    connection = providers.PinnedHTTPS(timeout=1)
+    assert connection.host == providers.REMOTE
+    with pytest.raises(OSError, match="exclusively to global"):
+        connection.connect()

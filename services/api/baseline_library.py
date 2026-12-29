@@ -19,7 +19,7 @@ class BaselineLibrary(BaseModel):
 
 @lru_cache(maxsize=1)
 def library_result() -> BaselineLibrary:
-    result = experiment(seed=247, repetitions=30)
+    result = experiment(seed=247, repetitions=30, extended=True)
     return BaselineLibrary.model_validate(
         {
             "summaries": result["baseline_summaries"],

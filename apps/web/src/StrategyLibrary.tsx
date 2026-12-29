@@ -3,7 +3,7 @@ import { accountCall } from "./accountClient"
 import type { components } from "./api-schema"
 
 type Result = components["schemas"]["BaselineLibrary"]
-const labels: Record<string, string> = { momentum: "مومنتوم", range_break: "شکست دامنه", mean_reversion: "بازگشت به میانگین" }
+const labels: Record<string, string> = { momentum: "مومنتوم", range_break: "شکست دامنه", mean_reversion: "بازگشت به میانگین", trend: "روند", volatility_break: "شکست نوسان", mtf_structure: "ساختار چندتایم‌فریمی", ensemble: "ترکیب قواعد" }
 const number = new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 4 })
 const show = (value: string | number | null | undefined) => value == null ? "—" : number.format(Number(value))
 
@@ -19,7 +19,7 @@ export function StrategyLibrary({ token }: { token: string }) {
   }
   return <section className="chart" aria-labelledby="strategy-library">
     <h3 id="strategy-library">کتابخانهٔ استراتژی پژوهشی</h3>
-    <p>نمونهٔ نمایشی · سه راهبرد مرجع با قواعد خروج و هزینهٔ مشترک مقایسه می‌شوند.</p>
+    <p>نمونهٔ نمایشی · سه راهبرد مرجع و چهار کاندید پژوهشی با قواعد خروج و هزینهٔ مشترک مقایسه می‌شوند.</p>
     <button className="theme" type="button" disabled={state === "loading"} onClick={() => void load()}>
       {state === "loading" ? "در حال خواندن مقایسه…" : "مقایسهٔ راهبردهای مرجع"}
     </button>

@@ -1,5 +1,6 @@
 """Causal entry controls evaluated through the caller's common research replay."""
 
+from bisect import bisect_right
 from collections.abc import Callable
 from dataclasses import dataclass
 from decimal import Decimal
@@ -8,9 +9,12 @@ from typing import Literal
 
 from packages.strategy_core.backtest import ReplayTrade
 from packages.strategy_core.events import BarClosed
+from packages.strategy_core.runs import RunPolicy
 from packages.strategy_core.signals import Side, Signal
+from packages.strategy_core.structure import StructurePolicy, StructureState, step_structure
 
 type Baseline = Literal["momentum", "range_break", "mean_reversion"]
+type Extension = Literal["trend", "volatility_break", "mtf_structure", "ensemble"]
 type Replay = Callable[[tuple[Signal, ...]], tuple[ReplayTrade, ...]]
 
 BASELINES: tuple[Baseline, ...] = ("momentum", "range_break", "mean_reversion")
@@ -55,6 +59,70 @@ def baseline_tapes(
             if direction:
                 results[name].append(_entry(name, index, bar, "LONG" if direction > 0 else "SHORT"))
     return {name: tuple(entries) for name, entries in results.items()}
+
+
+def extended_tapes(
+    tape: tuple[BarClosed, ...], higher: tuple[BarClosed, ...], *, lookback: int
+) -> dict[Extension, tuple[Signal, ...]]:
+    """Research-only entry rules. Higher structure is read only after publication."""
+    _validate(tape, lookback)
+    if lookback < 4:
+        raise ValueError("Extended baselines require at least four observations")
+    if any(
+        left.times.available_at >= right.times.available_at
+        for left, right in zip(higher, higher[1:], strict=False)
+    ):
+        raise ValueError("Higher-frame observations must be strictly increasing")
+    policy = StructurePolicy(
+        RunPolicy("A", 5, Decimal(".1"), "immediate_prev", True, None, None, False),
+        "G1",
+        "ignore",
+        "wick",
+        None,
+        None,
+        None,
+    )
+    state = StructureState()
+    higher_trends: list[int] = []
+    higher_times = [bar.times.available_at for bar in higher]
+    for bar in higher:
+        state, _ = step_structure(state, bar, policy, atr_ticks=None)
+        higher_trends.append(1 if state.trend == "UP" else -1 if state.trend == "DOWN" else 0)
+
+    results: dict[Extension, list[Signal]] = {
+        "trend": [],
+        "volatility_break": [],
+        "mtf_structure": [],
+        "ensemble": [],
+    }
+    names: tuple[Extension, ...] = ("trend", "volatility_break", "mtf_structure", "ensemble")
+
+    def sign(value: int) -> int:
+        return (value > 0) - (value < 0)
+
+    for index in range(lookback, len(tape)):
+        bar = tape[index]
+        group = tape[index - lookback : index]
+        half = lookback // 2
+        fast = sum(item.close_ticks for item in group[-half:])
+        slow = sum(item.close_ticks for item in group)
+        trend = sign(fast * lookback - slow * half)
+        momentum = sign(bar.close_ticks - group[0].close_ticks)
+        upper, lower = max(item.high_ticks for item in group), min(item.low_ticks for item in group)
+        breakout = 1 if bar.close_ticks > upper else -1 if bar.close_ticks < lower else 0
+        width = bar.high_ticks - bar.low_ticks
+        volatility = (
+            breakout
+            if width * lookback > sum(item.high_ticks - item.low_ticks for item in group)
+            else 0
+        )
+        known = bisect_right(higher_times, bar.times.available_at) - 1
+        mtf = breakout if known >= 0 and higher_trends[known] == breakout else 0
+        ensemble = sign(trend + momentum + breakout) if abs(trend + momentum + breakout) >= 2 else 0
+        for name, direction in zip(names, (trend, volatility, mtf, ensemble), strict=True):
+            if direction:
+                results[name].append(_entry(name, index, bar, "LONG" if direction > 0 else "SHORT"))
+    return {name: tuple(signals) for name, signals in results.items()}
 
 
 @dataclass(frozen=True)
@@ -113,10 +181,10 @@ def empirical_upper_tail(
     return Decimal(at_least + 1) / (len(draws) + 1)
 
 
-def holm_family(values: dict[Baseline, Decimal | None]) -> dict[Baseline, Decimal | None]:
+def holm_family[Name: str](values: dict[Name, Decimal | None]) -> dict[Name, Decimal | None]:
     """Keep unknown tests in the declared family while returning no p-value for them."""
     ordered = sorted((value, name) for name, value in values.items() if value is not None)
-    result: dict[Baseline, Decimal | None] = dict.fromkeys(values)
+    result: dict[Name, Decimal | None] = dict.fromkeys(values)
     lower_bound = Decimal(0)
     for rank, (value, name) in enumerate(ordered):
         if not value.is_finite() or not 0 <= value <= 1:
