@@ -844,6 +844,18 @@ def _historical_sheets(report: HistoricalReport) -> list[tuple[str, list[list[Ce
         ["execution_scope", report.execution_window.selection if report.execution_window else None],
         ["clock", report.clock],
         ["costs", report.costs],
+        [
+            "commission_document_sha256",
+            report.commission_terms.document_sha256 if report.commission_terms else None,
+        ],
+        [
+            "commission_entry_usd_per_lot",
+            report.commission_terms.entry_usd_per_lot if report.commission_terms else None,
+        ],
+        [
+            "commission_exit_usd_per_lot",
+            report.commission_terms.exit_usd_per_lot if report.commission_terms else None,
+        ],
         ["source_sha256", report.source_sha256],
         ["strategy_id", str(report.strategy_id)],
         ["strategy_rules", report.rules.model_dump_json()],

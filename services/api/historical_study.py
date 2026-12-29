@@ -51,6 +51,7 @@ class HistoricalStudy(OwnerStudy):
     end: date = Field(ge=date(2000, 1, 1), le=date(2090, 1, 1))
     run_count: int = Field(strict=True, ge=2, le=15)
     spread_basis: Literal["OBSERVED", "FIXED_SCENARIO"]
+    commission_basis: Literal["SCENARIO", "DATED_XCHIEF"] = "SCENARIO"
     entry_window_seconds: int = Field(strict=True, gt=0, le=3600)
     max_entry_ticks: int = Field(strict=True, ge=0, le=10000)
 
@@ -58,6 +59,12 @@ class HistoricalStudy(OwnerStudy):
     def bounded(self) -> Self:
         if not 0 <= (self.end - self.start).days < 366:
             raise ValueError("Choose an inclusive window of at most 366 dates")
+        if self.commission_basis == "DATED_XCHIEF" and (
+            self.spread_basis != "OBSERVED"
+            or self.spread_ticks != 0
+            or self.commission_per_lot_side != 0
+        ):
+            raise ValueError("Dated commission needs observed spread and no scenario commission")
         return self
 
 
@@ -120,6 +127,21 @@ class RolloverRow(StrictModel):
     multiplier: Literal[1, 3]
 
 
+class ReviewedCommission(StrictModel):
+    source: Literal["XCHIEF_ACCOUNT_TERMS_REVIEWED"]
+    effective_from: AwareDatetime
+    effective_through: AwareDatetime
+    document_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    entry_usd_per_lot: Decimal = Field(ge=0, le=100)
+    exit_usd_per_lot: Decimal = Field(ge=0, le=100)
+
+    @model_validator(mode="after")
+    def ordered(self) -> Self:
+        if utc(self.effective_from) >= utc(self.effective_through):
+            raise ValueError("Commission effective bounds must be increasing")
+        return self
+
+
 class WitnessHeader(StrictModel):
     """Prepared independently from native records and mounted read-only by deployment."""
 
@@ -134,6 +156,7 @@ class WitnessHeader(StrictModel):
     h1: list[ExecutionBar] = Field(default_factory=list, max_length=200)
     approved_lows: list[CounterBuy] = Field(default_factory=list, max_length=200)
     rollovers: list[RolloverRow] = Field(max_length=32)
+    commission_terms: ReviewedCommission | None = None
 
 
 class ExecutionWitness(WitnessHeader):
@@ -185,7 +208,8 @@ class HistoricalReport(StrictModel):
     rules: ResearchRules
     provenance: Literal["RESEARCH_UNVERIFIED"] = "RESEARCH_UNVERIFIED"
     clock: Literal["UNVERIFIED_DST", "REVIEWED_UTC"]
-    costs: Literal["HYPOTHETICAL"] = "HYPOTHETICAL"
+    costs: Literal["HYPOTHETICAL", "DATED_XCHIEF_COMMISSION"] = "HYPOTHETICAL"
+    commission_terms: ReviewedCommission | None = None
     execution: Literal["STRUCTURAL_ONLY", "M1_CHECKED_BID_ASK"]
     execution_window: HistoricalExecutionWindow | None = None
     source_sha256: str
@@ -231,13 +255,18 @@ class HistoricalCoverage(StrictModel):
     m1_chart_candles: int
     m1_chart_rejected: int
     execution_witness: Literal["MISSING", "REJECTED", "MANIFEST_CHECKED"]
+    dated_commission_available: bool = False
 
 
 def historical_coverage(root: Path, start: date, end: date) -> HistoricalCoverage:
     h4, m1 = research_range(root, start, end)
     state: Literal["MISSING", "REJECTED", "MANIFEST_CHECKED"]
+    terms = None
     try:
-        state = "MANIFEST_CHECKED" if _witness(root, start, end) is not None else "MISSING"
+        witness = _witness(root, start, end)
+        state = "MANIFEST_CHECKED" if witness is not None else "MISSING"
+        if witness is not None:
+            terms = _applicable_commission(witness[0])
     except (OSError, ValueError):
         state = "REJECTED"
     return HistoricalCoverage(
@@ -251,6 +280,7 @@ def historical_coverage(root: Path, start: date, end: date) -> HistoricalCoverag
         m1_chart_candles=m1.candles,
         m1_chart_rejected=m1.rejected_snapshots,
         execution_witness=state,
+        dated_commission_available=terms is not None,
     )
 
 
@@ -482,6 +512,20 @@ def _signals(
     return sorted(signals, key=lambda row: (row.available_at, row.breakout_id))
 
 
+def _applicable_commission(witness: WitnessHeader) -> ReviewedCommission | None:
+    terms = witness.commission_terms
+    if terms is None:
+        return None
+    if not (
+        utc(terms.effective_from)
+        <= utc(witness.covered_from)
+        < utc(witness.covered_through)
+        <= utc(terms.effective_through)
+    ):
+        return None
+    return terms
+
+
 def _portfolios(
     params: HistoricalStudy,
     witness: WitnessHeader,
@@ -489,6 +533,7 @@ def _portfolios(
     steps: list[HistoricalStep],
     signals: list[Signal],
     quotes: Sequence[ObservedQuote],
+    reviewed_commission: ReviewedCommission | None = None,
 ) -> list[PortfolioSummary]:
     h4_candles = tuple(
         _candle(_stamp(row.time, witness.utc_offset_minutes), _prices(row), "H4") for row in h4
@@ -514,8 +559,12 @@ def _portfolios(
             Decimal(1),
             params.slippage_ticks,
             params.slippage_ticks,
-            params.commission_per_lot_side,
-            params.commission_per_lot_side,
+            reviewed_commission.entry_usd_per_lot
+            if reviewed_commission
+            else params.commission_per_lot_side,
+            reviewed_commission.exit_usd_per_lot
+            if reviewed_commission
+            else params.commission_per_lot_side,
             timedelta(microseconds=1),
             timedelta(seconds=params.entry_window_seconds),
         ),
@@ -581,6 +630,7 @@ def historical_study(
     execution_h4 = _execution_bars(admitted[0], h4) if admitted else h4
     steps, gaps, _ = trace(execution_h4, "H4", rules, params.run_count)
     execution_window = None
+    commission = None
     candidates = _shorts(steps, admitted is not None)
     portfolios = []
     counts = (0, 0, 0)
@@ -589,6 +639,11 @@ def historical_study(
         "equity": "SETTLED_BALANCE_ONLY_NO_MARK_TO_MARKET",
         "long_discovery": "B_REQUIRES_INDEPENDENTLY_APPROVED_ANNOTATION",
     }
+    if params.commission_basis == "DATED_XCHIEF":
+        commission = _applicable_commission(admitted[0]) if admitted else None
+        if commission is None:
+            raise ValueError("Dated account commission evidence is missing or out of range")
+        unavailable["broker_costs"] = "SLIPPAGE_REMAINS_HYPOTHETICAL"
     if admitted:
         witness, digest, directory = admitted
         quotes = _validated_quotes(witness, execution_h4, snapshots, directory, heartbeat)
@@ -614,17 +669,22 @@ def historical_study(
             excluded_h4_bars=excluded_bars,
         )
         signals = _signals(steps, execution_h4, candidates, witness, quotes)
-        portfolios = _portfolios(params, witness, execution_h4, steps, signals, quotes)
+        portfolios = _portfolios(params, witness, execution_h4, steps, signals, quotes, commission)
         sources = sorted({*sources, digest, witness.evidence_sha256})
         counts = len(witness.h1), len(witness.minutes), len(quotes)
     else:
         unavailable["execution"] = "NO_REVIEWED_UTC_AND_COMPLETE_M1_BID_ASK"
+    fingerprint_params = (
+        params.model_dump_json(exclude={"commission_basis"})
+        if params.commission_basis == "SCENARIO"
+        else params.model_dump_json()
+    )
     identity = hashlib.sha256(
         json.dumps(
             {
                 "strategy": str(key),
                 "rules": rules.model_dump(),
-                "parameters": params.model_dump_json(),
+                "parameters": fingerprint_params,
                 "snapshots": snapshots,
                 "inputs": sources,
             },
@@ -637,6 +697,8 @@ def historical_study(
         parameters=params,
         rules=rules,
         clock="REVIEWED_UTC" if admitted else "UNVERIFIED_DST",
+        costs="DATED_XCHIEF_COMMISSION" if commission else "HYPOTHETICAL",
+        commission_terms=commission,
         execution="M1_CHECKED_BID_ASK" if admitted else "STRUCTURAL_ONLY",
         execution_window=execution_window,
         source_sha256=identity,
