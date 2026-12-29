@@ -1192,6 +1192,51 @@
         "title": "ClosedObservation",
         "type": "object"
       },
+      "Completion": {
+        "additionalProperties": false,
+        "properties": {
+          "challenge": {
+            "format": "password",
+            "maxLength": 32,
+            "minLength": 32,
+            "title": "Challenge",
+            "type": "string",
+            "writeOnly": true
+          },
+          "code": {
+            "$ref": "#/components/schemas/OneTimeCode"
+          },
+          "login": {
+            "$ref": "#/components/schemas/LoginName"
+          },
+          "new_password": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Password"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "proof": {
+            "format": "password",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Proof",
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "login",
+          "proof",
+          "challenge",
+          "code"
+        ],
+        "title": "Completion",
+        "type": "object"
+      },
       "Condition": {
         "discriminator": {
           "mapping": {
@@ -1233,6 +1278,37 @@
           "code"
         ],
         "title": "ConfirmEnrollment",
+        "type": "object"
+      },
+      "Confirmation": {
+        "additionalProperties": false,
+        "properties": {
+          "challenge": {
+            "format": "password",
+            "maxLength": 32,
+            "minLength": 32,
+            "title": "Challenge",
+            "type": "string",
+            "writeOnly": true
+          },
+          "code": {
+            "$ref": "#/components/schemas/OneTimeCode"
+          },
+          "mobile": {
+            "format": "password",
+            "maxLength": 24,
+            "minLength": 10,
+            "title": "Mobile",
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "challenge",
+          "mobile",
+          "code"
+        ],
+        "title": "Confirmation",
         "type": "object"
       },
       "ConsoleSettings": {
@@ -1776,6 +1852,28 @@
           "UNFILLED"
         ],
         "type": "string"
+      },
+      "Factor": {
+        "additionalProperties": false,
+        "properties": {
+          "login": {
+            "$ref": "#/components/schemas/LoginName"
+          },
+          "proof": {
+            "format": "password",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Proof",
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "login",
+          "proof"
+        ],
+        "title": "Factor",
+        "type": "object"
       },
       "FillRejection": {
         "enum": [
@@ -3151,6 +3249,20 @@
         ],
         "type": "string"
       },
+      "MobileStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "verified": {
+            "title": "Verified",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "verified"
+        ],
+        "title": "MobileStatus",
+        "type": "object"
+      },
       "ModelCard": {
         "properties": {
           "budget": {
@@ -3592,6 +3704,25 @@
           "capture"
         ],
         "title": "OperationsHealth",
+        "type": "object"
+      },
+      "Options": {
+        "additionalProperties": false,
+        "properties": {
+          "recover_password": {
+            "title": "Recover Password",
+            "type": "boolean"
+          },
+          "sign_in": {
+            "title": "Sign In",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "sign_in",
+          "recover_password"
+        ],
+        "title": "Options",
         "type": "object"
       },
       "OwnerFixture": {
@@ -4898,6 +5029,32 @@
           "sha256"
         ],
         "title": "PromptPin",
+        "type": "object"
+      },
+      "Proof": {
+        "additionalProperties": false,
+        "properties": {
+          "authenticator": {
+            "$ref": "#/components/schemas/OneTimeCode"
+          },
+          "mobile": {
+            "format": "password",
+            "maxLength": 24,
+            "minLength": 10,
+            "title": "Mobile",
+            "type": "string",
+            "writeOnly": true
+          },
+          "password": {
+            "$ref": "#/components/schemas/Password"
+          }
+        },
+        "required": [
+          "mobile",
+          "password",
+          "authenticator"
+        ],
+        "title": "Proof",
         "type": "object"
       },
       "ProviderUser": {
@@ -7209,6 +7366,25 @@
         "title": "StartEnrollment",
         "type": "object"
       },
+      "Started": {
+        "additionalProperties": false,
+        "properties": {
+          "challenge": {
+            "title": "Challenge",
+            "type": "string"
+          },
+          "expires_in": {
+            "title": "Expires In",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "challenge",
+          "expires_in"
+        ],
+        "title": "Started",
+        "type": "object"
+      },
       "Status": {
         "enum": [
           "TEMP",
@@ -8067,6 +8243,109 @@
         "summary": "Logout"
       }
     },
+    "/v1/auth/mobile": {
+      "get": {
+        "operationId": "status_v1_auth_mobile_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MobileStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Status",
+        "tags": [
+          "authentication"
+        ]
+      }
+    },
+    "/v1/auth/mobile/confirm": {
+      "post": {
+        "operationId": "confirm_v1_auth_mobile_confirm_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Confirmation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MobileStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Confirm",
+        "tags": [
+          "authentication"
+        ]
+      }
+    },
+    "/v1/auth/mobile/start": {
+      "post": {
+        "operationId": "start_v1_auth_mobile_start_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Proof"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Started"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start",
+        "tags": [
+          "authentication"
+        ]
+      }
+    },
     "/v1/auth/recipient-options": {
       "get": {
         "operationId": "recipients_v1_auth_recipient_options_get",
@@ -8261,6 +8540,147 @@
           }
         },
         "summary": "Renew Session"
+      }
+    },
+    "/v1/auth/sms/options": {
+      "get": {
+        "operationId": "options_v1_auth_sms_options_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Options"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Options",
+        "tags": [
+          "authentication"
+        ]
+      }
+    },
+    "/v1/auth/sms/{flow}/finish": {
+      "post": {
+        "operationId": "finish_v1_auth_sms__flow__finish_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "flow",
+            "required": true,
+            "schema": {
+              "enum": [
+                "sign_in",
+                "recover_password"
+              ],
+              "title": "Flow",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Completion"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/LoginResult"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Finish V1 Auth Sms  Flow  Finish Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Finish",
+        "tags": [
+          "authentication"
+        ]
+      }
+    },
+    "/v1/auth/sms/{flow}/start": {
+      "post": {
+        "operationId": "start_v1_auth_sms__flow__start_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "flow",
+            "required": true,
+            "schema": {
+              "enum": [
+                "sign_in",
+                "recover_password"
+              ],
+              "title": "Flow",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Factor"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Started"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start",
+        "tags": [
+          "authentication"
+        ]
       }
     },
     "/v1/auth/users": {
