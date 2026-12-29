@@ -8,12 +8,13 @@ stage="$base/releases/$revision"
 active=/etc/nginx/sites-available/sanetrade-production
 include='    include /var/www/sanetrade-landing/current/locations.conf;'
 private=/run/sanetrade-landing-preflight
+
+exec 9>/run/lock/sanetrade-landing.lock
+flock -n 9
 [[ -f "$stage/locations.conf" && -f "$stage/check.sh" ]]
 grep -qF "root $stage;" "$private/locations.conf"
 bash "$stage/check.sh" 18443
 
-exec 9>/run/lock/sanetrade-landing.lock
-flock -n 9
 umask 077
 backup=$(mktemp -d /var/backups/sanetrade-landing.XXXXXXXX)
 cp --preserve=mode,ownership -- "$active" "$backup/nginx-site"

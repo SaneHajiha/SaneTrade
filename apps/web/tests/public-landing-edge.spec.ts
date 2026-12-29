@@ -26,7 +26,7 @@ for (const width of [320, 390, 768, 1440]) {
     await page.keyboard.press("Enter")
     await expect(page.locator("main")).toBeFocused()
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
-    expect((await page.request.get(origin + "/v1/workspace/runs")).status()).toBe(403)
+    expect(await page.evaluate(async () => (await fetch("/v1/workspace/runs")).status)).toBe(403)
     const screenshots = process.env.SANETRADE_LANDING_SCREENSHOTS
     if (screenshots) await page.screenshot({ path: `${screenshots}/landing-${width}.png`, fullPage: true })
     await page.getByRole("link", { name: "ورود به پنل" }).first().click()
