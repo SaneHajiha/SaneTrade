@@ -16,7 +16,13 @@ from sqlalchemy import Connection, text
 from packages.data.content_policy import private_content
 from services.api.audit import append_event
 from services.api.bot_delivery import Channel
-from services.api.notification_center import DeliveryHistory, DeliveryRecord, WeeklyHealth, _owner
+from services.api.notification_center import (
+    DeliveryHistory,
+    DeliveryRecord,
+    QuietHours,
+    WeeklyHealth,
+    _owner,
+)
 from services.api.notifications import Incident
 
 router = APIRouter(prefix="/v1/workspace/notifications/recipients")
@@ -53,6 +59,7 @@ class RecipientDraft(BaseModel):
     topic_channels: dict[Topic, Literal["bale", "telegram", "both"]] = Field(
         default_factory=dict, exclude_if=lambda value: not value
     )
+    quiet_hours: QuietHours | None = Field(default=None, exclude_if=lambda value: value is None)
     daily_tehran: str | None = Field(default=None, pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$")
     weekly: WeeklyHealth | None = None
     monthly: MonthlyHealth | None = None

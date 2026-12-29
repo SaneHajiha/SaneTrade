@@ -1,7 +1,7 @@
 """Poll only private invite commands and dispatch approved recipient events."""
 
 from dataclasses import replace
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import cast
 from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 from zoneinfo import ZoneInfo
@@ -283,7 +283,10 @@ def fan_out(engine: Engine, bot: Bot, capture: CaptureStatus, now: datetime) -> 
                 )
 
 
-def send_one(engine: Engine, bot: Bot, *, automatic: bool = True) -> bool:
+def send_one(
+    engine: Engine, bot: Bot, *, automatic: bool = True, now: datetime | None = None
+) -> bool:
+    minute = (now or datetime.now(UTC)).astimezone(TEHRAN).strftime("%H:%M")
     channel = {"channel": bot.channel}
     with engine.begin() as conn:
         if not conn.scalar(
@@ -319,14 +322,25 @@ def send_one(engine: Engine, bot: Bot, *, automatic: bool = True) -> bool:
             text("""
             UPDATE notification_recipient_event SET state='sending',attempts=attempts+1,
                 ready_at=clock_timestamp()
-            WHERE id=(SELECT id FROM notification_recipient_event
-                WHERE channel=:channel AND state='queued' AND ready_at<=clock_timestamp()
-                  AND (:automatic OR kind IN ('TEST','TEST_REPORT','MANUAL_TEXT','CHART_IMAGE',
-                                             'AI_ANALYSIS','TRADE_REPORT'))
-                ORDER BY ready_at,id LIMIT 1 FOR UPDATE SKIP LOCKED)
+            WHERE id=(SELECT candidate.id FROM notification_recipient_event candidate
+                JOIN notification_recipient r ON r.id=candidate.recipient_id
+                CROSS JOIN LATERAL (
+                    SELECT r.profile->'quiet_hours'->>'starts' AS start_time,
+                           r.profile->'quiet_hours'->>'ends' AS end_time
+                ) quiet
+                WHERE candidate.channel=:channel AND candidate.state='queued'
+                  AND candidate.ready_at<=clock_timestamp()
+                  AND (:automatic OR candidate.kind IN ('TEST','TEST_REPORT','MANUAL_TEXT',
+                                                        'CHART_IMAGE','AI_ANALYSIS','TRADE_REPORT'))
+                  AND NOT COALESCE(CASE WHEN quiet.start_time<quiet.end_time
+                    THEN quiet.start_time<=:local_time AND :local_time<quiet.end_time
+                    ELSE :local_time>=quiet.start_time OR :local_time<quiet.end_time END, false)
+                ORDER BY CASE WHEN candidate.kind IN ('DISK_HEADROOM_LOW','CAPTURE_STALE',
+                    'MT5_DISCONNECTED') THEN 0 ELSE 1 END, candidate.ready_at,candidate.id
+                LIMIT 1 FOR UPDATE OF candidate SKIP LOCKED)
             RETURNING id,recipient_id,link_id,kind,health,attempts,event_key
         """),
-            {**channel, "automatic": automatic},
+            {**channel, "automatic": automatic, "local_time": minute},
         ).one_or_none()
     if event is None:
         return False
@@ -354,15 +368,22 @@ def send_one(engine: Engine, bot: Bot, *, automatic: bool = True) -> bool:
             ).one_or_none()
         state = "expired"
         delay = 0
+        if target:
+            profile = RecipientDraft.model_validate({**target.profile, "name": target.name})
+            if profile.quiet_hours is not None and profile.quiet_hours.contains(minute):
+                conn.execute(
+                    text("""
+                    UPDATE notification_recipient_event SET state='queued',attempts=attempts-1
+                    WHERE id=:id AND state='sending'
+                    """),
+                    {"id": event.id},
+                )
+                return False
         if (
             target
             and target.chat != bot.approved_chat
             and (not has_publication or publication is not None)
-            and _permitted(
-                RecipientDraft.model_validate({**target.profile, "name": target.name}),
-                kind,
-                bot.channel,
-            )
+            and _permitted(profile, kind, bot.channel)
         ):
             try:
                 replace(bot, approved_chat=target.chat).send(

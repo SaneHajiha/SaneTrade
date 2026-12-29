@@ -3648,6 +3648,7 @@ export interface components {
             pending_links?: {
                 [key: string]: string;
             };
+            quiet_hours?: components["schemas"]["QuietHours"] | null;
             /** Topic Channels */
             topic_channels?: {
                 [key: string]: "bale" | "telegram" | "both";
@@ -3679,6 +3680,7 @@ export interface components {
             monthly?: components["schemas"]["MonthlyHealth"] | null;
             /** Name */
             name: string;
+            quiet_hours?: components["schemas"]["QuietHours"] | null;
             /** Topic Channels */
             topic_channels?: {
                 [key: string]: "bale" | "telegram" | "both";

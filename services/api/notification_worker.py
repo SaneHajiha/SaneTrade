@@ -146,11 +146,7 @@ def tick(
     quiet = prefs.quiet_hours
     if quiet is not None:
         current = now.astimezone(TEHRAN).strftime("%H:%M")
-        if (
-            quiet.starts <= current < quiet.ends
-            if quiet.starts < quiet.ends
-            else current >= quiet.starts or current < quiet.ends
-        ):
+        if quiet.contains(current):
             return "quiet"
     primary = dispatch_one(conn, bot, fallback=fallback, security_selection=choices)
     if fallback:

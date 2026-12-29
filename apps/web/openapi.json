@@ -5921,6 +5921,16 @@
             "title": "Pending Links",
             "type": "object"
           },
+          "quiet_hours": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QuietHours"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "topic_channels": {
             "additionalProperties": {
               "enum": [
@@ -6014,6 +6024,16 @@
             "minLength": 1,
             "title": "Name",
             "type": "string"
+          },
+          "quiet_hours": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QuietHours"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "topic_channels": {
             "additionalProperties": {

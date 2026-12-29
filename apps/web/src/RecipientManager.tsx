@@ -26,8 +26,8 @@ type Pending = { prompt: string; submit: () => Promise<void>; preview?: string }
 type Publication = Schemas["Publication"]
 
 function editable(recipient: Recipient): Draft {
-  const { name, description, enabled, access, topics, topic_channels, daily_tehran, weekly, monthly } = recipient
-  return { name, description, enabled, access, topics, topic_channels, daily_tehran, weekly, monthly }
+  const { name, description, enabled, access, topics, topic_channels, quiet_hours, daily_tehran, weekly, monthly } = recipient
+  return { name, description, enabled, access, topics, topic_channels, quiet_hours, daily_tehran, weekly, monthly }
 }
 
 const subscriptions: Partial<Record<Publication["kind"],Topic>> = {
@@ -333,6 +333,19 @@ export function RecipientManager({ token, live, compose, setPage }: {
       </fieldset>
             </details>
             <details><summary>زمان‌بندی گزارش‌ها</summary><div className="nc-fields">
+      <label><input type="checkbox" checked={!!draft.quiet_hours} onChange={event => {
+        setDraft({ ...draft, quiet_hours: event.target.checked ? { starts: "23:00", ends: "07:00" } : null })
+      }}/> ساعت سکوت این گیرنده</label>
+      {draft.quiet_hours && <>
+        <label>شروع سکوت گیرنده (تهران)<input type="time" required value={draft.quiet_hours.starts}
+          onChange={event => draft.quiet_hours && setDraft({
+            ...draft, quiet_hours: { ...draft.quiet_hours, starts: event.target.value },
+          })}/></label>
+        <label>پایان سکوت گیرنده (تهران)<input type="time" required value={draft.quiet_hours.ends}
+          onChange={event => draft.quiet_hours && setDraft({
+            ...draft, quiet_hours: { ...draft.quiet_hours, ends: event.target.value },
+          })}/></label>
+      </>}
       <label>ساعت گزارش روزانه تهران<input type="time" value={draft.daily_tehran ?? ""}
         onChange={event => setDraft({ ...draft, daily_tehran: event.target.value || null })} /></label>
       <label>روز گزارش هفتگی<select value={draft.weekly?.weekday ?? ""} onChange={event => {

@@ -37,6 +37,11 @@ class QuietHours(BaseModel):
     starts: str = Field(pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$")
     ends: str = Field(pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$")
 
+    def contains(self, local_time: str) -> bool:
+        if self.starts < self.ends:
+            return self.starts <= local_time < self.ends
+        return local_time >= self.starts or local_time < self.ends
+
     @model_validator(mode="after")
     def distinct(self) -> "QuietHours":
         if self.starts == self.ends:

@@ -187,9 +187,16 @@ def test_recipient_owner_approval_publication_dedup_and_isolation(database, monk
             assert client.put(base + "/" + key, json=body, headers=owner).status_code == 200
             assert client.post(test_addr, json=test_body, headers=owner).status_code == 202
             assert client.post(test_addr, json=test_body, headers=owner).status_code == 202
-        assert send_one(engine, fake) and send_one(engine, fake)
-        assert not send_one(engine, fake)
-        assert [row["chat_id"] for row in deliveries] == [201, 202]
+        quiet = {**body, "quiet_hours": {"starts": "23:00", "ends": "07:00"}}
+        assert client.put(base + "/" + ids[0], json=quiet, headers=owner).status_code == 200
+        during_quiet = datetime(2026, 12, 12, 20, tzinfo=UTC)
+        assert send_one(engine, fake, now=during_quiet)
+        assert [row["chat_id"] for row in deliveries] == [202]
+        assert not send_one(engine, fake, now=during_quiet)
+        assert send_one(engine, fake, now=during_quiet + timedelta(hours=8))
+        assert not send_one(engine, fake, now=during_quiet + timedelta(hours=8))
+        assert [row["chat_id"] for row in deliveries] == [202, 201]
+        assert client.put(base + "/" + ids[0], json=body, headers=owner).status_code == 200
         publication = dict(
             event_key=str(uuid4()), confirmed=True, kind="AI_ANALYSIS", content="نمونه پژوهشی"
         )
@@ -210,7 +217,7 @@ def test_recipient_owner_approval_publication_dedup_and_isolation(database, monk
         )
         assert client.delete(base + f"/{ids[0]}/telegram", headers=owner).status_code == 200
         assert send_one(engine, fake) and not send_one(engine, fake)
-        assert [row["chat_id"] for row in deliveries] == [201, 202, 202]
+        assert [row["chat_id"] for row in deliveries] == [202, 201, 202]
         history = client.get(base + f"/{ids[1]}/history", headers=owner).json()
         assert [item["state"] for item in history["records"]] == ["sent", "sent"]
         assert history["records"][0]["incident"] == "AI_ANALYSIS"
