@@ -1,5 +1,6 @@
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 
@@ -74,3 +75,60 @@ def test_unambiguous_m1_execution_and_no_early_ohlc_access() -> None:
     assert early.missing == "M1_NOT_CLOSED" and early.exit_side_ticks is None
     result = resolve_m1_tick(PLAN, (bar,), (), entry_at=START, as_of=END)
     assert (result.reason, result.source, result.exit_side_ticks) == ("TARGET", "M1", 120)
+
+
+def test_stage_rankings_and_cache_preserve_reference_outcomes(tmp_path: Path) -> None:
+    import json
+    from dataclasses import asdict, replace
+
+    from packages.strategy_core.research_cache import ResearchCache, outcome_key, structure_key
+
+    plans = {
+        "A": replace(PLAN, fill_ticks=Decimal(101)),
+        "B": replace(
+            PLAN, fill_ticks=Decimal(101), stop_ticks=Decimal(70), target_ticks=Decimal(115)
+        ),
+    }
+    tape = (
+        ObservedQuote(START, 100, 101),
+        ObservedQuote(MID, 116, 117),
+        ObservedQuote(MID + timedelta(seconds=1), 121, 122),
+        ObservedQuote(MID + timedelta(seconds=2), 79, 80),
+    )
+    window = TickMinute(START, END, tape)
+
+    def evaluate() -> bytes:
+        values = {}
+        for name, plan in plans.items():
+            first = resolve_m1_tick(plan, (BAR,), (), entry_at=START, as_of=END)
+            second = resolve_m1_tick(plan, (BAR,), (window,), entry_at=START, as_of=END)
+            values[name] = [asdict(first), asdict(second)]
+        return json.dumps(values, default=str, sort_keys=True).encode()
+
+    direct = evaluate()
+    values = json.loads(direct)
+    assert sum(row[0]["ambiguous_minutes"] > 0 for row in values.values()) == 1
+    assert [values[book][0]["source"] for book in ("A", "B")] == ["SL_FIRST", "M1"]
+    assert [values[book][1]["source"] for book in ("A", "B")] == ["T0", "M1"]
+
+    def rank(stage: int) -> list[str]:
+        return sorted(
+            values, key=lambda book: Decimal(values[book][stage]["exit_side_ticks"]), reverse=True
+        )
+
+    assert rank(0) == ["B", "A"] and rank(1) == ["A", "B"]
+    key = outcome_key(
+        structure=structure_key(
+            source="a" * 64, policy="b" * 64, version="c" * 64, stage="validation"
+        ),
+        signal="d" * 64,
+        exits="e" * 64,
+        costs="f" * 64,
+        resolver="0" * 64,
+    )
+    cache = ResearchCache(tmp_path / "outcomes.sqlite")
+    try:
+        assert cache.get_or_compute(key, evaluate) == direct
+        assert cache.get_or_compute(key, lambda: pytest.fail("Outcome cache must hit")) == direct
+    finally:
+        cache.close()
