@@ -5,12 +5,13 @@ from time import time
 from typing import Literal
 
 from cryptography.exceptions import InvalidTag
-from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, Response
 from pydantic import Field, SecretStr
 
 from services.api.accounts import Input, LoginName, OneTimeCode, Password
 from services.api.auth import LoginResult, password_verifier
 from services.api.managed_auth import SESSION_SECONDS, Accounts, digest
+from services.api.notification_security import record_security
 from services.api.settings import Settings
 from services.api.sms_admin import _current, _operation
 from services.api.sms_challenges import OtpThrottled
@@ -167,7 +168,11 @@ def start(body: Factor, flow: Flow, request: Request, response: Response) -> Sta
 
 @router.post("/{flow}/finish", response_model=LoginResult | None)
 def finish(
-    body: Completion, flow: Flow, request: Request, response: Response
+    body: Completion,
+    flow: Flow,
+    request: Request,
+    response: Response,
+    background_tasks: BackgroundTasks,
 ) -> LoginResult | Response:
     from services.api.main import SESSION_COOKIE
 
@@ -215,6 +220,12 @@ def finish(
             accounts.record(db, body.login, body.login, "sms_password_recovery")
         else:
             token, role = accounts.issue_session(db, body.login, str(current["role"]), "sms_login")
+    if config.notification_security_events_enabled:
+        background_tasks.add_task(
+            record_security,
+            request.app.state.engine,
+            "SECURITY_PASSWORD_CHANGED" if flow == "recover_password" else "SECURITY_LOGIN",
+        )
     if flow == "recover_password":
         return Response(
             status_code=204,

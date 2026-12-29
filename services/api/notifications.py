@@ -33,6 +33,8 @@ type Incident = Literal[
     "MANUAL_TEXT",
     "TEST_REPORT",
     "TEST",
+    "SECURITY_LOGIN",
+    "SECURITY_PASSWORD_CHANGED",
 ]
 TEMPLATES: dict[Incident, str] = {
     "CAPTURE_STALE": "دریافت دادهٔ بازار متوقف یا قدیمی شده است.",
@@ -51,6 +53,8 @@ TEMPLATES: dict[Incident, str] = {
     "TEST_REPORT": (
         "گزارش آزمایشی SaneTrade\nاین گزارش برای آزمون تحویل است و اطلاعات معاملاتی ندارد."
     ),
+    "SECURITY_LOGIN": "یک ورود موفق در SaneTrade ثبت شد. جزئیات را در پنل امنیت ببینید.",
+    "SECURITY_PASSWORD_CHANGED": "یک تغییر رمز در SaneTrade ثبت شد. جزئیات را در پنل امنیت ببینید.",
     "TEST": "پیام آزمایشی SaneTrade برای تأیید مقصد خصوصی.",
 }
 

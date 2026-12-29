@@ -12,10 +12,12 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, SecretStr
 from segno import make_qr
 from sqlalchemy import Connection, Engine, text
+from starlette.background import BackgroundTask
 
 from services.api.audit import append_event
 from services.api.auth import Auth, LoginBody
 from services.api.managed_auth import Account, Accounts, MemberSession, Permission, SecurityEvent
+from services.api.notification_security import record_security
 from services.api.workspace_signals import SignalDocument
 
 router = APIRouter(prefix="/v1/auth")
@@ -362,4 +364,10 @@ def change_password(request: Request, body: ChangePassword) -> Response:
         body.new_password.get_secret_value(),
         body.code.get_secret_value(),
     )
+    state = request.app.state
+    if state.settings.notification_security_events_enabled:
+        return Response(
+            status_code=204,
+            background=BackgroundTask(record_security, state.engine, "SECURITY_PASSWORD_CHANGED"),
+        )
     return Response(status_code=204)

@@ -30,7 +30,21 @@ type FillRejection = Literal[
     "NO_QUOTE",
     "ATR_UNAVAILABLE",
     "INVALID_EXIT_PLAN",
+    "MIN_REWARD_RISK",
 ]
+
+
+@dataclass(frozen=True)
+class ExecutionGeometry:
+    raw_stop_ticks: Decimal
+    raw_target_ticks: Decimal
+    grid_stop_ticks: Decimal
+    grid_target_ticks: Decimal
+    bos_distance_ticks: Decimal | None
+    stop_distance_ticks: Decimal
+    target_distance_ticks: Decimal
+    planned_reward_risk: Decimal | None
+    realized_reward_risk: Decimal | None = None
 
 
 @dataclass(frozen=True)
@@ -57,6 +71,7 @@ class ReplayTrade:
     commission_cash: Decimal | None = None
     slippage_cash: Decimal | None = None
     swap_cash_delta: Decimal | None = None
+    geometry: ExecutionGeometry | None = None
 
 
 @dataclass(frozen=True)
@@ -98,6 +113,7 @@ class SimulatedVenue:
     margin_per_lot: Decimal
     free_margin: Decimal
     stop_distance_ticks: int
+    freeze_distance_ticks: int = 0
 
     def __post_init__(self) -> None:
         positive = (self.min_lots, self.max_lots, self.lot_step, self.margin_per_lot)
@@ -108,6 +124,8 @@ class SimulatedVenue:
             or self.free_margin < 0
             or type(self.stop_distance_ticks) is not int
             or self.stop_distance_ticks < 0
+            or type(self.freeze_distance_ticks) is not int
+            or self.freeze_distance_ticks < 0
         ):
             raise ValueError("Invalid research venue snapshot")
 
@@ -260,21 +278,59 @@ def _exit(
     )
 
 
-def _venue_plan(plan: ExitPlan, exit_side: Decimal, venue: SimulatedVenue) -> ExitPlan | None:
+def grid_plan(plan: ExitPlan) -> ExitPlan:
+    """Research normalization toward the fill. Prices here are in units of one tick."""
     long = plan.signal.side == "LONG"
-    toward_tick = ROUND_CEILING if long else ROUND_FLOOR
-    toward_fill = ROUND_FLOOR if long else ROUND_CEILING
-    stop = plan.stop_ticks.to_integral_value(rounding=toward_tick)
-    target = plan.target_ticks.to_integral_value(rounding=toward_fill)
-    side = 1 if long else -1
-    if (
-        side * (exit_side - stop) < venue.stop_distance_ticks
-        or side * (target - exit_side) < venue.stop_distance_ticks
-        or side * (target - plan.fill_ticks) <= 0
-        or side * (plan.fill_ticks - stop) <= 0
-    ):
-        return None
+    stop = plan.stop_ticks.to_integral_value(rounding=ROUND_CEILING if long else ROUND_FLOOR)
+    target = plan.target_ticks.to_integral_value(rounding=ROUND_FLOOR if long else ROUND_CEILING)
     return replace(plan, stop_ticks=stop, target_ticks=target)
+
+
+def _valid_protection(plan: ExitPlan, exit_side: Decimal, minimum_ticks: int) -> bool:
+    side = 1 if plan.signal.side == "LONG" else -1
+    return (
+        side * (exit_side - plan.stop_ticks) >= minimum_ticks
+        and side * (plan.target_ticks - exit_side) >= minimum_ticks
+        and side * (plan.target_ticks - plan.fill_ticks) > 0
+        and side * (plan.fill_ticks - plan.stop_ticks) > 0
+    )
+
+
+def replacement_constraint(
+    plan: ExitPlan, proposed: ExitPlan, executable_ticks: Decimal, venue: SimulatedVenue
+) -> Literal["FREEZE_DISTANCE", "STOP_DISTANCE"] | None:
+    """Simulated protection amendment only. Freeze never suppresses a triggered exit."""
+    if plan.signal != proposed.signal or plan.portfolio != proposed.portfolio:
+        raise ValueError("A protection amendment must preserve position identity")
+    for previous, candidate in (
+        (plan.stop_ticks, proposed.stop_ticks),
+        (plan.target_ticks, proposed.target_ticks),
+    ):
+        if previous != candidate and abs(executable_ticks - previous) < venue.freeze_distance_ticks:
+            return "FREEZE_DISTANCE"
+    return (
+        None
+        if _valid_protection(grid_plan(proposed), executable_ticks, venue.stop_distance_ticks)
+        else "STOP_DISTANCE"
+    )
+
+
+def _geometry(plan: ExitPlan, levels: ExitPlan) -> ExecutionGeometry:
+    normalized = grid_plan(plan)
+    orientation = 1 if plan.signal.side == "LONG" else -1
+    stop = orientation * (levels.fill_ticks - levels.stop_ticks)
+    target = orientation * (levels.target_ticks - levels.fill_ticks)
+    bos = plan.signal.bos_reference_ticks
+    return ExecutionGeometry(
+        plan.stop_ticks,
+        plan.target_ticks,
+        normalized.stop_ticks,
+        normalized.target_ticks,
+        abs(plan.fill_ticks - bos) if bos is not None else None,
+        stop,
+        target,
+        target / stop if stop > 0 and target > 0 else None,
+    )
 
 
 def tick_backtest(
@@ -292,12 +348,17 @@ def tick_backtest(
     fixed_policy: FixedPolicy = "LEGACY_SYNTHETIC",
     fixed_distances: tuple[Decimal, Decimal] = (FIXED_STOP_PRICE_V1, FIXED_TARGET_PRICE_V1),
     fixed_spread_ticks: int | None = None,
+    normalize_levels: bool = False,
+    min_reward_risk: Decimal | None = None,
+    audit_geometry: bool = False,
 ) -> tuple[ReplayTrade, ...]:
     """Run separate portfolios with gross executable excursions through each observed exit."""
     if any(left.available_at > right.available_at for left, right in pairwise(signals)) or any(
         left.available_at > right.available_at for left, right in pairwise(quotes)
     ):
         raise ValueError("Research input tape is not ordered by availability")
+    if min_reward_risk is not None and (not min_reward_risk.is_finite() or min_reward_risk <= 0):
+        raise ValueError("The research reward-to-risk threshold must be positive and finite")
     if fixed_spread_ticks is not None and fixed_spread_ticks < 0:
         raise ValueError("Negative scenario spread")
     if len({signal.breakout_id for signal in signals}) != len(signals):
@@ -376,12 +437,25 @@ def tick_backtest(
                     )
                 )
                 continue
+            plan = plans.get(portfolio)
+            levels = (
+                grid_plan(plan)
+                if plan is not None and (normalize_levels or venue is not None)
+                else plan
+            )
+            geometry = _geometry(plan, levels) if plan and levels else None
             until = closed.get(portfolio)
             if portfolio in closed and (until is None or entry.available_at <= until):
-                results.append(ReplayTrade(signal.breakout_id, portfolio, "BUSY"))
+                results.append(
+                    ReplayTrade(
+                        signal.breakout_id,
+                        portfolio,
+                        "BUSY",
+                        geometry=geometry if audit_geometry else None,
+                    )
+                )
                 continue
-            plan = plans.get(portfolio)
-            if plan is None:
+            if plan is None or levels is None:
                 missing = portfolio != "FIXED" and signal.breakout_id not in entry_atr_ticks
                 results.append(
                     ReplayTrade(
@@ -394,26 +468,35 @@ def tick_backtest(
                 continue
             # Compare protection to the immediately executable Bid (long) or Ask (short).
             exit_side = _fill(signal.side, False, entry, scenario, slippage=False)
-            checked = plan if venue is None else _venue_plan(plan, exit_side, venue)
-            if fixed_policy != "LEGACY_SYNTHETIC" and not (
-                plan.stop_ticks < exit_side < plan.target_ticks
-                if plan.signal.side == "LONG"
-                else plan.target_ticks < exit_side < plan.stop_ticks
-            ):
-                checked = None
+            valid = venue is None or _valid_protection(levels, exit_side, venue.stop_distance_ticks)
+            if fixed_policy != "LEGACY_SYNTHETIC":
+                valid = valid and all(
+                    candidate.stop_ticks < exit_side < candidate.target_ticks
+                    if plan.signal.side == "LONG"
+                    else candidate.target_ticks < exit_side < candidate.stop_ticks
+                    for candidate in (plan, levels)
+                )
             if abs(fill - signal.reference_price) > account.max_entry_ticks:
                 result = ReplayTrade(
                     signal.breakout_id, plan.portfolio, "UNFILLED", rejection="ENTRY_DEVIATION"
                 )
             elif isinstance(lots, str):
                 result = ReplayTrade(signal.breakout_id, plan.portfolio, "UNFILLED", rejection=lots)
-            elif checked is None:
+            elif not valid:
                 result = ReplayTrade(
                     signal.breakout_id, plan.portfolio, "UNFILLED", rejection="STOP_DISTANCE"
                 )
+            elif min_reward_risk is not None and (
+                geometry is None
+                or geometry.planned_reward_risk is None
+                or geometry.planned_reward_risk < min_reward_risk
+            ):
+                result = ReplayTrade(
+                    signal.breakout_id, plan.portfolio, "UNFILLED", rejection="MIN_REWARD_RISK"
+                )
             else:
                 result = _exit(
-                    checked,
+                    levels,
                     entry,
                     (executable_quote(position) for position in range(index + 1, len(quotes))),
                     scenario,
@@ -423,6 +506,13 @@ def tick_backtest(
                     exits.get(signal.breakout_id),
                 )
                 closed[plan.portfolio] = result.exit_at
+            if audit_geometry and geometry is not None:
+                realized = (
+                    result.net_cash / result.initial_risk_cash
+                    if result.net_cash is not None and result.initial_risk_cash
+                    else None
+                )
+                result = replace(result, geometry=replace(geometry, realized_reward_risk=realized))
             results.append(result)
     return tuple(results)
 

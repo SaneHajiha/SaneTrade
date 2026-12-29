@@ -16,6 +16,9 @@ router = APIRouter(prefix="/v1/workspace/notifications")
 class ChannelPreferences(BaseModel):
     model_config = ConfigDict(extra="forbid")
     fallback_to_other: bool = False
+    security_login: bool = False
+    security_password_changed: bool = False
+    quiet_hours: "QuietHours | None" = None
     mt5_disconnect: bool = False
     recorder_stale: bool = False
     transfer_failure: bool = False
@@ -26,6 +29,18 @@ class ChannelPreferences(BaseModel):
         default=None, pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$"
     )
     weekly_health: "WeeklyHealth | None" = None
+
+
+class QuietHours(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    starts: str = Field(pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$")
+    ends: str = Field(pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$")
+
+    @model_validator(mode="after")
+    def distinct(self) -> "QuietHours":
+        if self.starts == self.ends:
+            raise ValueError("Quiet hours require distinct endpoints")
+        return self
 
 
 class WeeklyHealth(BaseModel):

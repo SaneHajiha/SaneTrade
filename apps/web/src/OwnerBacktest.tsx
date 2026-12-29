@@ -82,6 +82,15 @@ export function OwnerArchiveShortScan({ token }: { token: string }) {
       <label>پایان آرشیو H4<input name="end" type="date" required /></label>
       <label>فاصلهٔ حد ضرر ثابت (واحد قیمت XAUUSD)<input name="fixed_stop_price" type="number" min={0.01} max={10000} step={0.01} defaultValue={20} required /></label>
       <label>فاصلهٔ حد سود فروش ثابت (واحد قیمت XAUUSD)<input name="fixed_target_price" type="number" min={0.01} max={10000} step={0.01} defaultValue={40} required /></label>
+      <fieldset className="historical-range-summary">
+        <legend>آزمایش مستقل فاصله و نسبت سود به ریسک</legend>
+        <label><input name="normalize_levels" type="checkbox" /> اعمال شبکهٔ تیک به حدود تحلیلی</label>
+        <label>حداقل نسبت برنامه‌ریزی‌شده<select name="min_reward_risk">
+          <option value="">غیرفعال (خط پایه)</option>
+          <option value="1.0">۱٫۰</option><option value="1.25">۱٫۲۵</option>
+          <option value="1.5">۱٫۵</option><option value="2.0">۲٫۰</option>
+        </select></label>
+      </fieldset>
       <label>تعداد کندل حرکت H4<input name="count" type="number" defaultValue={5} min={2} max={15} required /></label>
       <button type="submit" disabled={busy}>{busy ? "در حال خواندن…" : "بررسی فرصت‌های فروش"}</button>
     </form>
@@ -197,6 +206,8 @@ export function HistoricalBacktestForm({ versions, busy, token, onRun }: {
       capital: String(form.get("capital")), lots: String(form.get("lots")),
       run_count: Number(form.get("run_count")), spread_ticks: Number(form.get("spread")),
       fixed_semantics: "ABSOLUTE_PRICE_V1",
+      normalize_levels: form.get("normalize_levels") === "on",
+      min_reward_risk: (form.get("min_reward_risk") || null) as HistoricalParameters["min_reward_risk"],
       fixed_stop_price: String(form.get("fixed_stop_price")),
       fixed_target_price: String(form.get("fixed_target_price")),
       run_variant: form.get("run_variant") === "B" ? "B" : "A",
@@ -243,6 +254,15 @@ export function HistoricalBacktestForm({ versions, busy, token, onRun }: {
       <label>حجم پژوهشی (لات)<input name="lots" type="number" min={0.01} max={0.1} step={0.01} defaultValue={0.01} required /></label>
       <label>فاصلهٔ حد ضرر ثابت (واحد قیمت XAUUSD)<input name="fixed_stop_price" type="number" min={0.01} max={10000} step={0.01} defaultValue={20} required /></label>
       <label>فاصلهٔ حد سود فروش ثابت (واحد قیمت XAUUSD)<input name="fixed_target_price" type="number" min={0.01} max={10000} step={0.01} defaultValue={40} required /></label>
+      <fieldset className="historical-range-summary">
+        <legend>آزمایش مستقل فاصله و نسبت سود به ریسک</legend>
+        <label><input name="normalize_levels" type="checkbox" /> اعمال شبکهٔ تیک به حدود تحلیلی</label>
+        <label>حداقل نسبت برنامه‌ریزی‌شده<select name="min_reward_risk">
+          <option value="">غیرفعال (خط پایه)</option>
+          <option value="1.0">۱٫۰</option><option value="1.25">۱٫۲۵</option>
+          <option value="1.5">۱٫۵</option><option value="2.0">۲٫۰</option>
+        </select></label>
+      </fieldset>
       <label>تعداد کندل حرکت H4<input name="run_count" type="number" min={2} max={15} required /></label>
       <label>روش شمارش پژوهشی<select name="run_variant">
         <option value="A">A · شمارش سخت‌گیرانه</option><option value="B">B · عبور از کندل نامنطبق</option>
@@ -289,6 +309,7 @@ const historicalDecision = {
 }
 
 const executionOutcomes: Record<string, string> = {
+  MIN_REWARD_RISK: "رد در فیلتر پژوهشی نسبت سود به ریسک",
   STOP: "خروج با حد ضرر", TARGET: "خروج در هدف", OTHER_EXIT: "خروج طبق قاعده",
   OPEN: "موقعیت باز در پایان بازه", BUSY: "پرتفوی موقعیت باز داشت",
   AMBIGUOUS: "ترتیب اجرای حدها نامشخص", UNFILLED: "ورود انجام نشد",
@@ -464,12 +485,19 @@ export function OwnerBacktestResult({ report }: { report: Report }) {
             </tr>)}</tbody>
           </table></div></details>)}
       <div className="scroll-table"><table>
-        <thead><tr><th>فرصت</th><th>خروجی</th><th>ورود (تیک)</th><th>حد ضرر</th><th>هدف</th><th>خروج (تیک)</th><th>خالص USD</th></tr></thead>
+        <thead><tr><th>فرصت</th><th>خروجی</th><th>ورود (تیک)</th><th>حد ضرر</th><th>هدف</th><th>خروج (تیک)</th><th>خالص USD</th>{historical && <th>فاصله‌ها و نسبت ریسک</th>}</tr></thead>
         <tbody>{row.trades.map(item => <tr key={item.breakout_id}>
           <th scope="row"><bdi>{item.breakout_id}</bdi></th><td>{executionOutcomes[item.rejection ?? item.reason] ?? item.reason}</td>
           <td>{show(item.fill_ticks)}{historical && item.entry_at && <p><bdi>{item.entry_at}</bdi></p>}</td>
           <td>{show(item.stop_ticks)}</td><td>{show(item.target_ticks)}</td>
           <td>{show(item.exit_ticks)}{historical && item.exit_at && <p><bdi>{item.exit_at}</bdi></p>}</td><td>{show(item.net_cash)}</td>
+          {historical && <td>{item.geometry ? <>
+            <p>تا BOS {show(item.geometry.bos_distance_ticks)} · SL {show(item.geometry.stop_distance_ticks)} · TP {show(item.geometry.target_distance_ticks)} تیک</p>
+            <p>نسبت برنامه‌ریزی‌شده {show(item.geometry.planned_reward_risk)} · تحقق‌یافته {show(item.geometry.realized_reward_risk)}</p>
+            <p>تحلیلی SL/TP {show(item.geometry.raw_stop_ticks)} / {show(item.geometry.raw_target_ticks)} تیک</p>
+            <p>روی شبکهٔ تیک SL/TP {show(item.geometry.grid_stop_ticks)} / {show(item.geometry.grid_target_ticks)}</p>
+            <p>MFE {show(item.mfe_ticks)} · MAE {show(item.mae_ticks)} تیک</p>
+          </> : "—"}</td>}
         </tr>)}</tbody>
       </table></div>
       {row.balance.length > 0 && <details><summary>مانده و افت پس از هر تسویه</summary>

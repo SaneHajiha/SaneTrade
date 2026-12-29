@@ -1197,3 +1197,25 @@ def test_0011_rollback_rechecks_after_inflight_member_write(database):
             )
             == "synthetic-member"
         )
+
+
+def test_security_notification_outbox_projects_only_sanitized_recent_events(database):
+    from services.api.notification_security import recent_security, record_security
+
+    _, engine, _ = database
+    record_security(engine, "SECURITY_PASSWORD_CHANGED")
+    record_security(engine, "SECURITY_LOGIN")
+    with engine.begin() as conn:
+        append_event(conn, "unrelated", {"sensitive_fixture": True})
+        assert first_invalid_index(conn) is None
+        rows = conn.execute(
+            text("SELECT actor_id,payload FROM audit_events WHERE action=:action"),
+            {"action": "workspace.notification.security"},
+        ).all()
+        assert {frozenset(row.payload) for row in rows} == {frozenset({"kind"})}
+        assert all(row.actor_id is None for row in rows)
+    now = datetime.now(UTC)
+    first = recent_security(engine, now)
+    assert {kind for _, kind in first} == {"SECURITY_PASSWORD_CHANGED", "SECURITY_LOGIN"}
+    assert recent_security(engine, now) == first
+    assert recent_security(engine, now + timedelta(minutes=5)) == ()

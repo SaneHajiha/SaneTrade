@@ -118,6 +118,8 @@ export function Terminal({session,views,themeButton,health,logout,installApp}:{
         {logout}
       </header>
       <main id="content">
+        {items.some(([id])=>id===route) && !links.some(([id])=>id===route) &&
+          <p className="pane-feedback" role="status">این بخش برای نقش فعلی در دسترس نیست.</p>}
         <div className="trail"><span>{selected[2]}</span><Icon name="left" size={15}/><h1 id="page-title" tabIndex={-1} ref={title}>{selected[1]}</h1></div>
         {links.map(([id])=>(id===active||visited.includes(id)||id==="capture") &&
           <div className="pane" key={id} hidden={id!==active}>

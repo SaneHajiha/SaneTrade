@@ -63,6 +63,8 @@ class HistoricalStudy(OwnerStudy):
     inside_ref: Literal["immediate_prev", "last_counted"] = "immediate_prev"
     inside_strict: bool = True
     doji_body_ratio: Decimal = Field(default=Decimal("0.1"), ge=0, le=1)
+    normalize_levels: bool = False
+    min_reward_risk: Literal["1.0", "1.25", "1.5", "2.0"] | None = None
     spread_basis: Literal["OBSERVED", "FIXED_SCENARIO"]
     commission_basis: Literal["SCENARIO", "DATED_XCHIEF"] = "SCENARIO"
     entry_window_seconds: int = Field(strict=True, gt=0, le=3600)
@@ -687,6 +689,9 @@ def _portfolios(
             else "OWNER_CANDIDATE"
         ),
         fixed_distances=(params.fixed_stop_price, params.fixed_target_price),
+        normalize_levels=params.normalize_levels,
+        min_reward_risk=Decimal(params.min_reward_risk) if params.min_reward_risk else None,
+        audit_geometry=True,
         fixed_spread_ticks=params.spread_ticks if params.spread_basis == "FIXED_SCENARIO" else None,
     )
     sides = {row.breakout_id: row.side for row in signals}
@@ -803,6 +808,8 @@ def historical_study(
         name
         for name, value in (
             ("commission_basis", "SCENARIO"),
+            ("normalize_levels", False),
+            ("min_reward_risk", None),
             ("fixed_semantics", "LEGACY_PIP_V1"),
             ("fixed_stop_price", Decimal(20)),
             ("fixed_target_price", Decimal(40)),

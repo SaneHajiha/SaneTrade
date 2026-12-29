@@ -1672,11 +1672,22 @@ export interface components {
              * @default false
              */
             mt5_disconnect: boolean;
+            quiet_hours?: components["schemas"]["QuietHours"] | null;
             /**
              * Recorder Stale
              * @default false
              */
             recorder_stale: boolean;
+            /**
+             * Security Login
+             * @default false
+             */
+            security_login: boolean;
+            /**
+             * Security Password Changed
+             * @default false
+             */
+            security_password_changed: boolean;
             /**
              * Transfer Failure
              * @default false
@@ -2048,6 +2059,27 @@ export interface components {
             /** Qr Png */
             qr_png: string;
         };
+        /** ExecutionGeometry */
+        ExecutionGeometry: {
+            /** Bos Distance Ticks */
+            bos_distance_ticks: string | null;
+            /** Grid Stop Ticks */
+            grid_stop_ticks: string;
+            /** Grid Target Ticks */
+            grid_target_ticks: string;
+            /** Planned Reward Risk */
+            planned_reward_risk: string | null;
+            /** Raw Stop Ticks */
+            raw_stop_ticks: string;
+            /** Raw Target Ticks */
+            raw_target_ticks: string;
+            /** Realized Reward Risk */
+            realized_reward_risk?: string | null;
+            /** Stop Distance Ticks */
+            stop_distance_ticks: string;
+            /** Target Distance Ticks */
+            target_distance_ticks: string;
+        };
         /** @enum {string} */
         ExitReason: "STOP" | "TARGET" | "OTHER_EXIT" | "AMBIGUOUS" | "OPEN" | "BUSY" | "UNFILLED";
         /** Factor */
@@ -2060,7 +2092,7 @@ export interface components {
             proof: string;
         };
         /** @enum {string} */
-        FillRejection: "ENTRY_EXPIRED" | "ENTRY_DEVIATION" | "VOLUME" | "MARGIN" | "STOP_DISTANCE" | "NO_QUOTE" | "ATR_UNAVAILABLE" | "INVALID_EXIT_PLAN";
+        FillRejection: "ENTRY_EXPIRED" | "ENTRY_DEVIATION" | "VOLUME" | "MARGIN" | "STOP_DISTANCE" | "NO_QUOTE" | "ATR_UNAVAILABLE" | "INVALID_EXIT_PLAN" | "MIN_REWARD_RISK";
         /** @enum {string} */
         Geometry: "G1" | "G2" | "G2b" | "G3";
         /** HTTPValidationError */
@@ -2377,6 +2409,13 @@ export interface components {
             lots: number | string;
             /** Max Entry Ticks */
             max_entry_ticks: number;
+            /** Min Reward Risk */
+            min_reward_risk?: ("1.0" | "1.25" | "1.5" | "2.0") | null;
+            /**
+             * Normalize Levels
+             * @default false
+             */
+            normalize_levels: boolean;
             /** Run Count */
             run_count: number;
             /** Run Max Span */
@@ -2497,6 +2536,13 @@ export interface components {
             lots: string;
             /** Max Entry Ticks */
             max_entry_ticks: number;
+            /** Min Reward Risk */
+            min_reward_risk?: ("1.0" | "1.25" | "1.5" | "2.0") | null;
+            /**
+             * Normalize Levels
+             * @default false
+             */
+            normalize_levels: boolean;
             /** Run Count */
             run_count: number;
             /** Run Max Span */
@@ -3438,6 +3484,13 @@ export interface components {
             /** Oldest Due Age Seconds */
             oldest_due_age_seconds: number;
         };
+        /** QuietHours */
+        QuietHours: {
+            /** Ends */
+            ends: string;
+            /** Starts */
+            starts: string;
+        };
         /** Readiness */
         Readiness: {
             /**
@@ -3553,6 +3606,7 @@ export interface components {
             fill_ticks?: string | null;
             /** Filled Lots */
             filled_lots?: string | null;
+            geometry?: components["schemas"]["ExecutionGeometry"] | null;
             /** Gross Cash */
             gross_cash?: string | null;
             /** Initial Risk Cash */

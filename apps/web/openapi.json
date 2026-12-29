@@ -813,9 +813,29 @@
             "title": "Mt5 Disconnect",
             "type": "boolean"
           },
+          "quiet_hours": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QuietHours"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "recorder_stale": {
             "default": false,
             "title": "Recorder Stale",
+            "type": "boolean"
+          },
+          "security_login": {
+            "default": false,
+            "title": "Security Login",
+            "type": "boolean"
+          },
+          "security_password_changed": {
+            "default": false,
+            "title": "Security Password Changed",
             "type": "boolean"
           },
           "transfer_failure": {
@@ -1861,6 +1881,80 @@
         "title": "Enrollment",
         "type": "object"
       },
+      "ExecutionGeometry": {
+        "additionalProperties": false,
+        "properties": {
+          "bos_distance_ticks": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bos Distance Ticks"
+          },
+          "grid_stop_ticks": {
+            "title": "Grid Stop Ticks",
+            "type": "string"
+          },
+          "grid_target_ticks": {
+            "title": "Grid Target Ticks",
+            "type": "string"
+          },
+          "planned_reward_risk": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Planned Reward Risk"
+          },
+          "raw_stop_ticks": {
+            "title": "Raw Stop Ticks",
+            "type": "string"
+          },
+          "raw_target_ticks": {
+            "title": "Raw Target Ticks",
+            "type": "string"
+          },
+          "realized_reward_risk": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Realized Reward Risk"
+          },
+          "stop_distance_ticks": {
+            "title": "Stop Distance Ticks",
+            "type": "string"
+          },
+          "target_distance_ticks": {
+            "title": "Target Distance Ticks",
+            "type": "string"
+          }
+        },
+        "required": [
+          "raw_stop_ticks",
+          "raw_target_ticks",
+          "grid_stop_ticks",
+          "grid_target_ticks",
+          "bos_distance_ticks",
+          "stop_distance_ticks",
+          "target_distance_ticks",
+          "planned_reward_risk"
+        ],
+        "title": "ExecutionGeometry",
+        "type": "object"
+      },
       "ExitReason": {
         "enum": [
           "STOP",
@@ -1904,7 +1998,8 @@
           "STOP_DISTANCE",
           "NO_QUOTE",
           "ATR_UNAVAILABLE",
-          "INVALID_EXIT_PLAN"
+          "INVALID_EXIT_PLAN",
+          "MIN_REWARD_RISK"
         ],
         "type": "string"
       },
@@ -2694,6 +2789,28 @@
             "title": "Max Entry Ticks",
             "type": "integer"
           },
+          "min_reward_risk": {
+            "anyOf": [
+              {
+                "enum": [
+                  "1.0",
+                  "1.25",
+                  "1.5",
+                  "2.0"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Reward Risk"
+          },
+          "normalize_levels": {
+            "default": false,
+            "title": "Normalize Levels",
+            "type": "boolean"
+          },
           "run_count": {
             "maximum": 15.0,
             "minimum": 2.0,
@@ -2885,6 +3002,28 @@
             "minimum": 0.0,
             "title": "Max Entry Ticks",
             "type": "integer"
+          },
+          "min_reward_risk": {
+            "anyOf": [
+              {
+                "enum": [
+                  "1.0",
+                  "1.25",
+                  "1.5",
+                  "2.0"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Reward Risk"
+          },
+          "normalize_levels": {
+            "default": false,
+            "title": "Normalize Levels",
+            "type": "boolean"
           },
           "run_count": {
             "maximum": 15.0,
@@ -5422,6 +5561,27 @@
         "title": "QueueHealth",
         "type": "object"
       },
+      "QuietHours": {
+        "additionalProperties": false,
+        "properties": {
+          "ends": {
+            "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+            "title": "Ends",
+            "type": "string"
+          },
+          "starts": {
+            "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+            "title": "Starts",
+            "type": "string"
+          }
+        },
+        "required": [
+          "starts",
+          "ends"
+        ],
+        "title": "QuietHours",
+        "type": "object"
+      },
       "Readiness": {
         "properties": {
           "database": {
@@ -5755,6 +5915,16 @@
               }
             ],
             "title": "Filled Lots"
+          },
+          "geometry": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExecutionGeometry"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "gross_cash": {
             "anyOf": [

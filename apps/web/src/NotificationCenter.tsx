@@ -9,6 +9,8 @@ const kinds = {
   recorder_stale: "توقف ضبط",
   transfer_failure: "خطای انتقال",
   disk_low: "کمبود فضای دیسک",
+  security_login: "ورود موفق حساب به مقصد خصوصی مالک",
+  security_password_changed: "تغییر رمز حساب به مقصد خصوصی مالک",
   core_failure: "در دسترس نبودن وضعیت Core",
 } as const
 const channels = { bale: "بله", telegram: "تلگرام" } as const
@@ -109,6 +111,21 @@ export function NotificationCenter({ token }: { token: string }) {
             onChange={event => change(channel, { [kind]: event.target.checked })} />
           {kinds[kind]}
         </label>)}
+        <label><input type="checkbox" checked={!!values[channel]?.quiet_hours}
+          onChange={event => change(channel, { quiet_hours: event.target.checked
+            ? { starts: "23:00", ends: "07:00" } : null })} /> ساعت سکوت مقصد مالک</label>
+        {values[channel]?.quiet_hours && <div className="nc-two">
+          <label>شروع سکوت (تهران)<input type="time" required value={values[channel]?.quiet_hours?.starts}
+            onChange={event => {
+              const quiet = values[channel]?.quiet_hours
+              if (quiet) change(channel, { quiet_hours: { ...quiet, starts: event.target.value } })
+            }}/></label>
+          <label>پایان سکوت (تهران)<input type="time" required value={values[channel]?.quiet_hours?.ends}
+            onChange={event => {
+              const quiet = values[channel]?.quiet_hours
+              if (quiet) change(channel, { quiet_hours: { ...quiet, ends: event.target.value } })
+            }}/></label>
+        </div>}
         <label>ساعت گزارش روزانه (تهران)
           <input type="time" value={values[channel]?.daily_health_tehran ?? ""}
             onChange={event => change(channel, { daily_health_tehran: event.target.value || null })} />

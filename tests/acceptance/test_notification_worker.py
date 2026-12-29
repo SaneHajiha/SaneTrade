@@ -148,3 +148,60 @@ def test_synthetic_local_refusal_before_transport_and_expiration(tmp_path, monke
         with pytest.raises(OSError):
             bot.send(uuid4(), "MANUAL_TEXT", content="SYNTHETIC")
         assert calls == [1]
+
+
+def test_security_owner_routing_priority_quiet_and_dedup(tmp_path, monkeypatch):
+    from uuid import uuid4
+
+    from services.api.bot_delivery import enqueue
+    from services.api.notification_center import QuietHours
+
+    now = datetime(2026, 12, 12, 20, tzinfo=UTC)  # 23:30 in Tehran
+    wall = [now.timestamp()]
+    monkeypatch.setattr(bot_delivery, "time", lambda: wall[0])
+    deliveries = []
+
+    def fixture(host, path, body):
+        deliveries.append(body["text"])
+        return {"ok": True, "result": {"message_id": 1}}
+
+    telegram = Bot("telegram", SecretStr("123456:synthetic_fixture"), 44, fixture)
+    bale = Bot("bale", SecretStr("123456:synthetic_fixture"), 45, fixture)
+    prefs = ChannelPreferences(
+        enabled=True,
+        security_login=True,
+        security_password_changed=True,
+        quiet_hours=QuietHours(starts="23:00", ends="07:00"),
+    )
+    ordinary = ChannelPreferences(enabled=True)
+    capture = CaptureStatus(status="active")
+    keys = ((uuid4(), "SECURITY_LOGIN"), (uuid4(), "SECURITY_PASSWORD_CHANGED"))
+    queue = tmp_path / "queue"
+    with closing(open_queue(queue)) as db:
+        enqueue(db, telegram, uuid4(), "DAILY_HEALTH", lifetime_seconds=86400)
+        assert (
+            tick(db, telegram, prefs, capture, now, security_events=keys, security_enabled=True)
+            == "quiet"
+        )
+        assert not deliveries
+        assert (
+            tick(db, bale, ordinary, capture, now, security_events=keys, security_enabled=True)
+            == "idle"
+        )
+    morning = now + timedelta(hours=8)
+    wall[0] = morning.timestamp()
+    with closing(open_queue(queue)) as db:
+        assert (
+            tick(db, telegram, prefs, capture, morning, security_events=keys, security_enabled=True)
+            == "sent"
+        )
+        assert "تغییر رمز" in deliveries[0]
+        wall[0] += 2
+        assert (
+            tick(db, telegram, prefs, capture, morning, security_events=keys, security_enabled=True)
+            == "sent"
+        )
+        assert "ورود موفق" in deliveries[1]
+        assert db.execute(
+            "SELECT COUNT(*) FROM notification_delivery WHERE kind LIKE 'SECURITY_%'"
+        ).fetchone() == (2,)
