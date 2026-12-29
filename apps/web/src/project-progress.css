@@ -1,0 +1,17 @@
+.project-overview { display:grid; gap:1rem; }
+.project-header { display:flex; flex-wrap:wrap; gap:.75rem; align-items:center; justify-content:space-between; }
+.project-header h2, .project-metric h3 { margin:0; }
+.project-header p { margin:.4rem 0 0; }
+.project-metrics, .help-workflows { display:grid; gap:.8rem; grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr)); }
+.project-metric { min-width:0; border:1px solid light-dark(#c1ced8,#35516a); border-radius:.9rem; padding:1rem;
+  background:light-dark(#fff,#112239); color:light-dark(#173247,#e8f4ff); }
+.project-metric h3 { font-size:1rem; }
+.project-metric p, .project-metric li { line-height:1.75; }
+.project-metric p { margin:.3rem 0 0; }
+.project-metric-value { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:baseline; gap:.4rem; margin-block:.45rem; }
+.project-metric-value strong { color:light-dark(#065b54,#6bdfcb); font-size:1.35rem; }
+.project-metric progress { width:100%; height:.6rem; color:light-dark(#137b70,#65dccc); accent-color:currentColor; }
+.project-queues { display:flex; flex-wrap:wrap; gap:.5rem; }
+.project-queues button[aria-pressed="true"] { border-color:light-dark(#17776b,#65dccc); }
+.help-workflows ol { padding-inline-start:1.4rem; }
+.help-workflows a { display:inline-block; text-underline-offset:.2em; }
