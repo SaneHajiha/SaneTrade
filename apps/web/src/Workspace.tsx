@@ -13,6 +13,7 @@ import { HistoricalBacktestForm, OwnerArchiveShortScan, OwnerBacktestForm, Owner
 type Schemas = components["schemas"]
 type Version = Schemas["Version"]
 type Run = Schemas["Run"]
+type BacktestReport = Schemas["OwnerStudyReport"] | Schemas["HistoricalReport"]
 type Audit = Schemas["AuditRow"]
 type Draft = Schemas["Draft"]
 type Council = Schemas["CouncilResult"]
@@ -27,12 +28,13 @@ const comparisonFields = {
   atr_ticks: "ATR مصنوعی، Tick", rules: "قواعد پژوهشی",
 } as const
 
-async function request<T>(token: string, url: string, payload?: object): Promise<T> {
+async function request<T>(token: string, url: string, payload?: object, cancellation?: AbortSignal): Promise<T> {
+  const deadline = AbortSignal.timeout(12000)
   const response = await fetch(url, {
     method: payload === undefined ? "GET" : "POST",
     headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
     body: payload === undefined ? undefined : JSON.stringify(payload),
-    signal: AbortSignal.timeout(12000),
+    signal: cancellation ? AbortSignal.any([deadline, cancellation]) : deadline,
     cache: "no-store",
   })
   if (!response.ok) {
@@ -81,7 +83,11 @@ function SignedWorkspace({ session, preview }: { session: Session; preview:boole
   const [ruleCheck, setRuleCheck] = useState<Schemas["RuleEvaluation"] | null>(null)
   const [pilot,pilotMode]=useState(false)
   const [pilotAvailability, setPilotAvailability] = useState<Schemas["PilotAvailability"] | null>(null)
-  const [ownerBacktest, setOwnerBacktest] = useState<Schemas["OwnerStudyReport"] | Schemas["HistoricalReport"] | null>(null)
+  const [ownerBacktest, setOwnerBacktest] = useState<BacktestReport | null>(null)
+  const [reportPending, setReportPending] = useState(false)
+  const [reportError, setReportError] = useState("")
+  const reportRequest = useRef<AbortController | null>(null)
+  useEffect(() => () => reportRequest.current?.abort(), [])
   const [type, setType] = useState<"replay" | "grid">("grid")
   const write = session.role === "owner" || session.role === "researcher"
   const inspectAudit = session.role === "owner" || session.role === "operator"
@@ -104,6 +110,38 @@ function SignedWorkspace({ session, preview }: { session: Session; preview:boole
   const comparisonTo = versions.find(item => item.id === comparison.to)
   const selectedPilot = pilot && pilotAvailability?.grid === true
   const activeRuns = runRead && !busy && !loading && runs.some(run => run.status === "queued" || run.status === "running")
+
+  function clearReport() {
+    reportRequest.current?.abort()
+    setOwnerBacktest(null)
+    setReportPending(false)
+    setReportError("")
+  }
+
+  async function showReport(run: Run) {
+    clearReport()
+    const active = new AbortController()
+    reportRequest.current = active
+    const historical = run.sampler === "historical_research"
+    const suffix = historical ? "historical-report" : "owner-report"
+    setReportPending(true)
+    try {
+      const result = await request<BacktestReport>(
+        token, `/v1/workspace/runs/${run.id}/${suffix}`, undefined, active.signal,
+      )
+      if (!active.signal.aborted) setOwnerBacktest(result)
+    } catch {
+      if (!active.signal.aborted) {
+        setReportError(historical ? "نتیجهٔ بک‌تست تاریخی قابل خواندن نیست." : "نتیجهٔ بک‌تست قابل خواندن نیست.")
+      }
+    } finally {
+      if (!active.signal.aborted) {
+        reportRequest.current = null
+        setReportPending(false)
+      }
+    }
+  }
+
   const displayedSignals = signals.filter(item =>
     signalFilter === "ALL" || signalStateAt(item, signalClock) === signalFilter
   )
@@ -409,12 +447,12 @@ function SignedWorkspace({ session, preview }: { session: Session; preview:boole
       <a className="strategy-link" href="#workspace/strategies">ساخت نسخهٔ دارای قواعد ورود و خروج ←</a>}
     {backtest && !delegated && session.role === "owner" && <HistoricalBacktestForm
       versions={versions} busy={busy} token={token} onRun={(strategy_id, historical_study) => {
-        setOwnerBacktest(null)
+        clearReport()
         void mutate("/v1/workspace/runs", {id: crypto.randomUUID(), mode: "replay",
           sampler: "historical_research", strategy_id, seed: 0, candidates: 1, historical_study})
       }} />}
     {backtest && <OwnerBacktestForm versions={versions} busy={busy} onRun={(strategy_id, seed, owner_study) => {
-      setOwnerBacktest(null)
+      clearReport()
       void mutate("/v1/workspace/runs", {id: crypto.randomUUID(), mode: "replay",
         sampler: "owner_replay", strategy_id, seed, candidates: 1, owner_study})
     }} />}
@@ -468,16 +506,10 @@ function SignedWorkspace({ session, preview }: { session: Session; preview:boole
           <button type="button" disabled={busy} onClick={() => void mutate("/v1/workspace/runs/" + run.id + "/cancel", {})}>توقف</button>
         </>}{(run.mode === "grid" ? optimize : backtest) && (run.status === "cancelled" || run.status === "failed") &&
           <button type="button" disabled={busy} onClick={() => void mutate("/v1/workspace/runs/" + run.id + "/resume", {})}>ادامه</button>}
-          {run.status === "done" && run.sampler === "owner_replay" && <button type="button" onClick={() => {
-            setError("")
-            void request<Schemas["OwnerStudyReport"]>(token, `/v1/workspace/runs/${run.id}/owner-report`)
-              .then(setOwnerBacktest).catch(() => setError("نتیجهٔ بک‌تست قابل خواندن نیست."))
-          }}>مشاهدهٔ نتیجهٔ سه پرتفوی</button>}
-          {run.status === "done" && run.sampler === "historical_research" && <button type="button" onClick={() => {
-            setError("")
-            void request<Schemas["HistoricalReport"]>(token, `/v1/workspace/runs/${run.id}/historical-report`)
-              .then(setOwnerBacktest).catch(() => setError("نتیجهٔ بک‌تست تاریخی قابل خواندن نیست."))
-          }}>مشاهدهٔ نتیجهٔ تاریخی</button>}
+          {run.status === "done" && run.sampler === "owner_replay" &&
+            <button type="button" onClick={() => void showReport(run)}>مشاهدهٔ نتیجهٔ سه پرتفوی</button>}
+          {run.status === "done" && run.sampler === "historical_research" &&
+            <button type="button" onClick={() => void showReport(run)}>مشاهدهٔ نتیجهٔ تاریخی</button>}
           {run.status === "done" && (run.best || run.sampler === "owner_replay" || run.sampler === "historical_research") && <>
             <button type="button" onClick={() => void exportRun(run.id, "csv")}>گزارش اجرا CSV</button>
             <button type="button" onClick={() => void exportRun(run.id, "json")}>گزارش اجرا JSON</button>
@@ -490,6 +522,8 @@ function SignedWorkspace({ session, preview }: { session: Session; preview:boole
         </td>
       </tr>)}</tbody>
     </table></div> : !loading && !failed.includes("اجراها") && <p>اجرایی در صف ثبت نشده است.</p>}</>}
+    {reportPending && <p role="status">در حال خواندن نتیجهٔ بک‌تست…</p>}
+    {reportError && <p role="alert">{reportError}</p>}
     {ownerBacktest && <OwnerBacktestResult report={ownerBacktest} />}
     {!delegated && session.role === "owner" && <OwnerArchiveShortScan token={token} />}
     {!delegated && session.role === "owner" && !preview && <nav aria-label="کارگاه نمونه‌گذاری">
