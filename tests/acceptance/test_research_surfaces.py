@@ -158,3 +158,18 @@ def test_multi_bar_availability_prefix_and_causality():
                     "exit": group,
                 }
             )
+
+
+def test_approval_expiration_boundary_is_exclusive(tmp_path: Path) -> None:
+    from secrets import token_bytes
+
+    from services.api.research_approval import ResearchApprovals
+
+    approvals = ResearchApprovals(tmp_path / "synthetic-approvals.sqlite3", token_bytes(32))
+    label = "a" * 64
+    expired = approvals.issue("fixture-owner", label, 100, 2, 60, 10)
+    assert not approvals.consume(expired, "fixture-owner", label, 100, 60)
+    valid = approvals.issue("fixture-owner", label, 100, 2, 120, 61)
+    assert not approvals.consume(valid, "fixture-owner", label, 103, 119)
+    assert approvals.consume(valid, "fixture-owner", label, 102, 119)
+    assert not approvals.consume(valid, "fixture-owner", label, 102, 119)

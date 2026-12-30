@@ -95,3 +95,26 @@ def test_synthetic_capture_gauges_expose_no_sources_or_times():
     assert "sanetrade_capture_active 0" in metrics
     assert "sanetrade_capture_heartbeat_stale 1" in metrics
     assert "sanetrade_replication_heartbeat_stale 0" in metrics
+
+
+def test_local_monitor_uses_configured_disk_headroom_and_dedup(tmp_path, capsys):
+    import json
+
+    now = datetime(2026, 12, 30, tzinfo=UTC)
+    live = tmp_path / "status.json"
+    previous = tmp_path / "last"
+    live.write_text(
+        json.dumps(
+            {
+                "transfer_utc": now.isoformat(),
+                "capture_utc": now.isoformat(),
+                "capture_state": "CONNECTED",
+                "core_free_bytes": 4 * 1024**3,
+                "windows_free_bytes": 9 * 1024**3,
+            }
+        )
+    )
+    assert capture_incident(live, now) == "OK"
+    for _ in range(2):
+        monitor(live, previous, now=now, disk_warning_bytes=5 * 1024**3)
+    assert capsys.readouterr().err.count("DISK_HEADROOM_LOW") == 1

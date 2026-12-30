@@ -995,6 +995,15 @@ def test_member_research_tenants_and_write_permissions(database, monkeypatch, tm
             client.post(proof_url + "/consume", json=acknowledgment, headers=second).status_code
             == 403
         )
+        deviation = client.post(
+            proof_url + "/consume",
+            json={**acknowledgment, "observed_ticks": 124},
+            headers=owner,
+        )
+        assert (deviation.status_code, deviation.json()["detail"]) == (
+            409,
+            "research_proof_unavailable",
+        )
         assert (
             client.post(proof_url + "/consume", json=acknowledgment, headers=owner).status_code
             == 204
@@ -1018,6 +1027,11 @@ def test_member_research_tenants_and_write_permissions(database, monkeypatch, tm
         assert client.post(listing_url, json=shared, headers=first).status_code == 403
         published = client.post(listing_url, json=shared, headers=owner)
         assert published.status_code == 201
+        stale_proof = client.post(proof_url + "/consume", json=acknowledgment, headers=owner)
+        assert (stale_proof.status_code, stale_proof.json()["detail"]) == (
+            409,
+            "research_signal_inactive",
+        )
         filtered = client.get(listing_url, headers=first)
         assert [x["id"] for x in filtered.json()] == [published.json()["id"]]
         assert observation.json()["id"] not in filtered.text

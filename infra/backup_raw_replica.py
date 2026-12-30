@@ -43,7 +43,11 @@ def backup(source: Path, destination: Path) -> dict[str, object]:
         pending.unlink(missing_ok=True)
 
 
-def capture_incident(status_path: Path, now: datetime) -> str:
+def capture_incident(
+    status_path: Path, now: datetime, *, disk_warning_bytes: int = 3 * 1024**3
+) -> str:
+    if type(disk_warning_bytes) is not int or disk_warning_bytes < 1:
+        raise ValueError("Disk warning threshold must be a positive number of bytes")
     state = "OK"
     try:
         with status_path.open("rb") as stream:
@@ -66,15 +70,23 @@ def capture_incident(status_path: Path, now: datetime) -> str:
             headroom = (raw["core_free_bytes"], raw["windows_free_bytes"])
             if not all(type(value) is int and value >= 0 for value in headroom):
                 return "UNKNOWN"
-            if min(headroom) < 3 * 1024**3:
+            if min(headroom) < disk_warning_bytes:
                 state = "DISK_HEADROOM_LOW"
     except (OSError, ValueError, TypeError, KeyError):
         state = "UNKNOWN"
     return state
 
 
-def monitor(status_path: Path, previous_path: Path, *, now: datetime | None = None) -> None:
-    state = capture_incident(status_path, now or datetime.now(UTC))
+def monitor(
+    status_path: Path,
+    previous_path: Path,
+    *,
+    now: datetime | None = None,
+    disk_warning_bytes: int = 3 * 1024**3,
+) -> None:
+    state = capture_incident(
+        status_path, now or datetime.now(UTC), disk_warning_bytes=disk_warning_bytes
+    )
     previous = previous_path.read_text(encoding="utf-8") if previous_path.exists() else None
     if state != previous:
         print(
@@ -120,7 +132,12 @@ def main() -> None:
     parser.add_argument("destination", type=Path, nargs="?")
     parser.add_argument("--days", type=int)
     parser.add_argument("--minimum", type=int)
+    parser.add_argument("--disk-warning-bytes", type=int)
     args = parser.parse_args()
+    if args.disk_warning_bytes is not None and (
+        args.mode != "monitor" or args.disk_warning_bytes < 1
+    ):
+        parser.error("--disk-warning-bytes requires monitor mode and a positive threshold")
     if args.mode == "plan-retention":
         if args.days is None or args.minimum is None or args.destination is not None:
             parser.error("plan-retention requires a directory, --days and --minimum")
@@ -142,7 +159,9 @@ def main() -> None:
             print(f"Raw backup failed ({type(error).__name__})", file=sys.stderr)
             raise SystemExit(4) from None
     else:
-        monitor(args.source, args.destination)
+        monitor(
+            args.source, args.destination, disk_warning_bytes=args.disk_warning_bytes or 3 * 1024**3
+        )
 
 
 if __name__ == "__main__":

@@ -59,3 +59,29 @@ def test_native_bid_volume_keeps_ask_only_quotes_and_millisecond_order() -> None
     (bar,) = build_bars(reversed(ticks), frame="M1", clock=clock, available_through=cutoff)
     assert (bar.open_ticks, bar.high_ticks, bar.low_ticks, bar.close_ticks) == (100, 101, 100, 101)
     assert (bar.volume, bar.close_spread_ticks) == (2, 5)
+
+
+def test_native_minute_rollups_match_every_supported_higher_frame():
+    opens = BASE + timedelta(hours=2)
+    through = opens + timedelta(hours=4)
+    clock = (ClockSegment(opens, through, 7200),)
+    quotes = tuple(
+        QuoteTick(opens + timedelta(minutes=i), i, 100 + (i % 7), 110 + (i % 7), 2)
+        for i in range(240)
+        if i not in (0, 60, 120)
+    )
+    minutes = build_bars(quotes, frame="M1", clock=clock, available_through=through)
+    for frame in ("M15", "H1", "H4"):
+        higher = build_bars(quotes, frame=frame, clock=clock, available_through=through)
+        assert higher == build_bars(
+            reversed(quotes), frame=frame, clock=clock, available_through=through
+        )
+        for bar in higher:
+            group = [m for m in minutes if bar.opens_utc <= m.opens_utc < bar.closes_utc]
+            assert (bar.open_ticks, bar.high_ticks, bar.low_ticks, bar.close_ticks, bar.volume) == (
+                group[0].open_ticks,
+                max(m.high_ticks for m in group),
+                min(m.low_ticks for m in group),
+                group[-1].close_ticks,
+                sum(m.volume for m in group),
+            )
