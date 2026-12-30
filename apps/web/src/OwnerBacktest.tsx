@@ -151,12 +151,16 @@ export function HistoricalBacktestForm({ versions, busy, token, onRun }: {
   const [start, setStart] = useState("")
   const [end, setEnd] = useState("")
   const [coverage, setCoverage] = useState<Coverage>()
+  const [useDatedCommission, setUseDatedCommission] = useState(false)
+  const [scenarioCommission, setScenarioCommission] = useState("")
   const [checking, setChecking] = useState(false)
   const [coverageError, setCoverageError] = useState("")
   const ordered = start !== "" && end !== "" && start <= end
   const currentCoverage = coverage?.start === start && coverage.end === end ? coverage : undefined
+  const datedCommission = useDatedCommission && currentCoverage?.dated_commission_available === true
 
   async function checkCoverage() {
+    setUseDatedCommission(false)
     setChecking(true)
     setCoverage(undefined)
     setCoverageError("")
@@ -190,11 +194,12 @@ export function HistoricalBacktestForm({ versions, busy, token, onRun }: {
       capital: String(form.get("capital")), lots: String(form.get("lots")),
       run_count: Number(form.get("run_count")), spread_ticks: Number(form.get("spread")),
       slippage_ticks: Number(form.get("slippage")),
-      commission_per_lot_side: String(form.get("commission")),
+      commission_basis: datedCommission ? "DATED_XCHIEF" : "SCENARIO",
+      commission_per_lot_side: datedCommission ? "0" : String(form.get("commission")),
       entry_window_seconds: Number(form.get("window")),
       max_entry_ticks: Number(form.get("deviation")),
       smoothing: form.get("atr") === "wilder" ? "wilder" : "sma_tr",
-      spread_basis: form.get("spread_basis") === "FIXED_SCENARIO" ? "FIXED_SCENARIO" : "OBSERVED",
+      spread_basis: !datedCommission && form.get("spread_basis") === "FIXED_SCENARIO" ? "FIXED_SCENARIO" : "OBSERVED",
     })
   }
   return <section className="study-form historical" aria-label="بک‌تست تاریخچهٔ xChief">
@@ -205,9 +210,9 @@ export function HistoricalBacktestForm({ versions, busy, token, onRun }: {
         {allowed.map(version => <option key={version.id} value={version.id}>{version.title}</option>)}
       </select></label>
       <label>شروع تاریخچه<input name="start" type="date" min="2000-01-01" max="2090-01-01"
-        value={start} onChange={event => { setStart(event.target.value); setCoverageError("") }} required /></label>
+        value={start} onChange={event => { setStart(event.target.value); setCoverageError(""); setUseDatedCommission(false) }} required /></label>
       <label>پایان تاریخچه<input name="end" type="date" min={start || "2000-01-01"} max="2090-01-01"
-        value={end} onChange={event => { setEnd(event.target.value); setCoverageError("") }} required /></label>
+        value={end} onChange={event => { setEnd(event.target.value); setCoverageError(""); setUseDatedCommission(false) }} required /></label>
       <button type="button" className="theme" disabled={!ordered || checking}
         onClick={() => void checkCoverage()}>{checking ? "در حال بررسی پوشش…" : "بررسی پوشش بازه"}</button>
       {coverageError && <p role="alert">{coverageError}</p>}
@@ -227,13 +232,23 @@ export function HistoricalBacktestForm({ versions, busy, token, onRun }: {
       <label>تعداد کندل حرکت H4<input name="run_count" type="number" min={2} max={15} required /></label>
       <label>حد مهلت ورود (ثانیه)<input name="window" type="number" min={1} max={3600} required /></label>
       <label>حد انحراف ورود (تیک)<input name="deviation" type="number" min={0} max={10000} required /></label>
-      <label>منبع اسپرد<select name="spread_basis">
+      {currentCoverage?.dated_commission_available && <label>
+        <input type="checkbox" checked={datedCommission} onChange={event => setUseDatedCommission(event.target.checked)} />
+        استفاده از کمیسیون مستند xChief و اسپرد مشاهده‌شده
+      </label>}
+      {!datedCommission && <><label>منبع اسپرد<select name="spread_basis">
         <option value="OBSERVED">Bid/Ask مشاهده‌شده</option>
         <option value="FIXED_SCENARIO">فاصلهٔ فرضی روی Bid مشاهده‌شده</option>
       </select></label>
-      <label>اسپرد سناریو (تیک)<input name="spread" type="number" min={0} max={50} defaultValue={0} required /></label>
+      <label>اسپرد سناریو (تیک)<input name="spread" type="number" min={0} max={50} defaultValue={0} required /></label></>}
       <label>لغزش فرضی هر سمت (تیک)<input name="slippage" type="number" min={0} max={20} required /></label>
-      <label>کمیسیون فرضی هر سمت و لات<input name="commission" type="number" min={0} max={100} step={0.01} required /></label>
+      {!datedCommission && <>
+        <label>کمیسیون فرضی هر سمت و لات (USD)<input name="commission" type="number" min={0} max={100} step={0.01}
+          value={scenarioCommission} onChange={event => setScenarioCommission(event.target.value)} required /></label>
+        <button type="button" className="theme" onClick={() => setScenarioCommission("3")}>
+          سناریوی پژوهشی xPRIME · ۳ دلار هر سمت
+        </button>
+      </>}
       <label>هموارسازی ATR(14)<select name="atr"><option value="sma_tr">میانگین ساده</option><option value="wilder">Wilder</option></select></label>
       <button type="submit" disabled={busy}>ثبت بک‌تست تاریخی</button>
     </form> : <p>ابتدا یک نسخهٔ دارای قواعد ورود و خروج در استراتژی‌ساز ذخیره کنید.</p>}
@@ -246,12 +261,91 @@ const historicalDecision = {
   NO_EXECUTION_EVIDENCE: "واجد ساختار؛ شاهد اجرا موجود نیست",
 }
 
+const executionOutcomes: Record<string, string> = {
+  STOP: "خروج با حد ضرر", TARGET: "خروج در هدف", OTHER_EXIT: "خروج طبق قاعده",
+  OPEN: "موقعیت باز در پایان بازه", BUSY: "پرتفوی موقعیت باز داشت",
+  AMBIGUOUS: "ترتیب اجرای حدها نامشخص", UNFILLED: "ورود انجام نشد",
+  ENTRY_EXPIRED: "پایان مهلت ورود", ENTRY_DEVIATION: "انحراف بیشتر از سقف ورود",
+  VOLUME: "حجم نامعتبر", MARGIN: "وجه تضمین ناکافی", STOP_DISTANCE: "فاصلهٔ حد ضرر نامعتبر",
+  NO_QUOTE: "مظنهٔ اجرایی موجود نبود", ATR_UNAVAILABLE: "ATR هنگام سیگنال در دسترس نبود",
+  INVALID_EXIT_PLAN: "حدهای خروج نامعتبر",
+}
+
+const historicalLimitations: Record<string, { label: string; reason: string }> = {
+  NO_REVIEWED_UTC_AND_COMPLETE_M1_BID_ASK: {
+    label: "ورود، خروج و سود",
+    reason: "پوشش کامل M1 و قیمت‌های خرید و فروش با ساعت UTC تأییدشده برای این بازه ثبت نشده است.",
+  },
+  HYPOTHETICAL_EXECUTION_COSTS: {
+    label: "هزینهٔ معامله",
+    reason: "هزینه‌های این اجرا از تنظیمات سناریو می‌آیند. سند هزینهٔ حساب برای این اجرا ثبت نشده است.",
+  },
+  SLIPPAGE_REMAINS_HYPOTHETICAL: {
+    label: "لغزش قیمت",
+    reason: "کمیسیون مستند در محاسبه اعمال شده است. لغزش ورود و خروج از تنظیمات سناریو می‌آید.",
+  },
+  INSUFFICIENT_REVIEWED_PRE_WINDOW_H4: {
+    label: "آماده‌سازی پیش از بازه",
+    reason: "شاهد بازبینی‌شدهٔ کندل‌های متوالی قبل از اجرا برای همهٔ محاسبات این نسخه کافی نیست.",
+  },
+  SETTLED_BALANCE_ONLY_NO_MARK_TO_MARKET: {
+    label: "ارزش لحظه‌ای پرتفوی",
+    reason: "این گزارش فقط ماندهٔ پس از تسویه را محاسبه می‌کند. ارزش معاملات باز در طول زمان محاسبه نشده است.",
+  },
+  B_REQUIRES_INDEPENDENTLY_APPROVED_ANNOTATION: {
+    label: "کشف موقعیت خرید",
+    reason: "شاهد مستقل و تأییدشده برای نقطهٔ B لازم است.",
+  },
+}
+
 function HistoricalCandidates({ report }: {report: HistoricalReport}) {
   return <section aria-label="فرصت‌های تاریخچه">
     <p role="status"><bdi>{report.provenance} · {report.clock}</bdi> · {show(report.h4_steps)} گام H4
       {" · "}{show(report.gap_resets)} گسست · {show(report.m1_chart_days.length)} روز نمودار M1 مشتق‌شده</p>
+    {report.execution_window && <dl className="reading-list">
+      <div><dt>پنجرهٔ اجرای بازبینی‌شده UTC</dt><dd><bdi>{report.execution_window.covered_from}</bdi>
+        {" تا "}<bdi>{report.execution_window.covered_through}</bdi></dd></div>
+      {report.execution_window.selection === "REVIEWED_SUBWINDOW" &&
+        <div><dt>پوشش اجرای این نتیجه</dt><dd>{show(report.execution_window.h4_bars)} کندل H4 داخل پنجره ·
+          {show(report.execution_window.excluded_h4_bars)} کندل خارج از اجرا</dd></div>}
+    </dl>}
+    {report.diagnostics && <dl className="reading-list">
+      <div><dt>کندل H4 پیش از اجرا</dt><dd>{show(report.diagnostics.warmup_h4)} از حداقل {show(report.diagnostics.minimum_warmup_h4)}</dd></div>
+      <div><dt>سیگنال‌های واردشده به شبیه‌سازی</dt><dd>{show(report.diagnostics.entry_signals)}</dd></div>
+      <div><dt>نتیجهٔ بررسی</dt><dd>{({
+        STRUCTURAL_ONLY: "بررسی ساختاری",
+        NO_SETUP: "ساختار ورود در پنجره شکل نگرفت",
+        NO_ELIGIBLE_SIGNAL: "هیچ سیگنالی شرایط ورود را نداشت",
+        NO_SETTLED_TRADE: "معاملهٔ تسویه‌شده ثبت نشد",
+        SETTLED: "معاملهٔ تسویه‌شده ثبت شد",
+      })[report.diagnostics.result]}</dd></div>
+    </dl>}
+    {report.diagnostics && Object.keys(report.diagnostics.portfolio_outcomes).length > 0 &&
+      <div className="scroll-table"><table>
+        <caption>نتیجهٔ اجرا و دلیل رد در هر پرتفوی</caption>
+        <thead><tr><th scope="col">پرتفوی</th><th scope="col">نتیجه</th><th scope="col">تعداد</th></tr></thead>
+        <tbody>{Object.entries(report.diagnostics.portfolio_outcomes).flatMap(([variant, counts]) =>
+          Object.keys(counts).length
+            ? Object.entries(counts).map(([reason, count]) => <tr key={variant + reason}>
+              <th scope="row"><bdi>{variant}</bdi></th><td>{executionOutcomes[reason] ?? reason}</td><td>{show(count)}</td>
+            </tr>)
+            : <tr key={variant}><th scope="row"><bdi>{variant}</bdi></th><td>فرصتی برای اجرا شکل نگرفت</td><td>{show(0)}</td></tr>
+        )}</tbody>
+      </table></div>}
     <p>شاهد اجرا · H1 {show(report.h1_bars)} · M1 {show(report.m1_bars)} · Tick {show(report.tick_count)}</p>
     {report.execution === "STRUCTURAL_ONLY" && <p>فقط نتیجهٔ ساختاری در دسترس است. ورود، خروج و سود بدون شاهد کامل اجرا محاسبه نمی‌شوند.</p>}
+    {Object.keys(report.unavailable).length > 0 && <section aria-label="محدودیت‌های گزارش">
+      <h4>محدودیت‌های گزارش</h4>
+      <dl className="reading-list">
+        {Object.entries(report.unavailable).map(([field, reason]) => {
+          const limitation = historicalLimitations[reason]
+          return <div key={field}>
+            <dt>{limitation?.label ?? "شاخص گزارش"}</dt>
+            <dd>{limitation?.reason ?? <>علت ثبت‌شده در موتور <bdi>{reason}</bdi></>}</dd>
+          </div>
+        })}
+      </dl>
+    </section>}
     {report.candidates.length > 0 ? <div className="scroll-table"><table>
       <caption>فرصت‌ها و علت رد</caption>
       <thead><tr><th>زمان برچسب خام بروکر</th><th>جهت</th><th>قیمت کلوز</th><th>تصمیم</th></tr></thead>
@@ -309,7 +403,7 @@ export function OwnerBacktestResult({ report }: { report: Report }) {
   return <section className="owner-study-report" aria-label="نتیجهٔ بک‌تست سه‌پرتفویی">
     <h3>نتیجهٔ بک‌تست سه‌پرتفویی</h3>
     <button className="owner-study-print-control" type="button" onClick={printReport}>چاپ یا ذخیرهٔ PDF</button>
-    <p>{historical ? "تاریخچهٔ بومی xChief" : "دادهٔ مصنوعی"} · هزینهٔ فرضی · سرمایه <bdi>{show(report.parameters.capital)}</bdi> USD</p>
+    <p>{historical ? "تاریخچهٔ بومی xChief" : "دادهٔ مصنوعی"} · {historical && report.costs === "DATED_XCHIEF_COMMISSION" ? "کمیسیون مستند · لغزش فرضی" : "هزینهٔ فرضی"} · سرمایه <bdi>{show(report.parameters.capital)}</bdi> USD</p>
     {historical && <HistoricalCandidates report={report} />}
     {report.portfolios.length > 0 && <div className="scroll-table"><table>
       <thead><tr><th>پرتفوی</th><th>بسته</th><th>برد</th><th>باخت</th><th>درصد برد</th>
@@ -342,7 +436,7 @@ export function OwnerBacktestResult({ report }: { report: Report }) {
       <div className="scroll-table"><table>
         <thead><tr><th>فرصت</th><th>خروجی</th><th>ورود (تیک)</th><th>حد ضرر</th><th>هدف</th><th>خروج (تیک)</th><th>خالص USD</th></tr></thead>
         <tbody>{row.trades.map(item => <tr key={item.breakout_id}>
-          <th scope="row"><bdi>{item.breakout_id}</bdi></th><td><bdi>{item.rejection ?? item.reason}</bdi></td>
+          <th scope="row"><bdi>{item.breakout_id}</bdi></th><td>{executionOutcomes[item.rejection ?? item.reason] ?? item.reason}</td>
           <td>{show(item.fill_ticks)}{historical && item.entry_at && <p><bdi>{item.entry_at}</bdi></p>}</td>
           <td>{show(item.stop_ticks)}</td><td>{show(item.target_ticks)}</td>
           <td>{show(item.exit_ticks)}{historical && item.exit_at && <p><bdi>{item.exit_at}</bdi></p>}</td><td>{show(item.net_cash)}</td>

@@ -1,4 +1,5 @@
 import React, { lazy, Suspense, useEffect, useState } from "react"
+import { WorkflowHelp } from "./WorkflowHelp"
 import { createRoot } from "react-dom/client"
 import "@fontsource/vazirmatn/400.css"
 import "@fontsource/vazirmatn/700.css"
@@ -15,6 +16,7 @@ import { SecurityPanel, Logout } from "./SecurityPanel"
 const Workspace = lazy(()=>import("./Workspace").then(m=>({default:m.Workspace})))
 const UserManagement = lazy(()=>import("./UserManagement").then(m=>({default:m.UserManagement})))
 import { ManagedDashboard } from "./ManagedDashboard"
+import { MarketSnapshot } from "./MarketSnapshot"
 import type { Session } from "./accountClient"
 import type { components } from "./api-schema"
 import "./style.css"
@@ -176,24 +178,11 @@ function App() {
         <div><dt>قیمت زنده</dt><dd><bdi dir="ltr" data-testid="quote">—</bdi><small> در دسترس نیست</small></dd></div>
       </dl>
     </section>
+        {session?.role === "owner" && <MarketSnapshot token={session.access_token}/>}
         <CaptureStatus live={production === true} token={session?.access_token ?? ""}
           onChange={observe} queueAllowed={session?.role === "owner" || session?.role === "operator"} />
 </div>
-  const help=<section className="chart help-page" aria-labelledby="help-title">
-          <h2 id="help-title">راهنمای اتصال و پژوهش</h2>
-          {session?.role==="owner" && <nav className="help-links" aria-label="دسترسی سریع">
-            <a href="#price-chart"><Icon name="chart"/>بازپخش نمودار</a>
-            <a href="#workspace/strategies"><Icon name="stack"/>ساخت استراتژی</a>
-            <a href="#workspace/runs"><Icon name="test"/>بک‌تست و بهینه‌سازی</a>
-          </nav>}
-          <ol>
-            {production === false && <li>برای Preview از تونل مدیریتی SSH به پورت محلی <bdi>18001</bdi> استفاده کنید.</li>}
-            <li>در Windows، ترمینال xChief را با دسترسی Investor باز بگذارید و وضعیت ضبط را در داشبورد بررسی کنید.</li>
-            <li>برای ذخیرهٔ نسخه، پردازش یا دیدن دفتر ممیزی، هویت محلی و TOTP را خصوصی ثبت کنید.</li>
-            <li>در «استراتژی و اجرا» نسخهٔ دارای قواعد ورود و خروج را ذخیره کنید. سپس در «بک‌تست و بهینه‌سازی» داده‌های تاریخی یا مصنوعی را انتخاب کنید. نتیجهٔ «فقط ساختار» بیانگر سود یا زیان نیست.</li>
-            <li>کلید ارائه‌دهندهٔ AI و توکن بله را مستقیم در محل خصوصی مدیر ثبت کنید. فرم‌های پژوهش و سیگنال برای اعتبارنامه کاربرد ندارند.</li>
-          </ol>
-        </section>
+  const help=<WorkflowHelp owner={session?.role==="owner"} preview={production===false}/>
   if(session){
     const access=session.permissions
     const owner=session.role==="owner"

@@ -47,6 +47,7 @@ from services.api.historical_study import (
 )
 from services.api.history_replay import HistoryReport, HistoryRequest, history
 from services.api.managed_auth import Permission
+from services.api.market_snapshot import MarketSnapshot, market_snapshot
 from services.api.owner_chart import ChartSnapshot, Dataset, Frame, chart
 from services.api.owner_fixtures import OwnerFixture, ReviewedFixture, list_fixtures, save_fixture
 from services.api.owner_study import OwnerStudy, OwnerStudyReport, execute_owner_study
@@ -645,6 +646,18 @@ def historical_report(request: Request, key: UUID) -> HistoricalReport:
         return _historical_report(conn, key)
 
 
+@router.get("/market-snapshot", response_model=MarketSnapshot)
+def archive_market_snapshot(request: Request) -> MarketSnapshot:
+    _require_archive_owner(request)
+    root: Path | None = request.app.state.settings.owner_research_chart_root
+    if root is None:
+        raise HTTPException(503, "historical_archive_unavailable")
+    try:
+        return market_snapshot(root)
+    except (OSError, ValueError):
+        raise HTTPException(422, "historical_archive_invalid") from None
+
+
 @router.get("/historical-coverage", response_model=HistoricalCoverage)
 def archive_coverage(request: Request, start: date, end: date) -> HistoricalCoverage:
     _require_archive_owner(request)
@@ -833,8 +846,29 @@ def _historical_sheets(report: HistoricalReport) -> list[tuple[str, list[list[Ce
     metadata: list[list[Cell]] = [
         ["provenance", report.provenance],
         ["execution", report.execution],
+        [
+            "execution_from_utc",
+            report.execution_window.covered_from if report.execution_window else None,
+        ],
+        [
+            "execution_through_utc",
+            report.execution_window.covered_through if report.execution_window else None,
+        ],
+        ["execution_scope", report.execution_window.selection if report.execution_window else None],
         ["clock", report.clock],
         ["costs", report.costs],
+        [
+            "commission_document_sha256",
+            report.commission_terms.document_sha256 if report.commission_terms else None,
+        ],
+        [
+            "commission_entry_usd_per_lot",
+            report.commission_terms.entry_usd_per_lot if report.commission_terms else None,
+        ],
+        [
+            "commission_exit_usd_per_lot",
+            report.commission_terms.exit_usd_per_lot if report.commission_terms else None,
+        ],
         ["source_sha256", report.source_sha256],
         ["strategy_id", str(report.strategy_id)],
         ["strategy_rules", report.rules.model_dump_json()],
@@ -843,6 +877,18 @@ def _historical_sheets(report: HistoricalReport) -> list[tuple[str, list[list[Ce
         ["m1_bars", report.m1_bars],
     ]
     metadata.extend([[metric, reason] for metric, reason in report.unavailable.items()])
+    if report.diagnostics is not None:
+        diagnostic = report.diagnostics
+        metadata.extend(
+            [
+                ["warmup_h4", diagnostic.warmup_h4],
+                ["minimum_warmup_h4", diagnostic.minimum_warmup_h4],
+                ["entry_signals", diagnostic.entry_signals],
+                ["evaluation_result", diagnostic.result],
+            ]
+        )
+        for variant, counts in diagnostic.portfolio_outcomes.items():
+            metadata.extend([[f"{variant}:{reason}", count] for reason, count in counts.items()])
     candidates: list[list[Cell]] = [
         ["provenance", "broker_label", "identity", "side", "decision", "close_ticks"],
     ]

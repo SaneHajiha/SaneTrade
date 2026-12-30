@@ -157,6 +157,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/auth/mobile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Status */
+        get: operations["status_v1_auth_mobile_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/mobile/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Confirm */
+        post: operations["confirm_v1_auth_mobile_confirm_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/mobile/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start */
+        post: operations["start_v1_auth_mobile_start_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/auth/recipient-options": {
         parameters: {
             query?: never;
@@ -270,6 +321,57 @@ export interface paths {
         put?: never;
         /** Renew Session */
         post: operations["renew_session_v1_auth_session_renew_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/sms/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Options */
+        get: operations["options_v1_auth_sms_options_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/sms/{flow}/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Finish */
+        post: operations["finish_v1_auth_sms__flow__finish_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/sms/{flow}/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start */
+        post: operations["start_v1_auth_sms__flow__start_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -406,6 +508,23 @@ export interface paths {
         };
         /** Data Chunks */
         get: operations["data_chunks_v1_data_chunks_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/data/periods": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Data Periods */
+        get: operations["data_periods_v1_data_periods_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -731,6 +850,23 @@ export interface paths {
         };
         /** Archive Coverage */
         get: operations["archive_coverage_v1_workspace_historical_coverage_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspace/market-snapshot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Archive Market Snapshot */
+        get: operations["archive_market_snapshot_v1_workspace_market_snapshot_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1267,6 +1403,41 @@ export interface components {
         AdvisoryRole: "evidence" | "owner" | "smc" | "technical" | "volatility" | "macro" | "news" | "gold" | "order_flow" | "bull" | "bear" | "quant" | "researcher" | "optimizer" | "risk_explainer" | "critic" | "judge" | "summary";
         /** Format: password */
         ApiKey: string;
+        /** ArchiveInventory */
+        ArchiveInventory: {
+            /** Canonical Configured */
+            canonical_configured: boolean;
+            /** Derived M1 Dates */
+            derived_m1_dates: string[];
+            /** Months */
+            months: components["schemas"]["ArchiveMonth"][];
+            /** Native H4 Dates */
+            native_h4_dates: string[];
+            /** Research Configured */
+            research_configured: boolean;
+        };
+        /** ArchiveMonth */
+        ArchiveMonth: {
+            /**
+             * Canonical Manifests
+             * @default 0
+             */
+            canonical_manifests: number;
+            /**
+             * H4 Days Indexed
+             * @default 0
+             */
+            h4_days_indexed: number;
+            /**
+             * M1 Days Indexed
+             * @default 0
+             */
+            m1_days_indexed: number;
+            /** Month */
+            month: number;
+            /** Year */
+            year: number;
+        };
         /** ArchiveShortCandidate */
         ArchiveShortCandidate: {
             /** Bos Ticks */
@@ -1638,6 +1809,22 @@ export interface components {
                 [key: string]: boolean | null;
             };
         };
+        /** Completion */
+        Completion: {
+            /**
+             * Challenge
+             * Format: password
+             */
+            challenge: string;
+            code: components["schemas"]["OneTimeCode"];
+            login: components["schemas"]["LoginName"];
+            new_password?: components["schemas"]["Password"] | null;
+            /**
+             * Proof
+             * Format: password
+             */
+            proof: string;
+        };
         Condition: components["schemas"]["NumericCondition"] | components["schemas"]["StructureCondition"];
         /** ConfirmEnrollment */
         ConfirmEnrollment: {
@@ -1648,6 +1835,20 @@ export interface components {
             challenge: string;
             code: components["schemas"]["OneTimeCode"];
             login: components["schemas"]["LoginName"];
+        };
+        /** Confirmation */
+        Confirmation: {
+            /**
+             * Challenge
+             * Format: password
+             */
+            challenge: string;
+            code: components["schemas"]["OneTimeCode"];
+            /**
+             * Mobile
+             * Format: password
+             */
+            mobile: string;
         };
         /** ConsoleSettings */
         ConsoleSettings: {
@@ -1759,6 +1960,8 @@ export interface components {
         DailyResearchCoverage: {
             /** Candles */
             candles?: number | null;
+            /** Closure Source */
+            closure_source?: string | null;
             /**
              * Day
              * Format: date
@@ -1770,7 +1973,7 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "AVAILABLE" | "MISSING" | "REJECTED";
+            status: "AVAILABLE" | "MISSING" | "REJECTED" | "MARKET_CLOSED";
         };
         /** @enum {string} */
         Dataset: "reviewed" | "xchief-h4-native" | "xchief-m1-derived";
@@ -1839,6 +2042,15 @@ export interface components {
         };
         /** @enum {string} */
         ExitReason: "STOP" | "TARGET" | "OTHER_EXIT" | "AMBIGUOUS" | "OPEN" | "BUSY" | "UNFILLED";
+        /** Factor */
+        Factor: {
+            login: components["schemas"]["LoginName"];
+            /**
+             * Proof
+             * Format: password
+             */
+            proof: string;
+        };
         /** @enum {string} */
         FillRejection: "ENTRY_EXPIRED" | "ENTRY_DEVIATION" | "VOLUME" | "MARGIN" | "STOP_DISTANCE" | "NO_QUOTE" | "ATR_UNAVAILABLE" | "INVALID_EXIT_PLAN";
         /** HTTPValidationError */
@@ -1859,6 +2071,11 @@ export interface components {
         HistoricalCoverage: {
             /** Calendar Days */
             calendar_days: number;
+            /**
+             * Dated Commission Available
+             * @default false
+             */
+            dated_commission_available: boolean;
             /**
              * End
              * Format: date
@@ -1886,6 +2103,52 @@ export interface components {
              * Format: date
              */
             start: string;
+        };
+        /** HistoricalDiagnostics */
+        HistoricalDiagnostics: {
+            /** Candidate Statuses */
+            candidate_statuses: {
+                [key: string]: number;
+            };
+            /** Entry Signals */
+            entry_signals: number;
+            /** Minimum Warmup H4 */
+            minimum_warmup_h4: number;
+            /** Portfolio Outcomes */
+            portfolio_outcomes: {
+                [key: string]: {
+                    [key: string]: number;
+                };
+            };
+            /**
+             * Result
+             * @enum {string}
+             */
+            result: "STRUCTURAL_ONLY" | "NO_SETUP" | "NO_ELIGIBLE_SIGNAL" | "NO_SETTLED_TRADE" | "SETTLED";
+            /** Warmup H4 */
+            warmup_h4: number;
+        };
+        /** HistoricalExecutionWindow */
+        HistoricalExecutionWindow: {
+            /**
+             * Covered From
+             * Format: date-time
+             */
+            covered_from: string;
+            /**
+             * Covered Through
+             * Format: date-time
+             */
+            covered_through: string;
+            /** Excluded H4 Bars */
+            excluded_h4_bars: number;
+            /** H4 Bars */
+            h4_bars: number;
+            /**
+             * Selection
+             * @enum {string}
+             */
+            selection: "FULL_DATES" | "REVIEWED_SUBWINDOW";
         };
         /** HistoricalFrequency */
         HistoricalFrequency: {
@@ -1917,17 +2180,20 @@ export interface components {
              * @enum {string}
              */
             clock: "UNVERIFIED_DST" | "REVIEWED_UTC";
+            commission_terms?: components["schemas"]["ReviewedCommission"] | null;
             /**
              * Costs
              * @default HYPOTHETICAL
-             * @constant
+             * @enum {string}
              */
-            costs: "HYPOTHETICAL";
+            costs: "HYPOTHETICAL" | "DATED_XCHIEF_COMMISSION";
+            diagnostics?: components["schemas"]["HistoricalDiagnostics"] | null;
             /**
              * Execution
              * @enum {string}
              */
             execution: "STRUCTURAL_ONLY" | "M1_CHECKED_BID_ASK";
+            execution_window?: components["schemas"]["HistoricalExecutionWindow"] | null;
             /** Gap Resets */
             gap_resets: number;
             /** H1 Bars */
@@ -2018,6 +2284,12 @@ export interface components {
             broker: "xChief";
             /** Capital */
             capital: number | string;
+            /**
+             * Commission Basis
+             * @default SCENARIO
+             * @enum {string}
+             */
+            commission_basis: "SCENARIO" | "DATED_XCHIEF";
             /** Commission Per Lot Side */
             commission_per_lot_side: number | string;
             /**
@@ -2090,6 +2362,12 @@ export interface components {
             broker: "xChief";
             /** Capital */
             capital: string;
+            /**
+             * Commission Basis
+             * @default SCENARIO
+             * @enum {string}
+             */
+            commission_basis: "SCENARIO" | "DATED_XCHIEF";
             /** Commission Per Lot Side */
             commission_per_lot_side: string;
             /**
@@ -2307,6 +2585,32 @@ export interface components {
         };
         /** @enum {string} */
         Marker: "A" | "B" | "BOX_HIGH" | "BOX_LOW" | "BOS" | "CHOCH" | "MITIGATION" | "DISCOUNT" | "VALID_CANDLE" | "INVALID_CANDLE" | "SWING" | "REJECT" | "ENTRY" | "SL" | "TP";
+        /** MarketSnapshot */
+        MarketSnapshot: {
+            /** Atr14 Sma Usd */
+            atr14_sma_usd?: string | null;
+            /** Close Usd */
+            close_usd?: string | null;
+            /**
+             * Consecutive Bars
+             * @default 0
+             */
+            consecutive_bars: number;
+            /** Last Bar Label S */
+            last_bar_label_s?: number | null;
+            /**
+             * Source
+             * @default XCHIEF_NATIVE_H4
+             * @constant
+             */
+            source: "XCHIEF_NATIVE_H4";
+            /**
+             * Time Basis
+             * @default UNVERIFIED_DST
+             * @constant
+             */
+            time_basis: "UNVERIFIED_DST";
+        };
         /** MemberSession */
         MemberSession: {
             /**
@@ -2324,6 +2628,11 @@ export interface components {
         };
         /** @enum {string} */
         Metric: "close_ticks" | "atr_ticks" | "box_height_ticks" | "spread_ticks";
+        /** MobileStatus */
+        MobileStatus: {
+            /** Verified */
+            verified: boolean;
+        };
         /** ModelCard */
         ModelCard: {
             /** Budget */
@@ -2482,6 +2791,13 @@ export interface components {
             queue: components["schemas"]["QueueHealth"] | null;
             /** Queue Status */
             queue_status: string;
+        };
+        /** Options */
+        Options: {
+            /** Recover Password */
+            recover_password: boolean;
+            /** Sign In */
+            sign_in: boolean;
         };
         /** OwnerFixture */
         OwnerFixture: {
@@ -2961,6 +3277,16 @@ export interface components {
             /** Version */
             version: string;
         };
+        /** Proof */
+        Proof: {
+            authenticator: components["schemas"]["OneTimeCode"];
+            /**
+             * Mobile
+             * Format: password
+             */
+            mobile: string;
+            password: components["schemas"]["Password"];
+        };
         ProviderUser: string;
         /** Publication */
         Publication: {
@@ -3285,6 +3611,30 @@ export interface components {
             current: string;
             /** Reason */
             reason: string;
+        };
+        /** ReviewedCommission */
+        ReviewedCommission: {
+            /** Document Sha256 */
+            document_sha256: string;
+            /**
+             * Effective From
+             * Format: date-time
+             */
+            effective_from: string;
+            /**
+             * Effective Through
+             * Format: date-time
+             */
+            effective_through: string;
+            /** Entry Usd Per Lot */
+            entry_usd_per_lot: string;
+            /** Exit Usd Per Lot */
+            exit_usd_per_lot: string;
+            /**
+             * Source
+             * @constant
+             */
+            source: "XCHIEF_ACCOUNT_TERMS_REVIEWED";
         };
         /** ReviewedFixture */
         ReviewedFixture: {
@@ -3813,6 +4163,13 @@ export interface components {
             new_password: components["schemas"]["Password"];
             password: components["schemas"]["Password"];
         };
+        /** Started */
+        Started: {
+            /** Challenge */
+            challenge: string;
+            /** Expires In */
+            expires_in: number;
+        };
         /** @enum {string} */
         Status: "TEMP" | "CONFIRMED" | "SUPERSEDED" | "INVALIDATED" | "EXPIRED";
         /** @enum {string} */
@@ -4279,6 +4636,92 @@ export interface operations {
             };
         };
     };
+    status_v1_auth_mobile_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MobileStatus"];
+                };
+            };
+        };
+    };
+    confirm_v1_auth_mobile_confirm_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Confirmation"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MobileStatus"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_v1_auth_mobile_start_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Proof"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Started"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     recipients_v1_auth_recipient_options_get: {
         parameters: {
             query?: never;
@@ -4454,6 +4897,96 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SessionRenewal"];
+                };
+            };
+        };
+    };
+    options_v1_auth_sms_options_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Options"];
+                };
+            };
+        };
+    };
+    finish_v1_auth_sms__flow__finish_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                flow: "sign_in" | "recover_password";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Completion"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoginResult"] | null;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_v1_auth_sms__flow__start_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                flow: "sign_in" | "recover_password";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Factor"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Started"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -4770,6 +5303,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    data_periods_v1_data_periods_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArchiveInventory"];
                 };
             };
         };
@@ -5318,6 +5871,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    archive_market_snapshot_v1_workspace_market_snapshot_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MarketSnapshot"];
                 };
             };
         };

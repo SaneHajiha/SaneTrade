@@ -13,9 +13,12 @@ from packages.strategy_core.costs import ObservedQuote
 from packages.strategy_core.research_rules import ResearchRules, RuleCheck, evaluate_group
 from packages.strategy_core.signals import Signal
 from services.api.historical_study import (
+    ChunkedExecutionWitness,
     ExecutionMinute,
     ExecutionWitness,
     HistoricalStudy,
+    HistoricalWarmupWitness,
+    ReviewedCommission,
     TickRow,
     _portfolios,
     _shorts,
@@ -26,6 +29,7 @@ from services.api.historical_study import (
 from services.api.history_replay import HistoricalStep, trace
 from services.api.owner_chart import Candle
 from services.api.workspace import _owner_download
+from tools.pack_quote_chunks import pack
 
 START = datetime(2026, 3, 5, tzinfo=UTC)
 AT = START + timedelta(hours=60)
@@ -146,6 +150,16 @@ def test_synthetic_historical_adapter_produces_three_distinct_exits_and_charges_
         assert row.spread_cash == Decimal("0.15")
         assert row.slippage_cash == Decimal("0.02")
         assert row.commission_cash == Decimal("0.04")
+    fees = ReviewedCommission(
+        source="XCHIEF_ACCOUNT_TERMS_REVIEWED",
+        effective_from=START,
+        effective_through=AT + timedelta(hours=4),
+        document_sha256="b" * 64,
+        entry_usd_per_lot=Decimal(2),
+        exit_usd_per_lot=Decimal(3),
+    )
+    reviewed = _portfolios(PARAMS, witness, bars, [], [signal], quotes, fees)
+    assert [book.trades[0].commission_cash for book in reviewed] == [Decimal("0.05")] * 3
 
 
 def test_synthetic_historical_minutes_reject_changed_close_and_tick_multiplicity():
@@ -284,3 +298,164 @@ def test_native_m1_volume_preserves_ask_only_and_equal_timestamp_rows():
                 "ticks": [ticks[0].model_copy(update={"flags": None}), *ticks[1:]],
             }
         )
+
+
+def test_explicit_chunked_subwindow_keeps_results_inside_reviewed_quotes(tmp_path: Path) -> None:
+    day = tmp_path / "xchief-h4-native/XAUUSD.p/H4/2026-03-05"
+    day.mkdir(parents=True)
+    label = int(START.timestamp())
+    snapshot = json.dumps(
+        {
+            "provenance": "XCHIEF_NATIVE_H4",
+            "symbol": "XAUUSD.p",
+            "time_basis": "UNVERIFIED_DST",
+            "input_sha256": ["b" * 64],
+            "quality": "BROKER_H4_UNVERIFIED_DST",
+            "candles": [
+                {"time": label + 14400 * i, "open": 3400, "high": 3400, "low": 3400, "close": 3400}
+                for i in range(4)
+            ],
+        }
+    ).encode()
+    snapshot_hash = hashlib.sha256(snapshot).hexdigest()
+    (day / (snapshot_hash + ".json")).write_bytes(snapshot)
+    folder = tmp_path / "xchief-execution-reviewed" / f"{PARAMS.start}_{PARAMS.end}"
+    folder.mkdir(parents=True)
+    quote_file = tmp_path / "fixture.ndjson"
+    start = START + timedelta(hours=4)
+    start_micros = int(start.timestamp()) * 1_000_000
+    with quote_file.open("w", encoding="ascii") as stream:
+        for i in range(480):
+            stream.write(json.dumps([start_micros + i * 60_000_000, 340000, 340016, 2]) + "\n")
+    quote_hash = hashlib.sha256(quote_file.read_bytes()).hexdigest()
+    chunks = pack(quote_file, folder, quote_hash)
+    original = ChunkedExecutionWitness(
+        schema_version=3,
+        source="XCHIEF_XAUUSD_P_REVIEWED",
+        covered_from=start,
+        covered_through=start + timedelta(hours=8),
+        utc_offset_minutes=0,
+        evidence_sha256=quote_hash,
+        native_h4_sha256=[snapshot_hash],
+        tick_value_per_lot=Decimal(1),
+        minutes=[
+            ExecutionMinute(
+                opened_at=start + timedelta(minutes=i),
+                open_ticks=340000,
+                high_ticks=340000,
+                low_ticks=340000,
+                close_ticks=340000,
+                tick_volume=1,
+                quote_rows=1,
+            )
+            for i in range(480)
+        ],
+        chunks=chunks.chunks,
+        rollovers=[],
+    )
+
+    def save(witness):
+        for path in folder.glob("*.json"):
+            path.unlink()
+        data = witness.model_dump_json().encode()
+        (folder / (hashlib.sha256(data).hexdigest() + ".json")).write_bytes(data)
+
+    save(original)
+    with pytest.raises(ValueError, match="native H4 window"):
+        historical_study(tmp_path, uuid4(), RULES, PARAMS)
+    save(original.model_copy(update={"selection": "REVIEWED_SUBWINDOW"}))
+    report = historical_study(tmp_path, uuid4(), RULES, PARAMS)
+    assert report.provenance == "RESEARCH_UNVERIFIED"
+    assert report.diagnostics is not None
+    assert report.diagnostics.result == "NO_SETUP"
+    assert report.execution_window is not None
+    assert report.execution_window.selection == "REVIEWED_SUBWINDOW"
+    assert report.execution_window.covered_from == start
+    assert report.execution_window.h4_bars == 2
+    assert report.execution_window.excluded_h4_bars == 2
+    assert report.h4_steps == 1 and report.tick_count == 480
+    assert all(not portfolio.trades for portfolio in report.portfolios)
+    dated = PARAMS.model_copy(
+        update={"commission_basis": "DATED_XCHIEF", "commission_per_lot_side": Decimal(0)}
+    )
+    assert not historical_coverage(tmp_path, dated.start, dated.end).dated_commission_available
+    with pytest.raises(ValueError, match="commission evidence"):
+        historical_study(tmp_path, uuid4(), RULES, dated)
+    fees = ReviewedCommission(
+        source="XCHIEF_ACCOUNT_TERMS_REVIEWED",
+        effective_from=original.covered_from,
+        effective_through=original.covered_through,
+        document_sha256="a" * 64,
+        entry_usd_per_lot=Decimal(3),
+        exit_usd_per_lot=Decimal(3),
+    )
+    scoped = original.model_copy(update={"selection": "REVIEWED_SUBWINDOW"})
+    save(
+        scoped.model_copy(
+            update={
+                "commission_terms": fees.model_copy(
+                    update={"effective_through": original.covered_through - timedelta(seconds=1)}
+                )
+            }
+        )
+    )
+    assert not historical_coverage(tmp_path, dated.start, dated.end).dated_commission_available
+    with pytest.raises(ValueError, match="commission evidence"):
+        historical_study(tmp_path, uuid4(), RULES, dated)
+    save(scoped.model_copy(update={"commission_terms": fees}))
+    assert historical_coverage(tmp_path, dated.start, dated.end).dated_commission_available
+    report = historical_study(tmp_path, uuid4(), RULES, dated)
+    assert report.costs == "DATED_XCHIEF_COMMISSION" and report.commission_terms == fees
+    assert report.provenance == "RESEARCH_UNVERIFIED"
+
+    # This fixture supplies the preceding three closed days and one H4 bar on the entry day.
+    hashes = []
+    warmup_rows = []
+    for day_offset in range(3, -1, -1):
+        day_start = START - timedelta(days=day_offset)
+        if day_offset:
+            target = day.with_name(day_start.date().isoformat())
+            target.mkdir()
+            envelope = json.loads(snapshot)
+            envelope["candles"] = [
+                dict(envelope["candles"][0], time=int(day_start.timestamp()) + hour * 3600)
+                for hour in range(0, 24, 4)
+            ]
+            encoded = json.dumps(envelope).encode()
+            digest = hashlib.sha256(encoded).hexdigest()
+            (target / f"{digest}.json").write_bytes(encoded)
+            hours = range(0, 24, 4)
+        else:
+            digest = snapshot_hash
+            hours = range(1)
+        hashes.append(digest)
+        warmup_rows.extend(
+            {
+                "opened_at": day_start + timedelta(hours=hour),
+                "open_ticks": 340000,
+                "high_ticks": 340000,
+                "low_ticks": 340000,
+                "close_ticks": 340000,
+            }
+            for hour in hours
+        )
+    warmup = HistoricalWarmupWitness.model_validate(
+        {
+            "source": "XCHIEF_NATIVE_H4_POINT_IN_TIME_REVIEWED",
+            "snapshot_sha256": hashes,
+            "bars": warmup_rows,
+        }
+    )
+    save(scoped.model_copy(update={"warmup": warmup}))
+    report = historical_study(tmp_path, uuid4(), RULES, PARAMS)
+    assert report.diagnostics is not None and report.diagnostics.warmup_h4 == 19
+    assert report.h4_steps == 1 and report.tick_count == 480
+    assert all(not portfolio.trades for portfolio in report.portfolios)
+    wrong = warmup.bars[0].model_copy(update={"high_ticks": 340001})
+    save(
+        scoped.model_copy(
+            update={"warmup": warmup.model_copy(update={"bars": [wrong, *warmup.bars[1:]]})}
+        )
+    )
+    with pytest.raises(ValueError, match="reviewed native H4 archive"):
+        historical_study(tmp_path, uuid4(), RULES, PARAMS)

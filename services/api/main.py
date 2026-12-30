@@ -22,7 +22,14 @@ from starlette.middleware.base import RequestResponseEndpoint
 from services.api.accounts import router as accounts_router
 from services.api.auth import Auth, LoginBody, LoginResult
 from services.api.capture_status import CaptureStatus, read_capture_status
-from services.api.data_center import ChunkPage, ResearchCoverage, describe_month, research_month
+from services.api.data_center import (
+    ArchiveInventory,
+    ChunkPage,
+    ResearchCoverage,
+    archive_inventory,
+    describe_month,
+    research_month,
+)
 from services.api.db import connect
 from services.api.managed_auth import SESSION_SECONDS, AccountError, Accounts, Permission
 from services.api.notification_center import router as notification_router
@@ -33,6 +40,10 @@ from services.api.research_preview import ResearchPreview, build_preview
 from services.api.research_report import EXTENSIONS, Export, export_report
 from services.api.settings import Settings
 from services.api.sms_admin import router as sms_router
+from services.api.sms_mobile import MOBILE_SELF_SERVICE
+from services.api.sms_mobile import router as sms_mobile_router
+from services.api.sms_signin import SMS_AUTH_PATHS
+from services.api.sms_signin import router as sms_signin_router
 from services.api.telemetry import (
     OperationsHealth,
     QueueHealth,
@@ -45,7 +56,7 @@ from services.api.workspace import router as workspace_router
 
 PRODUCTION_ORIGIN = "https://trade.sanehajiha.ir"
 SESSION_COOKIE = "__Host-sanetrade"
-PUBLIC_AUTH = frozenset(
+PUBLIC_AUTH = SMS_AUTH_PATHS | frozenset(
     {
         "/v1/auth/login",
         "/v1/auth/session",
@@ -64,6 +75,7 @@ MANAGED_READ: dict[str, frozenset[Permission]] = {
     "/v1/workspace/signals": frozenset({"scanner"}),
     "/v1/workspace/ai/registry": frozenset({"ai", "ai_execute"}),
     "/v1/data/chunks": frozenset({"data"}),
+    "/v1/data/periods": frozenset({"data"}),
     "/v1/research/probability-readiness": frozenset({"research"}),
 }
 SCOPED_RESEARCH = frozenset(
@@ -163,6 +175,8 @@ def make_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(recipient_router)
     app.include_router(accounts_router)
     app.include_router(sms_router)
+    app.include_router(sms_mobile_router)
+    app.include_router(sms_signin_router)
     app.include_router(project_router)
     requests: dict[str, deque[float]] = defaultdict(deque)
 
@@ -276,6 +290,7 @@ def make_app(settings: Settings | None = None) -> FastAPI:
                     )
                 )
                 and path not in {"/v1/auth/change-password", "/v1/auth/session/renew"}
+                and path not in MOBILE_SELF_SERVICE
                 and not (
                     getattr(request.state, "managed_principal", None) is not None
                     and _scoped_research(path, request.method)
@@ -511,6 +526,19 @@ def make_app(settings: Settings | None = None) -> FastAPI:
             body = Problem(code="lake_unconfigured", correlation_id=request.state.correlation_id)
             return JSONResponse(body.model_dump(mode="json"), status_code=503)
         return describe_month(config.lake_root, year, month, page, size)
+
+    @app.get("/v1/data/periods", response_model=ArchiveInventory)
+    def data_periods(request: Request, response: Response) -> ArchiveInventory | Response:
+        if not require_role(request, frozenset({"owner", "operator", "researcher", "viewer"})):
+            body = Problem(code="forbidden", correlation_id=request.state.correlation_id)
+            return JSONResponse(body.model_dump(mode="json"), status_code=403)
+        response.headers["Cache-Control"] = "no-store"
+        research = (
+            config.owner_research_chart_root
+            if require_role(request, frozenset({"owner"}))
+            else None
+        )
+        return archive_inventory(config.lake_root, research)
 
     @app.get("/v1/data/research-catalog", response_model=list[ResearchCoverage])
     def research_catalog(

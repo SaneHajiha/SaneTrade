@@ -212,6 +212,83 @@
         "type": "string",
         "writeOnly": true
       },
+      "ArchiveInventory": {
+        "properties": {
+          "canonical_configured": {
+            "title": "Canonical Configured",
+            "type": "boolean"
+          },
+          "derived_m1_dates": {
+            "items": {
+              "format": "date",
+              "type": "string"
+            },
+            "title": "Derived M1 Dates",
+            "type": "array"
+          },
+          "months": {
+            "items": {
+              "$ref": "#/components/schemas/ArchiveMonth"
+            },
+            "title": "Months",
+            "type": "array"
+          },
+          "native_h4_dates": {
+            "items": {
+              "format": "date",
+              "type": "string"
+            },
+            "title": "Native H4 Dates",
+            "type": "array"
+          },
+          "research_configured": {
+            "title": "Research Configured",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "canonical_configured",
+          "research_configured",
+          "months",
+          "native_h4_dates",
+          "derived_m1_dates"
+        ],
+        "title": "ArchiveInventory",
+        "type": "object"
+      },
+      "ArchiveMonth": {
+        "properties": {
+          "canonical_manifests": {
+            "default": 0,
+            "title": "Canonical Manifests",
+            "type": "integer"
+          },
+          "h4_days_indexed": {
+            "default": 0,
+            "title": "H4 Days Indexed",
+            "type": "integer"
+          },
+          "m1_days_indexed": {
+            "default": 0,
+            "title": "M1 Days Indexed",
+            "type": "integer"
+          },
+          "month": {
+            "title": "Month",
+            "type": "integer"
+          },
+          "year": {
+            "title": "Year",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "year",
+          "month"
+        ],
+        "title": "ArchiveMonth",
+        "type": "object"
+      },
       "ArchiveShortCandidate": {
         "additionalProperties": false,
         "properties": {
@@ -1115,6 +1192,51 @@
         "title": "ClosedObservation",
         "type": "object"
       },
+      "Completion": {
+        "additionalProperties": false,
+        "properties": {
+          "challenge": {
+            "format": "password",
+            "maxLength": 32,
+            "minLength": 32,
+            "title": "Challenge",
+            "type": "string",
+            "writeOnly": true
+          },
+          "code": {
+            "$ref": "#/components/schemas/OneTimeCode"
+          },
+          "login": {
+            "$ref": "#/components/schemas/LoginName"
+          },
+          "new_password": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Password"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "proof": {
+            "format": "password",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Proof",
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "login",
+          "proof",
+          "challenge",
+          "code"
+        ],
+        "title": "Completion",
+        "type": "object"
+      },
       "Condition": {
         "discriminator": {
           "mapping": {
@@ -1156,6 +1278,37 @@
           "code"
         ],
         "title": "ConfirmEnrollment",
+        "type": "object"
+      },
+      "Confirmation": {
+        "additionalProperties": false,
+        "properties": {
+          "challenge": {
+            "format": "password",
+            "maxLength": 32,
+            "minLength": 32,
+            "title": "Challenge",
+            "type": "string",
+            "writeOnly": true
+          },
+          "code": {
+            "$ref": "#/components/schemas/OneTimeCode"
+          },
+          "mobile": {
+            "format": "password",
+            "maxLength": 24,
+            "minLength": 10,
+            "title": "Mobile",
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "challenge",
+          "mobile",
+          "code"
+        ],
+        "title": "Confirmation",
         "type": "object"
       },
       "ConsoleSettings": {
@@ -1431,6 +1584,17 @@
             ],
             "title": "Candles"
           },
+          "closure_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closure Source"
+          },
           "day": {
             "format": "date",
             "title": "Day",
@@ -1451,7 +1615,8 @@
             "enum": [
               "AVAILABLE",
               "MISSING",
-              "REJECTED"
+              "REJECTED",
+              "MARKET_CLOSED"
             ],
             "title": "Status",
             "type": "string"
@@ -1688,6 +1853,28 @@
         ],
         "type": "string"
       },
+      "Factor": {
+        "additionalProperties": false,
+        "properties": {
+          "login": {
+            "$ref": "#/components/schemas/LoginName"
+          },
+          "proof": {
+            "format": "password",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Proof",
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "login",
+          "proof"
+        ],
+        "title": "Factor",
+        "type": "object"
+      },
       "FillRejection": {
         "enum": [
           "ENTRY_EXPIRED",
@@ -1732,6 +1919,11 @@
           "calendar_days": {
             "title": "Calendar Days",
             "type": "integer"
+          },
+          "dated_commission_available": {
+            "default": false,
+            "title": "Dated Commission Available",
+            "type": "boolean"
           },
           "end": {
             "format": "date",
@@ -1790,6 +1982,101 @@
           "execution_witness"
         ],
         "title": "HistoricalCoverage",
+        "type": "object"
+      },
+      "HistoricalDiagnostics": {
+        "additionalProperties": false,
+        "properties": {
+          "candidate_statuses": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Candidate Statuses",
+            "type": "object"
+          },
+          "entry_signals": {
+            "title": "Entry Signals",
+            "type": "integer"
+          },
+          "minimum_warmup_h4": {
+            "title": "Minimum Warmup H4",
+            "type": "integer"
+          },
+          "portfolio_outcomes": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "type": "integer"
+              },
+              "type": "object"
+            },
+            "title": "Portfolio Outcomes",
+            "type": "object"
+          },
+          "result": {
+            "enum": [
+              "STRUCTURAL_ONLY",
+              "NO_SETUP",
+              "NO_ELIGIBLE_SIGNAL",
+              "NO_SETTLED_TRADE",
+              "SETTLED"
+            ],
+            "title": "Result",
+            "type": "string"
+          },
+          "warmup_h4": {
+            "title": "Warmup H4",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "warmup_h4",
+          "minimum_warmup_h4",
+          "entry_signals",
+          "candidate_statuses",
+          "portfolio_outcomes",
+          "result"
+        ],
+        "title": "HistoricalDiagnostics",
+        "type": "object"
+      },
+      "HistoricalExecutionWindow": {
+        "additionalProperties": false,
+        "properties": {
+          "covered_from": {
+            "format": "date-time",
+            "title": "Covered From",
+            "type": "string"
+          },
+          "covered_through": {
+            "format": "date-time",
+            "title": "Covered Through",
+            "type": "string"
+          },
+          "excluded_h4_bars": {
+            "title": "Excluded H4 Bars",
+            "type": "integer"
+          },
+          "h4_bars": {
+            "title": "H4 Bars",
+            "type": "integer"
+          },
+          "selection": {
+            "enum": [
+              "FULL_DATES",
+              "REVIEWED_SUBWINDOW"
+            ],
+            "title": "Selection",
+            "type": "string"
+          }
+        },
+        "required": [
+          "covered_from",
+          "covered_through",
+          "selection",
+          "h4_bars",
+          "excluded_h4_bars"
+        ],
+        "title": "HistoricalExecutionWindow",
         "type": "object"
       },
       "HistoricalFrequency": {
@@ -1861,11 +2148,34 @@
             "title": "Clock",
             "type": "string"
           },
+          "commission_terms": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReviewedCommission"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "costs": {
-            "const": "HYPOTHETICAL",
             "default": "HYPOTHETICAL",
+            "enum": [
+              "HYPOTHETICAL",
+              "DATED_XCHIEF_COMMISSION"
+            ],
             "title": "Costs",
             "type": "string"
+          },
+          "diagnostics": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HistoricalDiagnostics"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "execution": {
             "enum": [
@@ -1874,6 +2184,16 @@
             ],
             "title": "Execution",
             "type": "string"
+          },
+          "execution_window": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HistoricalExecutionWindow"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "gap_resets": {
             "title": "Gap Resets",
@@ -2145,6 +2465,15 @@
             ],
             "title": "Capital"
           },
+          "commission_basis": {
+            "default": "SCENARIO",
+            "enum": [
+              "SCENARIO",
+              "DATED_XCHIEF"
+            ],
+            "title": "Commission Basis",
+            "type": "string"
+          },
           "commission_per_lot_side": {
             "anyOf": [
               {
@@ -2280,6 +2609,15 @@
           },
           "capital": {
             "title": "Capital",
+            "type": "string"
+          },
+          "commission_basis": {
+            "default": "SCENARIO",
+            "enum": [
+              "SCENARIO",
+              "DATED_XCHIEF"
+            ],
+            "title": "Commission Basis",
             "type": "string"
           },
           "commission_per_lot_side": {
@@ -2821,6 +3159,62 @@
         ],
         "type": "string"
       },
+      "MarketSnapshot": {
+        "properties": {
+          "atr14_sma_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Atr14 Sma Usd"
+          },
+          "close_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Close Usd"
+          },
+          "consecutive_bars": {
+            "default": 0,
+            "title": "Consecutive Bars",
+            "type": "integer"
+          },
+          "last_bar_label_s": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Bar Label S"
+          },
+          "source": {
+            "const": "XCHIEF_NATIVE_H4",
+            "default": "XCHIEF_NATIVE_H4",
+            "title": "Source",
+            "type": "string"
+          },
+          "time_basis": {
+            "const": "UNVERIFIED_DST",
+            "default": "UNVERIFIED_DST",
+            "title": "Time Basis",
+            "type": "string"
+          }
+        },
+        "title": "MarketSnapshot",
+        "type": "object"
+      },
       "MemberSession": {
         "properties": {
           "created_at": {
@@ -2854,6 +3248,20 @@
           "spread_ticks"
         ],
         "type": "string"
+      },
+      "MobileStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "verified": {
+            "title": "Verified",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "verified"
+        ],
+        "title": "MobileStatus",
+        "type": "object"
       },
       "ModelCard": {
         "properties": {
@@ -3296,6 +3704,25 @@
           "capture"
         ],
         "title": "OperationsHealth",
+        "type": "object"
+      },
+      "Options": {
+        "additionalProperties": false,
+        "properties": {
+          "recover_password": {
+            "title": "Recover Password",
+            "type": "boolean"
+          },
+          "sign_in": {
+            "title": "Sign In",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "sign_in",
+          "recover_password"
+        ],
+        "title": "Options",
         "type": "object"
       },
       "OwnerFixture": {
@@ -4604,6 +5031,32 @@
         "title": "PromptPin",
         "type": "object"
       },
+      "Proof": {
+        "additionalProperties": false,
+        "properties": {
+          "authenticator": {
+            "$ref": "#/components/schemas/OneTimeCode"
+          },
+          "mobile": {
+            "format": "password",
+            "maxLength": 24,
+            "minLength": 10,
+            "title": "Mobile",
+            "type": "string",
+            "writeOnly": true
+          },
+          "password": {
+            "$ref": "#/components/schemas/Password"
+          }
+        },
+        "required": [
+          "mobile",
+          "password",
+          "authenticator"
+        ],
+        "title": "Proof",
+        "type": "object"
+      },
       "ProviderUser": {
         "pattern": "^[!-~]{1,128}$",
         "type": "string"
@@ -5559,6 +6012,49 @@
           "reason"
         ],
         "title": "RestoreDraft",
+        "type": "object"
+      },
+      "ReviewedCommission": {
+        "additionalProperties": false,
+        "properties": {
+          "document_sha256": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Document Sha256",
+            "type": "string"
+          },
+          "effective_from": {
+            "format": "date-time",
+            "title": "Effective From",
+            "type": "string"
+          },
+          "effective_through": {
+            "format": "date-time",
+            "title": "Effective Through",
+            "type": "string"
+          },
+          "entry_usd_per_lot": {
+            "title": "Entry Usd Per Lot",
+            "type": "string"
+          },
+          "exit_usd_per_lot": {
+            "title": "Exit Usd Per Lot",
+            "type": "string"
+          },
+          "source": {
+            "const": "XCHIEF_ACCOUNT_TERMS_REVIEWED",
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "effective_from",
+          "effective_through",
+          "document_sha256",
+          "entry_usd_per_lot",
+          "exit_usd_per_lot"
+        ],
+        "title": "ReviewedCommission",
         "type": "object"
       },
       "ReviewedFixture": {
@@ -6870,6 +7366,25 @@
         "title": "StartEnrollment",
         "type": "object"
       },
+      "Started": {
+        "additionalProperties": false,
+        "properties": {
+          "challenge": {
+            "title": "Challenge",
+            "type": "string"
+          },
+          "expires_in": {
+            "title": "Expires In",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "challenge",
+          "expires_in"
+        ],
+        "title": "Started",
+        "type": "object"
+      },
       "Status": {
         "enum": [
           "TEMP",
@@ -7728,6 +8243,109 @@
         "summary": "Logout"
       }
     },
+    "/v1/auth/mobile": {
+      "get": {
+        "operationId": "status_v1_auth_mobile_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MobileStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Status",
+        "tags": [
+          "authentication"
+        ]
+      }
+    },
+    "/v1/auth/mobile/confirm": {
+      "post": {
+        "operationId": "confirm_v1_auth_mobile_confirm_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Confirmation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MobileStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Confirm",
+        "tags": [
+          "authentication"
+        ]
+      }
+    },
+    "/v1/auth/mobile/start": {
+      "post": {
+        "operationId": "start_v1_auth_mobile_start_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Proof"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Started"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start",
+        "tags": [
+          "authentication"
+        ]
+      }
+    },
     "/v1/auth/recipient-options": {
       "get": {
         "operationId": "recipients_v1_auth_recipient_options_get",
@@ -7922,6 +8540,147 @@
           }
         },
         "summary": "Renew Session"
+      }
+    },
+    "/v1/auth/sms/options": {
+      "get": {
+        "operationId": "options_v1_auth_sms_options_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Options"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Options",
+        "tags": [
+          "authentication"
+        ]
+      }
+    },
+    "/v1/auth/sms/{flow}/finish": {
+      "post": {
+        "operationId": "finish_v1_auth_sms__flow__finish_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "flow",
+            "required": true,
+            "schema": {
+              "enum": [
+                "sign_in",
+                "recover_password"
+              ],
+              "title": "Flow",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Completion"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/LoginResult"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Finish V1 Auth Sms  Flow  Finish Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Finish",
+        "tags": [
+          "authentication"
+        ]
+      }
+    },
+    "/v1/auth/sms/{flow}/start": {
+      "post": {
+        "operationId": "start_v1_auth_sms__flow__start_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "flow",
+            "required": true,
+            "schema": {
+              "enum": [
+                "sign_in",
+                "recover_password"
+              ],
+              "title": "Flow",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Factor"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Started"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start",
+        "tags": [
+          "authentication"
+        ]
       }
     },
     "/v1/auth/users": {
@@ -8354,6 +9113,24 @@
           }
         },
         "summary": "Data Chunks"
+      }
+    },
+    "/v1/data/periods": {
+      "get": {
+        "operationId": "data_periods_v1_data_periods_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArchiveInventory"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Data Periods"
       }
     },
     "/v1/data/research-catalog": {
@@ -9059,6 +9836,24 @@
           }
         },
         "summary": "Archive Coverage"
+      }
+    },
+    "/v1/workspace/market-snapshot": {
+      "get": {
+        "operationId": "archive_market_snapshot_v1_workspace_market_snapshot_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MarketSnapshot"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Archive Market Snapshot"
       }
     },
     "/v1/workspace/notifications": {

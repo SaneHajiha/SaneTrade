@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { CandlestickSeries, ColorType, LineStyle, createChart, createSeriesMarkers } from "lightweight-charts"
 import type { IChartApi, ISeriesApi, ISeriesMarkersPluginApi, Time, UTCTimestamp } from "lightweight-charts"
 import { aggregate, importChart, periods, syntheticChart } from "./chartData"
@@ -22,6 +22,8 @@ export function PriceChart({ theme, session }: {
   const [marks, setMarks] = useState<Mark[]>([])
   const [sourceIdentity, setSourceIdentity] = useState("synthetic-v1")
   const [coreDate, setCoreDate] = useState("")
+  const [inventory, setInventory] = useState<components["schemas"]["ArchiveInventory"]>()
+  const latestRequest = useRef(0)
   const [dataset, setDataset] = useState<components["schemas"]["Dataset"]>("xchief-h4-native")
   const [coreSource, setCoreSource] = useState<components["schemas"]["ChartSnapshot"] | null>(null)
   const [fullScreen, setFullScreen] = useState(false)
@@ -174,34 +176,93 @@ export function PriceChart({ theme, session }: {
     }
   }
 
-  async function loadCore() {
-    if (session?.role !== "owner" || !coreDate) return
+  const accessToken = session?.access_token ?? ""
+  const isOwner = session?.role === "owner"
+
+  const loadSnapshot = useCallback(async (date: string, selected: NonNullable<typeof dataset>,
+    frame: Period, selectionSignal?: AbortSignal) => {
+    const next = ++latestRequest.current
     setLoading(true)
     setMessage("")
+    const timeout = AbortSignal.timeout(10000)
     try {
-      const frame = dataset === "xchief-h4-native" ? "H4" : dataset === "xchief-m1-derived" ? "M1" : period
-      const response = await fetch("/v1/workspace/chart/XAUUSD.p/" + frame + "/" + coreDate + "?dataset=" + dataset, {
-        headers: { Authorization: "Bearer " + session.access_token },
-        signal: AbortSignal.timeout(10000), cache: "no-store",
+      const response = await fetch("/v1/workspace/chart/XAUUSD.p/" + frame + "/" + date + "?dataset=" + selected, {
+        headers: accessToken ? { Authorization: "Bearer " + accessToken } : {},
+        signal: selectionSignal ? AbortSignal.any([selectionSignal, timeout]) : timeout, cache: "no-store",
       })
+      if (next !== latestRequest.current || selectionSignal?.aborted) return false
       if (!response.ok) {
         setMessage(response.status === 503 ? "مخزن انتخاب‌شدهٔ Core هنوز تنظیم نشده است."
           : response.status === 404 ? "برای این تاریخ و دوره در مجموعهٔ انتخاب‌شده کندلی موجود نیست."
             : "دریافت نمودار از Core ممکن نشد.")
-        return
+        return false
       }
       const item = await response.json() as components["schemas"]["ChartSnapshot"]
+      if (next !== latestRequest.current || selectionSignal?.aborted) return false
       setSource({
         candles: item.candles.map(bar => ({ ...bar, time: bar.time as UTCTimestamp })),
         period: item.timeframe, offsetSeconds: 0, synthetic: false,
       })
       setPeriod(item.timeframe)
+      setCoreDate(date)
       setSourceIdentity(item.source_sha256)
       setCoreSource(item)
       setPicked(null)
       setReplay(null)
-    } catch { setMessage("ارتباط با Core برقرار نشد.") }
-    finally { setLoading(false) }
+      return true
+    } catch {
+      if (next === latestRequest.current && !selectionSignal?.aborted) setMessage("ارتباط با Core برقرار نشد.")
+      return false
+    } finally { if (next === latestRequest.current && !selectionSignal?.aborted) setLoading(false) }
+  }, [accessToken])
+
+  useEffect(() => {
+    if (!isOwner) return
+    const active = new AbortController()
+    fetch("/v1/data/periods", {
+      headers: accessToken ? { Authorization: "Bearer " + accessToken } : {},
+      signal: AbortSignal.any([active.signal, AbortSignal.timeout(8000)]), cache: "no-store",
+    }).then(async reply => {
+      if (!reply.ok) return
+      const listing = await reply.json() as components["schemas"]["ArchiveInventory"]
+      if (active.signal.aborted) return
+      setInventory(listing)
+      if (latestRequest.current) return
+      const dates = listing.native_h4_dates.length ? listing.native_h4_dates : listing.derived_m1_dates
+      const selected = listing.native_h4_dates.length ? "xchief-h4-native" : "xchief-m1-derived"
+      const frame = selected === "xchief-h4-native" ? "H4" : "M1"
+      if (!dates.length) return
+      setDataset(selected)
+      setCoreDate(dates[0] ?? "")
+      for (const date of dates.slice(0, 3)) {
+        const before = latestRequest.current
+        if (await loadSnapshot(date, selected, frame, active.signal)) break
+        if (active.signal.aborted || latestRequest.current !== before + 1) break
+      }
+    }).catch(() => undefined)
+    return () => active.abort()
+  }, [isOwner, accessToken, loadSnapshot])
+
+  const indexedDates = dataset === "xchief-h4-native" ? inventory?.native_h4_dates
+    : dataset === "xchief-m1-derived" ? inventory?.derived_m1_dates : undefined
+
+  async function loadCore() {
+    if (!isOwner || !coreDate) return
+    const frame = dataset === "xchief-h4-native" ? "H4" : dataset === "xchief-m1-derived" ? "M1" : period
+    await loadSnapshot(coreDate, dataset, frame)
+  }
+
+  function showSynthetic() {
+    latestRequest.current++
+    setMessage("")
+    setLoading(false)
+    setPicked(null)
+    setReplay(null)
+    setMarks([])
+    setPeriod(syntheticChart.period)
+    setSourceIdentity("synthetic-v1")
+    setCoreSource(null)
+    setSource(syntheticChart)
   }
 
   const shown=bars[(replay??bars.length)-1]
@@ -233,19 +294,31 @@ export function PriceChart({ theme, session }: {
           {session?.role === "owner" && <button type="button" className="theme" onClick={downloadResearchChart}>
             خروجی تصویر پژوهشی
           </button>}
+          {session && !source.synthetic && <button type="button" className="theme" onClick={showSynthetic}>
+            نمایش نمونهٔ مصنوعی
+          </button>}
+          {session && !bars.length && source.synthetic && !loading && <button type="button" className="theme" onClick={showSynthetic}>
+            نمایش نمونهٔ مصنوعی
+          </button>}
         </div>
       </div>
       {session?.role === "owner" && <div className="chart-fields">
         <label>نماد Core<select dir="ltr"><option>XAUUSD.p</option></select></label>
         <label>مجموعهٔ داده<select value={dataset} onChange={event => {
-          setDataset(event.target.value as components["schemas"]["Dataset"])
+          const selected = event.target.value as components["schemas"]["Dataset"]
+          setDataset(selected)
+          setCoreDate(selected === "xchief-h4-native" ? inventory?.native_h4_dates[0] ?? "" :
+            selected === "xchief-m1-derived" ? inventory?.derived_m1_dates[0] ?? "" : "")
         }}>
           <option value="xchief-h4-native">xChief H4 بومی</option>
           <option value="xchief-m1-derived">xChief M1 بازسازی‌شده</option>
           <option value="reviewed">کندل‌های تأییدشدهٔ UTC</option>
         </select></label>
-        <label>{dataset === "reviewed" ? "تاریخ UTC" : "تاریخ طبق ساعت بروکر"}<input type="date" value={coreDate}
-          onChange={event => setCoreDate(event.target.value)} /></label>
+        {indexedDates?.length ? <label>روز موجود<select dir="ltr" value={coreDate}
+          disabled={loading} onChange={event => setCoreDate(event.target.value)}>
+          {indexedDates.map(day => <option key={day} value={day}>{day}</option>)}
+        </select></label> : <label>{dataset === "reviewed" ? "تاریخ UTC" : "تاریخ طبق ساعت بروکر"}<input type="date" value={coreDate}
+          onChange={event => setCoreDate(event.target.value)} /></label>}
         <button type="button" disabled={!coreDate || loading} onClick={() => void loadCore()}>خواندن نمودار از Core</button>
       </div>}
       <div className="chart-fields">
@@ -269,7 +342,6 @@ export function PriceChart({ theme, session }: {
         <bdi>XAUUSD.p</bdi>
         <strong>نمودار آمادهٔ بارگذاری است</strong>
         <p>{session.role==="owner"?"تاریخ آرشیو را انتخاب کنید یا از پایین صفحه فایل خود را باز کنید.":"از پایین صفحه فایل کندل‌ها را انتخاب کنید."}</p>
-        <button className="theme" type="button" onClick={()=>{setMessage("");setSource(syntheticChart)}}>نمایش نمونهٔ مصنوعی</button>
       </div>}
       {shown && <div dir="ltr" className="ohlc"><strong>{source.synthetic?"SYNTHETIC":coreSource?"XAUUSD.p":"LOCAL"}</strong>
         <span>{period}</span><span>O {displayPrice(shown.open)}</span><span>H {displayPrice(shown.high)}</span>

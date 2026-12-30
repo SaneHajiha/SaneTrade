@@ -9,6 +9,7 @@ import pytest
 from infra.capture_continuity import inspect_snapshot
 from infra.capture_gap_audit import audit
 from infra.raw_replication import MT5_DTYPE, MT5_TICK, SOURCE, digest
+from infra.reconcile_capture_snapshots import reconcile
 
 T = datetime(2026, 1, 1, tzinfo=UTC)
 
@@ -86,6 +87,26 @@ def test_missing_prefix_and_reject_corruption(tmp_path):
     db.close()
     with pytest.raises(ValueError, match="checksum"):
         inspect_snapshot(p, T)
+
+
+def test_reconnection_snapshot_preserves_prefix_and_keeps_market_gaps_unverified(tmp_path):
+    baseline, recovered, changed = (
+        tmp_path / f"{name}.db" for name in ("before", "after", "changed")
+    )
+    prefix = (1, 0, "CAPTURED", 100, [100, 100])
+    later = (3, 300, "CAPTURED", 103, [103])
+    store(baseline, [prefix])
+    store(recovered, [prefix, later])
+    store(changed, [(1, 0, "CAPTURED", 100, [100]), later])
+    instant = (T + timedelta(seconds=305)).isoformat()
+    inputs = [digest(path.read_bytes()) for path in (baseline, recovered, changed)]
+    report = reconcile(baseline, recovered, instant)
+    assert report["baseline_prefix_unchanged"] is True
+    assert report["appended_envelopes"] == 1
+    assert report["missing_envelope_ranges"] == [[2, 2]]
+    assert report["market_continuity_verified"] is False
+    assert reconcile(baseline, changed, instant)["baseline_prefix_unchanged"] is False
+    assert [digest(path.read_bytes()) for path in (baseline, recovered, changed)] == inputs
 
 
 def test_identical_ticks_keep_multiplicity_inside_the_same_recovered_window(tmp_path):

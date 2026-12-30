@@ -5,10 +5,11 @@ import csv
 import hashlib
 import json
 from collections import Counter
+from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
 
-from services.api.historical_study import TICK_FLAG_BID
+from packages.data.bars import MT5_BID_CHANGED
 
 
 def _price(raw: str) -> int:
@@ -16,6 +17,55 @@ def _price(raw: str) -> int:
     if not value.is_finite() or value <= 0 or value != value.to_integral_value():
         raise ValueError("Expected a positive, on-grid price")
     return int(value)
+
+
+def _h4_audit(
+    rows: list[list[object]], minutes: dict[int, list[int]], matching: set[int]
+) -> dict[str, object]:
+    h4 = {int(str(row[0])): tuple(_price(str(value)) for value in row[1:5]) for row in rows}
+    if len(h4) != len(rows) or any(stamp % 14_400 for stamp in h4):
+        raise ValueError("Duplicate or off-grid native H4 bar")
+    complete: list[int] = []
+    incomplete_minutes = mismatched_h4 = 0
+    by_day: dict[str, list[int]] = {}
+    for stamp, prices in sorted(h4.items()):
+        day = datetime.fromtimestamp(stamp, UTC).date().isoformat()
+        by_day.setdefault(day, []).append(stamp)
+        window = range(stamp, stamp + 14_400, 60)
+        if not all(minute in matching for minute in window):
+            incomplete_minutes += 1
+            continue
+        observed = (
+            minutes[stamp][0],
+            max(minutes[minute][1] for minute in window),
+            min(minutes[minute][2] for minute in window),
+            minutes[window[-1]][3],
+        )
+        if observed != prices:
+            mismatched_h4 += 1
+            continue
+        complete.append(stamp)
+    runs: list[dict[str, int]] = []
+    for stamp in complete:
+        if runs and runs[-1]["through_label_s"] == stamp:
+            runs[-1]["through_label_s"] = stamp + 14_400
+            runs[-1]["h4_count"] += 1
+        else:
+            runs.append({"from_label_s": stamp, "through_label_s": stamp + 14_400, "h4_count": 1})
+    complete_set = set(complete)
+    return {
+        "native_h4_count": len(h4),
+        "h4_with_missing_or_mismatched_m1": incomplete_minutes,
+        "h4_ohlc_mismatch": mismatched_h4,
+        "h4_complete": len(complete),
+        "consecutive_segments_in_broker_labels": runs,
+        "whole_day_selection_candidates": [
+            day
+            for day, labels in by_day.items()
+            if complete_set.issuperset(labels)
+            and labels[-1] - labels[0] == 14_400 * (len(labels) - 1)
+        ],
+    }
 
 
 def audit(ticks: Path, rates: Path) -> dict[str, object]:
@@ -41,7 +91,7 @@ def audit(ticks: Path, rates: Path) -> dict[str, object]:
             flags = int(tick["flags"])
             if stamp < previous or ask < bid or not 0 <= flags <= 2**32 - 1:
                 raise ValueError("Tick order, quote, or flags violate the native input contract")
-            has_bid_volume = bool(flags & TICK_FLAG_BID)
+            has_bid_volume = bool(flags & MT5_BID_CHANGED)
             ask_only += bool(flags & 4) and not has_bid_volume
             same_millis += stamp == previous
             total += 1
@@ -55,7 +105,16 @@ def audit(ticks: Path, rates: Path) -> dict[str, object]:
             minute[4] += has_bid_volume
             minute[5] += 1
     shared = reference.keys() & minutes.keys()
+    matching = {stamp for stamp in shared if tuple(minutes[stamp][:5]) == reference[stamp]}
+    h4 = native.get("H4", native.get("h4"))
     return {
+        "h4_admission_preflight": _h4_audit(h4, minutes, matching) if h4 is not None else None,
+        "execution_admitted": False,
+        "execution_prerequisites": [
+            "INDEPENDENT_CLOCK_REVIEW",
+            "INDEPENDENT_MINUTE_QUOTE_COUNTS",
+            "DATED_SAME_ACCOUNT_COST_AND_ROLLOVER_EVIDENCE",
+        ],
         "archived_tick_sha256": tick_digest,
         "native_rate_sha256": hashlib.sha256(native_raw).hexdigest(),
         "data_status": "UNVERIFIED_DST",

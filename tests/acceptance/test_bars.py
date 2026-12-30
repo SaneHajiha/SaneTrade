@@ -45,3 +45,17 @@ def test_synthetic_clock_change_splits_repeated_wall_time() -> None:
             clock=clock,
             available_through=cutoff,
         )
+
+
+def test_native_bid_volume_keeps_ask_only_quotes_and_millisecond_order() -> None:
+    cutoff = BASE + timedelta(minutes=1)
+    clock = (ClockSegment(BASE, cutoff, 0),)
+    ticks = (
+        QuoteTick(BASE, 0, 100, 103, 2 | 4),
+        QuoteTick(BASE + timedelta(milliseconds=2), 1, 100, 104, 4),
+        QuoteTick(BASE + timedelta(milliseconds=2), 2, 101, 104, 2),
+        QuoteTick(BASE + timedelta(milliseconds=2), 3, 101, 106, 4),
+    )
+    (bar,) = build_bars(reversed(ticks), frame="M1", clock=clock, available_through=cutoff)
+    assert (bar.open_ticks, bar.high_ticks, bar.low_ticks, bar.close_ticks) == (100, 101, 100, 101)
+    assert (bar.volume, bar.close_spread_ticks) == (2, 5)
