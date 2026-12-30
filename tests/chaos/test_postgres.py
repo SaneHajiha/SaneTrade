@@ -1308,3 +1308,43 @@ def test_autopsy_candidate_requires_frozen_plan_and_never_reuses_source(database
         accepted = trial.model_copy(update={"forward_evidence": evaluation})
         identity = record_trial(conn, uuid4(), actor, key, "manual", accepted)
         assert identity == record_trial(conn, uuid4(), actor, key, "manual", accepted)
+
+
+def test_synthetic_baseline_contest_records_every_replay_without_promotion(database):
+    from services.api.baseline_ledger import registered_contest
+
+    _, engine, _ = database
+    key, analyst = uuid4(), uuid4()
+    with engine.begin() as conn:
+        conn.execute(text("INSERT INTO users(id, login) VALUES(:id, 'contest')"), {"id": analyst})
+
+    report = registered_contest(engine, key, analyst, seed=247, repetitions=3, extended=True)
+    draws = report["matched_entry_null"]
+    expected = len(report["baseline_summaries"]) + sum(len(rows) for rows in draws.values())
+    assert report["n_trials"] == expected
+    assert report["decision"] == "NO_CANDIDATE" and report["n_eff"] is None
+    assert (
+        registered_contest(engine, key, analyst, seed=247, repetitions=3, extended=True) == report
+    )
+    with pytest.raises(ValueError, match="immutable"):
+        registered_contest(engine, key, analyst, seed=247, repetitions=4, extended=True)
+    with engine.connect() as conn:
+        assert (
+            conn.scalar(
+                text(
+                    "SELECT count(*) FROM research_trials WHERE hypothesis=:key AND mode='manual'"
+                ),
+                {"key": key},
+            )
+            == expected
+        )
+        assert (
+            conn.scalar(
+                text(
+                    "SELECT count(*) FROM research_trials WHERE hypothesis=:key AND "
+                    "details->>'stage' <> 'train'"
+                ),
+                {"key": key},
+            )
+            == 0
+        )
