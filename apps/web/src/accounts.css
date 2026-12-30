@@ -1,0 +1,29 @@
+.account-directory,.account-details{
+  margin-block-start:1rem;
+  padding:clamp(.65rem,2vw,1.15rem);
+  border:1px solid var(--line);
+  border-radius:var(--radius);
+  background:var(--field);
+}
+.account-filters{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:.75rem}
+.account-filters label{line-height:1.55;min-width:0}
+.account-filters input,.account-filters select{width:100%;margin-block-start:.25rem}
+.account-directory .scroll-table{overflow-x:auto;margin-block-start:.5rem}
+.account-directory table{width:100%;border-collapse:collapse;text-align:start}
+.account-directory :is(th,td){padding:.55rem .65rem;border-bottom:1px solid var(--line);text-align:start}
+.account-directory tbody tr[data-selected=true]{background:var(--tint)}
+.account-choice{
+  display:grid;text-align:start;gap:.12rem;padding:.25rem .4rem;
+  color:var(--ink);background:transparent;overflow-wrap:anywhere;white-space:normal;
+}
+.account-choice bdi{font-size:.84rem;color:var(--muted)}
+.account-state{
+  border-radius:8px;background:var(--hover);color:var(--muted);padding:.2rem .4rem;
+  font-size:.82rem;white-space:nowrap;display:inline-block;
+}
+.account-state[data-state=enabled]{background:var(--tint);color:var(--accent)}
+.account-state[data-state=deleted]{background:var(--danger-bg);color:var(--danger)}
+@media(max-width:480px){
+  .account-directory :is(th,td){padding:.4rem .3rem}
+  .account-filters{grid-template-columns:minmax(0,1fr)}
+}

@@ -28,6 +28,7 @@ class Settings(BaseSettings):
     notification_activation_enabled: bool = False
     notification_security_events_enabled: bool = False
     notification_automatic_enabled: bool = True
+    notification_detail_links_enabled: bool = False
     auth_file: Path | None = Field(default=None, exclude=True, repr=False)
     auth_counter_file: Path | None = Field(default=None, exclude=True, repr=False)
     production_sessions: bool = False

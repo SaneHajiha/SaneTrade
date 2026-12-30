@@ -1,11 +1,12 @@
 """Owner selections for provisioned destinations, with no transport capability."""
 
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
+from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from fastapi import APIRouter, HTTPException, Request, Response
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import Connection, Engine, text
 
 from services.api.audit import append_event
@@ -83,6 +84,15 @@ class DeliveryHistory(BaseModel):
     records: list[DeliveryRecord] = Field(max_length=100)
 
 
+class PrivateDetail(DeliveryRecord):
+    detail_id: UUID
+    expires_at: AwareDatetime
+
+
+class HistoryProjection(DeliveryHistory):
+    details: list[PrivateDetail] = Field(default_factory=list, max_length=100)
+
+
 def _owner(request: Request) -> Engine:
     if getattr(request.state, "verified_role", None) != "owner":
         raise HTTPException(403, "workspace_forbidden")
@@ -125,17 +135,33 @@ def selections(request: Request) -> NotificationPreferences:
 @router.get("/history", response_model=DeliveryHistory)
 def delivery_history(request: Request) -> DeliveryHistory:
     _owner(request)
+    return DeliveryHistory(records=_read_history(request).records)
+
+
+def _read_history(request: Request) -> HistoryProjection:
     path: Path | None = request.app.state.settings.notification_history_file
     if path is None or not path.is_file():
-        return DeliveryHistory(records=[])
+        return HistoryProjection(records=[])
     try:
         with path.open("rb") as stream:
-            data = stream.read(32769)
-        if len(data) > 32768:
+            data = stream.read(65537)
+        if len(data) > 65536:
             raise ValueError
-        return DeliveryHistory.model_validate_json(data)
+        return HistoryProjection.model_validate_json(data)
     except (OSError, ValueError):
         raise HTTPException(503, "notification_history_unavailable") from None
+
+
+@router.get("/history/{identifier}", response_model=PrivateDetail)
+def delivery_detail(identifier: UUID, request: Request, response: Response) -> PrivateDetail:
+    _owner(request)
+    if request.app.state.settings.notification_detail_links_enabled:
+        now = datetime.now(UTC)
+        for record in _read_history(request).details:
+            if record.detail_id == identifier and record.expires_at > now:
+                response.headers["Cache-Control"] = "no-store"
+                return record
+    raise HTTPException(404, "notification_detail_expired", headers={"Cache-Control": "no-store"})
 
 
 @router.put("", response_model=NotificationPreferences)

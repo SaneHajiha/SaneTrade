@@ -5362,6 +5362,71 @@
         "title": "PortfolioSummary",
         "type": "object"
       },
+      "PrivateDetail": {
+        "properties": {
+          "attempts": {
+            "minimum": 0.0,
+            "title": "Attempts",
+            "type": "integer"
+          },
+          "channel": {
+            "enum": [
+              "bale",
+              "telegram"
+            ],
+            "title": "Channel",
+            "type": "string"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "detail_id": {
+            "format": "uuid",
+            "title": "Detail Id",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "incident": {
+            "title": "Incident",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "queued",
+              "sending",
+              "sent",
+              "expired",
+              "failed",
+              "unknown"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "channel",
+          "incident",
+          "state",
+          "attempts",
+          "detail_id",
+          "expires_at"
+        ],
+        "title": "PrivateDetail",
+        "type": "object"
+      },
       "ProbabilityReadiness": {
         "discriminator": {
           "mapping": {
@@ -10760,6 +10825,46 @@
           }
         },
         "summary": "Delivery History"
+      }
+    },
+    "/v1/workspace/notifications/history/{identifier}": {
+      "get": {
+        "operationId": "delivery_detail_v1_workspace_notifications_history__identifier__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "identifier",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Identifier",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrivateDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delivery Detail"
       }
     },
     "/v1/workspace/notifications/recipients": {
