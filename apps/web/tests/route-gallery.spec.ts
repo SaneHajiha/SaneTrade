@@ -64,5 +64,17 @@ test("owner route inventory in both themes against the disposable API and databa
       }
     }
   }
+  await page.evaluate(() => { location.hash = "research" })
+  const research = page.getByRole("region", { name: "آزمایشگاه پژوهش" })
+  await research.getByRole("button", { name: "اجرای نمونهٔ پژوهشی" }).click()
+  const sensitivity = research.getByRole("region", { name: "حساسیت هزینه" })
+  const scenario = sensitivity.getByLabel("سناریوی اسپرد")
+  await expect(scenario).toHaveValue("base")
+  const cost = sensitivity.locator("dd").nth(1)
+  const baseCost = await cost.innerText()
+  await scenario.selectOption("high")
+  await expect(cost).not.toHaveText(baseCost)
+  await expect(sensitivity.getByText(/واحد آزمایشی/)).toBeVisible()
+  await page.screenshot({path: `${output}/research-sensitivity-light-390.png`, animations: "disabled"})
   expect(failures).toEqual([])
 })

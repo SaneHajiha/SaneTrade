@@ -1634,6 +1634,49 @@
         "title": "ConsoleSettings",
         "type": "object"
       },
+      "CostSensitivity": {
+        "properties": {
+          "basis": {
+            "const": "SYNTHETIC",
+            "default": "SYNTHETIC",
+            "title": "Basis",
+            "type": "string"
+          },
+          "break_even_ticks": {
+            "title": "Break Even Ticks",
+            "type": "string"
+          },
+          "net_cash": {
+            "title": "Net Cash",
+            "type": "string"
+          },
+          "observed_spread_ticks": {
+            "title": "Observed Spread Ticks",
+            "type": "string"
+          },
+          "scenario": {
+            "$ref": "#/components/schemas/ScenarioName"
+          },
+          "spread_multiplier": {
+            "title": "Spread Multiplier",
+            "type": "string"
+          },
+          "total_cost_cash": {
+            "title": "Total Cost Cash",
+            "type": "string"
+          }
+        },
+        "required": [
+          "scenario",
+          "spread_multiplier",
+          "observed_spread_ticks",
+          "net_cash",
+          "total_cost_cash",
+          "break_even_ticks"
+        ],
+        "title": "CostSensitivity",
+        "type": "object"
+      },
       "CouncilRequest": {
         "additionalProperties": false,
         "properties": {
@@ -6547,6 +6590,13 @@
             "title": "Candidates",
             "type": "integer"
           },
+          "cost_sensitivity": {
+            "items": {
+              "$ref": "#/components/schemas/CostSensitivity"
+            },
+            "title": "Cost Sensitivity",
+            "type": "array"
+          },
           "dsr": {
             "anyOf": [
               {
@@ -6650,6 +6700,7 @@
           "monte_carlo_drawdown_r95",
           "fixed_synthetic_net_r",
           "atr_synthetic_net_r",
+          "cost_sensitivity",
           "frames"
         ],
         "title": "ResearchPreview",
@@ -7462,6 +7513,14 @@
           "optuna_rules",
           "owner_replay",
           "historical_research"
+        ],
+        "type": "string"
+      },
+      "ScenarioName": {
+        "enum": [
+          "low",
+          "base",
+          "high"
         ],
         "type": "string"
       },

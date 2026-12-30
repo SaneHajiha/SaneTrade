@@ -4,12 +4,8 @@ import csv
 import html
 import io
 import json
-from dataclasses import replace
-from datetime import UTC, datetime, timedelta
-from decimal import Decimal
 from typing import Literal
 
-from packages.strategy_core.costs import ObservedQuote, ScenarioName, estimate_cost
 from services.api.research_preview import PREVIEW_COST, PREVIEW_SPREAD_TICKS, build_preview
 
 type Export = Literal["json", "csv", "html", "md"]
@@ -19,45 +15,6 @@ EXTENSIONS: dict[Export, str] = {
     "html": "text/html",
     "md": "text/markdown",
 }
-
-
-def _preview_cost_sensitivity() -> list[dict[str, str]]:
-    observed = datetime(2026, 3, 16, tzinfo=UTC)
-    entry = ObservedQuote(observed + PREVIEW_COST.entry_delay, 100, 100 + PREVIEW_SPREAD_TICKS)
-    exit_quote = ObservedQuote(
-        entry.available_at + timedelta(minutes=1), 120, 120 + PREVIEW_SPREAD_TICKS
-    )
-    cases: tuple[tuple[ScenarioName, Decimal], ...] = (
-        ("low", Decimal(".5")),
-        ("base", Decimal(1)),
-        ("high", Decimal(2)),
-    )
-    rows = []
-    for name, scale in cases:
-        scenario = replace(PREVIEW_COST, name=name, spread_multiplier=scale)
-        result = estimate_cost(
-            scenario=scenario,
-            side="LONG",
-            signal_available_at=observed,
-            entry=entry,
-            exit_quote=exit_quote,
-            tick_value_per_lot=Decimal(1),
-            lots=Decimal(1),
-            risk_cash=Decimal(20),
-            rollovers=(),
-        )
-        rows.append(
-            {
-                "scenario": name,
-                "basis": "SYNTHETIC",
-                "spread_multiplier": str(scale),
-                "observed_spread_ticks": str(PREVIEW_SPREAD_TICKS),
-                "net_cash": str(result.net_cash),
-                "total_cost_cash": str(result.total_cost_cash),
-                "break_even_ticks": str(result.break_even_move_ticks),
-            }
-        )
-    return rows
 
 
 def report_payload() -> dict[str, object]:
@@ -71,7 +28,6 @@ def report_payload() -> dict[str, object]:
         "annualized_return": None,
         "annualized_return_reason": "INSUFFICIENT_HORIZON",
         "real_candidate": "NO_CANDIDATE",
-        "cost_sensitivity": _preview_cost_sensitivity(),
         "cost_model": {
             "spread_ticks": PREVIEW_SPREAD_TICKS,
             "entry_slippage_ticks": PREVIEW_COST.entry_slippage_ticks,
