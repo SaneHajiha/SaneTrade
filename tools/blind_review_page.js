@@ -19,6 +19,20 @@ const initial = (cut, review = false, high = genesis(cut)) =>
 const draft = cut => ledger.drafts[cut.cut_sha256] ??= initial(cut);
 const notify = message => { byId("message").textContent = message; };
 
+function paintProgress() {
+  const counts = { reviewed: 0, insufficient: 0 };
+  for (const [index, cut] of model.cuts.entries()) {
+    const note = records(cut).at(-1);
+    if (note) counts.reviewed++;
+    if (note?.assessment === "INSUFFICIENT_DATA") counts.insufficient++;
+    const status = !note ? "ثبت‌نشده" : note.assessment === "INSUFFICIENT_DATA" ? "شاهد ناکافی" : "ثبت‌شده";
+    selector.options[index].textContent = (index + 1) + " · " + status;
+  }
+  byId("review-progress").textContent =
+    counts.reviewed + " از " + model.cuts.length + " ثبت‌شده · " + counts.insufficient + " با شاهد ناکافی";
+  byId("next-unreviewed").disabled = counts.reviewed === model.cuts.length;
+}
+
 function persist() {
   if (online) return false;
   try {
@@ -188,6 +202,7 @@ function setChoices(field, choices) {
 }
 
 function paint() {
+  paintProgress();
   const cut = selected();
   const state = draft(cut);
   const {h4, h1} = prefix(cut, state.at);
@@ -255,6 +270,17 @@ try {
 for (const [index] of model.cuts.entries()) selector.add(new Option(String(index + 1), index));
 
 selector.addEventListener("change", () => { byId("review").reset(); paint(); });
+byId("next-unreviewed").addEventListener("click", () => {
+  const start = Number(selector.value);
+  for (let offset = 1; offset <= model.cuts.length; offset++) {
+    const index = (start + offset) % model.cuts.length;
+    if (records(model.cuts[index]).length) continue;
+    selector.value = String(index);
+    byId("review").reset();
+    paint();
+    return;
+  }
+});
 byId("next").addEventListener("click", () => {
   const state = draft(selected());
   state.at += HOUR;
