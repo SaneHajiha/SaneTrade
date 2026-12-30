@@ -233,15 +233,23 @@ class HistoricalExecutionWindow(StrictModel):
     excluded_h4_bars: int
 
 
+type HistoricalOutcome = Literal[
+    "STRUCTURAL_ONLY",
+    "INSUFFICIENT_WARMUP",
+    "NO_SETUP",
+    "NO_ELIGIBLE_SIGNAL",
+    "NO_SETTLED_TRADE",
+    "SETTLED",
+]
+
+
 class HistoricalDiagnostics(StrictModel):
     warmup_h4: int
     minimum_warmup_h4: int
     entry_signals: int
     candidate_statuses: dict[str, int]
     portfolio_outcomes: dict[str, dict[str, int]]
-    result: Literal[
-        "STRUCTURAL_ONLY", "NO_SETUP", "NO_ELIGIBLE_SIGNAL", "NO_SETTLED_TRADE", "SETTLED"
-    ]
+    result: HistoricalOutcome
 
 
 class HistoricalChartBar(StrictModel):
@@ -770,7 +778,8 @@ def historical_study(
             for condition in group.conditions
         ),
     )
-    if admitted and len(warmup) < minimum_warmup:
+    insufficient_warmup = admitted is not None and len(warmup) < minimum_warmup
+    if insufficient_warmup:
         unavailable["warmup"] = "INSUFFICIENT_REVIEWED_PRE_WINDOW_H4"
     if params.commission_basis == "DATED_XCHIEF":
         commission = _applicable_commission(admitted[0]) if admitted else None
@@ -841,11 +850,11 @@ def historical_study(
             separators=(",", ":"),
         ).encode()
     ).hexdigest()
-    result: Literal[
-        "STRUCTURAL_ONLY", "NO_SETUP", "NO_ELIGIBLE_SIGNAL", "NO_SETTLED_TRADE", "SETTLED"
-    ]
+    result: HistoricalOutcome
     if admitted is None:
         result = "STRUCTURAL_ONLY"
+    elif insufficient_warmup:
+        result = "INSUFFICIENT_WARMUP"
     elif not candidates:
         result = "NO_SETUP"
     elif not signals:
