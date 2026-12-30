@@ -2209,6 +2209,7 @@
       "FillRejection": {
         "enum": [
           "ENTRY_EXPIRED",
+          "ENTRY_INVALIDATED",
           "ENTRY_DEVIATION",
           "VOLUME",
           "MARGIN",
@@ -2898,6 +2899,13 @@
             ],
             "title": "Commission Per Lot Side"
           },
+          "confirmation_delay_seconds": {
+            "default": 0,
+            "maximum": 3600.0,
+            "minimum": 0.0,
+            "title": "Confirmation Delay Seconds",
+            "type": "integer"
+          },
           "currency": {
             "const": "USD",
             "default": "USD",
@@ -3149,6 +3157,13 @@
           "commission_per_lot_side": {
             "title": "Commission Per Lot Side",
             "type": "string"
+          },
+          "confirmation_delay_seconds": {
+            "default": 0,
+            "maximum": 3600.0,
+            "minimum": 0.0,
+            "title": "Confirmation Delay Seconds",
+            "type": "integer"
           },
           "currency": {
             "const": "USD",

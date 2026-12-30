@@ -220,6 +220,7 @@ export function HistoricalBacktestForm({ versions, busy, token, onRun }: {
       commission_basis: datedCommission ? "DATED_XCHIEF" : "SCENARIO",
       commission_per_lot_side: datedCommission ? "0" : String(form.get("commission")),
       entry_window_seconds: Number(form.get("window")),
+      confirmation_delay_seconds: Number(form.get("delay")),
       max_entry_ticks: Number(form.get("deviation")),
       smoothing: form.get("atr") === "wilder" ? "wilder" : "sma_tr",
       spread_basis: !datedCommission && form.get("spread_basis") === "FIXED_SCENARIO" ? "FIXED_SCENARIO" : "OBSERVED",
@@ -277,6 +278,7 @@ export function HistoricalBacktestForm({ versions, busy, token, onRun }: {
         <option value="immediate_prev">کندل بلافاصله قبل</option><option value="last_counted">آخرین کندل شمرده‌شده</option>
       </select></label>
       <label><input name="inside_strict" type="checkbox" defaultChecked /> کندل داخلی با مرز اکید</label>
+      <label>تأخیر تأیید پژوهشی (ثانیه)<input name="delay" type="number" min={0} max={3600} defaultValue={0} required /></label>
       <label>حد مهلت ورود (ثانیه)<input name="window" type="number" min={1} max={3600} required /></label>
       <label>حد انحراف ورود (تیک)<input name="deviation" type="number" min={0} max={10000} required /></label>
       {currentCoverage?.dated_commission_available && <label>
@@ -313,7 +315,8 @@ const executionOutcomes: Record<string, string> = {
   STOP: "خروج با حد ضرر", TARGET: "خروج در هدف", OTHER_EXIT: "خروج طبق قاعده",
   OPEN: "موقعیت باز در پایان بازه", BUSY: "پرتفوی موقعیت باز داشت",
   AMBIGUOUS: "ترتیب اجرای حدها نامشخص", UNFILLED: "ورود انجام نشد",
-  ENTRY_EXPIRED: "پایان مهلت ورود", ENTRY_DEVIATION: "انحراف بیشتر از سقف ورود",
+  ENTRY_EXPIRED: "پایان مهلت ورود", ENTRY_INVALIDATED: "ابطال سیگنال پیش از ورود",
+  ENTRY_DEVIATION: "انحراف بیشتر از سقف ورود",
   VOLUME: "حجم نامعتبر", MARGIN: "وجه تضمین ناکافی", STOP_DISTANCE: "فاصلهٔ حد ضرر نامعتبر",
   NO_QUOTE: "مظنهٔ اجرایی موجود نبود", ATR_UNAVAILABLE: "ATR هنگام سیگنال در دسترس نبود",
   INVALID_EXIT_PLAN: "حدهای خروج نامعتبر",
@@ -455,6 +458,7 @@ export function OwnerBacktestResult({ report }: { report: Report }) {
     {historical && <p>{report.parameters.fixed_semantics === "ABSOLUTE_PRICE_V1"
       ? "حدهای ثابت بر حسب واحد قیمت XAUUSD محاسبه شده‌اند."
       : "اجرای پژوهشی قدیمی با واحد پیپ. برای مقایسهٔ قیمت مطلق اجرای جدید لازم است."}</p>}
+    {historical && <p>تأخیر تأیید پژوهشی {show(report.parameters.confirmation_delay_seconds ?? 0)} ثانیه</p>}
     {historical && <><HistoricalExecutionChart report={report} /><HistoricalCandidates report={report} /></>}
     {report.portfolios.length > 0 && <div className="scroll-table"><table>
       <thead><tr><th>پرتفوی</th><th>بسته</th><th>برد</th><th>باخت</th><th>درصد برد</th>

@@ -68,6 +68,7 @@ class HistoricalStudy(OwnerStudy):
     spread_basis: Literal["OBSERVED", "FIXED_SCENARIO"]
     commission_basis: Literal["SCENARIO", "DATED_XCHIEF"] = "SCENARIO"
     entry_window_seconds: int = Field(strict=True, gt=0, le=3600)
+    confirmation_delay_seconds: int = Field(default=0, strict=True, ge=0, le=3600)
     max_entry_ticks: int = Field(strict=True, ge=0, le=10000)
 
     @model_validator(mode="after")
@@ -656,7 +657,10 @@ def _portfolios(
             reviewed_commission.exit_usd_per_lot
             if reviewed_commission
             else params.commission_per_lot_side,
-            timedelta(microseconds=1),
+            timedelta(
+                seconds=params.confirmation_delay_seconds,
+                microseconds=0 if params.confirmation_delay_seconds else 1,
+            ),
             timedelta(seconds=params.entry_window_seconds),
         ),
         account=ResearchAccount(

@@ -2195,7 +2195,7 @@ export interface components {
             proof: string;
         };
         /** @enum {string} */
-        FillRejection: "ENTRY_EXPIRED" | "ENTRY_DEVIATION" | "VOLUME" | "MARGIN" | "STOP_DISTANCE" | "NO_QUOTE" | "ATR_UNAVAILABLE" | "INVALID_EXIT_PLAN" | "MIN_REWARD_RISK";
+        FillRejection: "ENTRY_EXPIRED" | "ENTRY_INVALIDATED" | "ENTRY_DEVIATION" | "VOLUME" | "MARGIN" | "STOP_DISTANCE" | "NO_QUOTE" | "ATR_UNAVAILABLE" | "INVALID_EXIT_PLAN" | "MIN_REWARD_RISK";
         /** @enum {string} */
         Geometry: "G1" | "G2" | "G2b" | "G3";
         /** HTTPValidationError */
@@ -2459,6 +2459,11 @@ export interface components {
             /** Commission Per Lot Side */
             commission_per_lot_side: number | string;
             /**
+             * Confirmation Delay Seconds
+             * @default 0
+             */
+            confirmation_delay_seconds: number;
+            /**
              * Currency
              * @default USD
              * @constant
@@ -2585,6 +2590,11 @@ export interface components {
             commission_basis: "SCENARIO" | "DATED_XCHIEF";
             /** Commission Per Lot Side */
             commission_per_lot_side: string;
+            /**
+             * Confirmation Delay Seconds
+             * @default 0
+             */
+            confirmation_delay_seconds: number;
             /**
              * Currency
              * @default USD

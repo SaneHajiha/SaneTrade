@@ -23,6 +23,7 @@ from packages.strategy_core.signals import Portfolio as Portfolio
 type ExitReason = Literal["STOP", "TARGET", "OTHER_EXIT", "AMBIGUOUS", "OPEN", "BUSY", "UNFILLED"]
 type FillRejection = Literal[
     "ENTRY_EXPIRED",
+    "ENTRY_INVALIDATED",
     "ENTRY_DEVIATION",
     "VOLUME",
     "MARGIN",
@@ -402,7 +403,15 @@ def tick_backtest(
             and horizon >= deadline
             and (entry is None or entry.available_at > deadline)
         )
-        if entry is None and not expired:
+        invalidation = exits.get(signal.breakout_id)
+        invalidated = (
+            invalidation is not None
+            and horizon is not None
+            and invalidation <= horizon
+            and (deadline is None or invalidation <= deadline)
+            and (entry is None or invalidation <= entry.available_at)
+        )
+        if entry is None and not expired and not invalidated:
             if owner_study:
                 results.extend(
                     ReplayTrade(signal.breakout_id, name, "UNFILLED", rejection="NO_QUOTE")
@@ -411,7 +420,7 @@ def tick_backtest(
             continue
         fill = (
             signal.reference_price
-            if expired or entry is None
+            if expired or invalidated or entry is None
             else _fill(signal.side, True, entry, scenario)
         )
         if venue is not None:
@@ -430,10 +439,13 @@ def tick_backtest(
         )
         plans = {plan.portfolio: plan for plan in variants}
         for portfolio in owner_portfolios if owner_study else tuple(plans):
-            if expired or entry is None:
+            if expired or invalidated or entry is None:
                 results.append(
                     ReplayTrade(
-                        signal.breakout_id, portfolio, "UNFILLED", rejection="ENTRY_EXPIRED"
+                        signal.breakout_id,
+                        portfolio,
+                        "UNFILLED",
+                        rejection="ENTRY_INVALIDATED" if invalidated else "ENTRY_EXPIRED",
                     )
                 )
                 continue
