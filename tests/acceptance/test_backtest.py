@@ -157,6 +157,7 @@ def test_pending_fill_is_cancelled_at_invalidation_before_or_on_first_quote() ->
         (SIGNAL,),
         (ObservedQuote(first, 100, 101),),
         scenario=replace(SCENARIO, entry_delay=timedelta(seconds=2)),
+        cancel_pending_on_rule_exit=True,
         account=ACCOUNT,
         pip_size=Decimal("0.01"),
         entry_atr_ticks={},

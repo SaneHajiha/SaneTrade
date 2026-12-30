@@ -696,6 +696,7 @@ def _portfolios(
         normalize_levels=params.normalize_levels,
         min_reward_risk=Decimal(params.min_reward_risk) if params.min_reward_risk else None,
         audit_geometry=True,
+        cancel_pending_on_rule_exit=params.confirmation_delay_seconds > 0,
         fixed_spread_ticks=params.spread_ticks if params.spread_basis == "FIXED_SCENARIO" else None,
     )
     sides = {row.breakout_id: row.side for row in signals}

@@ -352,6 +352,7 @@ def tick_backtest(
     normalize_levels: bool = False,
     min_reward_risk: Decimal | None = None,
     audit_geometry: bool = False,
+    cancel_pending_on_rule_exit: bool = False,
 ) -> tuple[ReplayTrade, ...]:
     """Run separate portfolios with gross executable excursions through each observed exit."""
     if any(left.available_at > right.available_at for left, right in pairwise(signals)) or any(
@@ -405,7 +406,8 @@ def tick_backtest(
         )
         invalidation = exits.get(signal.breakout_id)
         invalidated = (
-            invalidation is not None
+            cancel_pending_on_rule_exit
+            and invalidation is not None
             and horizon is not None
             and invalidation <= horizon
             and (deadline is None or invalidation <= deadline)
