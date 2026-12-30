@@ -1,0 +1,27 @@
+{
+  "id": "GOVERNANCE-001",
+  "version": 1,
+  "status": "OWNER_APPROVED",
+  "authority": "Consolidated owner instruction following recovery checkpoint f61035e",
+  "routine_review": "Documented separate technical verification",
+  "authorized_pull_requests": [
+    43,
+    44
+  ],
+  "independent_evidence": "Preserved wherever explicitly required",
+  "strategy_decisions": "Owner only when unresolved",
+  "production_release": "Requires separate authorization",
+  "notifications": {
+    "non_otp": [
+      "Telegram",
+      "Bale"
+    ],
+    "sms": "approved OTP only",
+    "external_delivery": false
+  },
+  "references": [
+    "Master Plan v2.2 §15.1",
+    "ADR-027",
+    "ADR-030"
+  ]
+}
