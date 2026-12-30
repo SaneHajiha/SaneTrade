@@ -388,7 +388,8 @@ def test_explicit_chunked_subwindow_keeps_results_inside_reviewed_quotes(tmp_pat
     report = historical_study(tmp_path, uuid4(), RULES, PARAMS)
     assert report.provenance == "RESEARCH_UNVERIFIED"
     assert report.diagnostics is not None
-    assert report.diagnostics.result == "NO_SETUP"
+    assert report.diagnostics.result == "INSUFFICIENT_WARMUP"
+    assert report.unavailable["warmup"] == "INSUFFICIENT_REVIEWED_PRE_WINDOW_H4"
     assert report.execution_window is not None
     assert report.execution_window.selection == "REVIEWED_SUBWINDOW"
     assert report.execution_window.covered_from == start
@@ -475,6 +476,7 @@ def test_explicit_chunked_subwindow_keeps_results_inside_reviewed_quotes(tmp_pat
     save(scoped.model_copy(update={"warmup": warmup}))
     report = historical_study(tmp_path, uuid4(), RULES, PARAMS)
     assert report.diagnostics is not None and report.diagnostics.warmup_h4 == 19
+    assert report.diagnostics.result == "NO_SETUP"
     assert report.h4_steps == 1 and report.tick_count == 480
     assert all(not portfolio.trades for portfolio in report.portfolios)
     wrong = warmup.bars[0].model_copy(update={"high_ticks": 340001})

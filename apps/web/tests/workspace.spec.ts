@@ -365,7 +365,7 @@ test("workspace round trip with real API and PostgreSQL", async ({ page, browser
     await workspace.getByRole("button", { name: "به‌روزرسانی فهرست" }).click()
     await expect(workspace.getByText("نسخه خصوصی تحلیل‌گر", { exact: true })).toHaveCount(0)
   await page.locator('[data-page="accounts"]').click()
-    await access.getByLabel("حساب مورد بررسی").selectOption("browser-member")
+    await access.getByRole("button", { name: /browser-member/ }).click()
     await access.getByLabel("فعال", { exact: true }).uncheck()
     const [changed] = await Promise.all([
       page.waitForResponse(item => item.url().endsWith("/v1/auth/users/browser-member")

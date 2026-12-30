@@ -365,11 +365,14 @@ function HistoricalCandidates({ report }: {report: HistoricalReport}) {
       <div><dt>سیگنال‌های واردشده به شبیه‌سازی</dt><dd>{show(report.diagnostics.entry_signals)}</dd></div>
       <div><dt>نتیجهٔ بررسی</dt><dd>{({
         STRUCTURAL_ONLY: "بررسی ساختاری",
+        INSUFFICIENT_WARMUP: "پوشش H4 پیش از پنجره ناکافی است. نتیجه فقط مقدماتی است.",
         NO_SETUP: "ساختار ورود در پنجره شکل نگرفت",
         NO_ELIGIBLE_SIGNAL: "هیچ سیگنالی شرایط ورود را نداشت",
         NO_SETTLED_TRADE: "معاملهٔ تسویه‌شده ثبت نشد",
         SETTLED: "معاملهٔ تسویه‌شده ثبت شد",
-      })[report.diagnostics.result]}</dd></div>
+      })[report.execution !== "STRUCTURAL_ONLY" &&
+        report.diagnostics.warmup_h4 < report.diagnostics.minimum_warmup_h4
+        ? "INSUFFICIENT_WARMUP" : report.diagnostics.result]}</dd></div>
     </dl>}
     {report.diagnostics && Object.keys(report.diagnostics.portfolio_outcomes).length > 0 &&
       <div className="scroll-table"><table>
