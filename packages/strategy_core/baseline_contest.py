@@ -1,5 +1,6 @@
 """Execute a synthetic contest with common fixed research exits and costs."""
 
+from collections.abc import Callable
 from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -11,6 +12,7 @@ from packages.strategy_core.backtest import ResearchAccount, tick_backtest
 from packages.strategy_core.costs import ObservedQuote, Scenario
 from packages.strategy_core.events import BarClosed
 from packages.strategy_core.replay_benchmarks import (
+    Replay,
     baseline_tapes,
     empirical_upper_tail,
     extended_tapes,
@@ -19,8 +21,29 @@ from packages.strategy_core.replay_benchmarks import (
     summarize,
 )
 
+type RecordTrial = Callable[[str, int | None, int], None]
 
-def experiment(seed: int, repetitions: int, *, extended: bool = False) -> dict[str, object]:
+
+def _tracked_null(replay: Replay, name: str, seed: int, record: RecordTrial) -> Replay:
+    from packages.strategy_core.backtest import ReplayTrade
+    from packages.strategy_core.signals import Signal
+
+    index = 0
+
+    def execute(signals: tuple[Signal, ...]) -> tuple[ReplayTrade, ...]:
+        nonlocal index
+        record(name, index, seed)
+        index += 1
+        return replay(signals)
+
+    return execute
+
+
+def experiment(
+    seed: int, repetitions: int, *, extended: bool = False, record: RecordTrial | None = None
+) -> dict[str, object]:
+    if not 1 <= repetitions <= 2000:
+        raise ValueError("Invalid contest repetition budget")
     rng = Random(seed)  # noqa: S311 - bounded synthetic research
     start = datetime(2026, 3, 16, tzinfo=UTC)
     price = 1000
@@ -69,12 +92,19 @@ def experiment(seed: int, repetitions: int, *, extended: bool = False) -> dict[s
         atr_reward_multiple=None,
         rollovers=(),
     )
-    summaries = {
-        name: summarize(replay(signals), len(signals)) for name, signals in baselines.items()
-    }
+    summaries = {}
+    for name, signals in baselines.items():
+        if record is not None:
+            record(name, None, seed)
+        summaries[name] = summarize(replay(signals), len(signals))
     null = {
         name: matched_entry_null(
-            tape, signals, replay, lookback=8, seed=seed + index, repetitions=repetitions
+            tape,
+            signals,
+            _tracked_null(replay, name, seed + index, record) if record is not None else replay,
+            lookback=8,
+            seed=seed + index,
+            repetitions=repetitions,
         )
         if signals
         else ()
