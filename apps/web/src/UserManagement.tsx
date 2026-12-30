@@ -3,6 +3,7 @@ import {
   accessLabels, accountCall, formData, PasswordField, TOTPField, useAccountAction,
 } from "./accountClient"
 import type { components } from "./api-schema"
+import "./accounts.css"
 
 type Schema = components["schemas"]
 type Account = Schema["Account"]
@@ -14,6 +15,17 @@ const events: Record<string, string> = {
   credentials_reset: "بازنشانی دسترسی", session_revoked: "قطع نشست", password_changed: "تغییر رمز",
 }
 const date = new Intl.DateTimeFormat("fa-IR", { dateStyle: "short", timeStyle: "medium", timeZone: "Asia/Tehran" })
+const count = new Intl.NumberFormat("fa-IR")
+type AccountState = "enabled" | "disabled" | "deleted"
+const stateLabel: Record<AccountState, string> = { enabled: "فعال", disabled: "غیرفعال", deleted: "حذف‌شده" }
+
+function state(account: Account): AccountState {
+  return account.deleted ? "deleted" : account.enabled ? "enabled" : "disabled"
+}
+
+function searchable(value: string) {
+  return value.normalize("NFKC").replaceAll("ي", "ی").replaceAll("ك", "ک").trim().toLocaleLowerCase("fa")
+}
 
 export function UserManagement({ token }: { token: string }) {
   const [accounts, setAccounts] = useState<Account[] | null>(null)
@@ -24,10 +36,23 @@ export function UserManagement({ token }: { token: string }) {
   const [activity, setActivity] = useState<Schema["SecurityEvent"][]>([])
   const [activation, setActivation] = useState("")
   const [roleDraft, setRoleDraft] = useState("")
+  const [query, setQuery] = useState("")
+  const [accountState, setAccountState] = useState<AccountState | "all">("all")
   const { busy, error, perform } = useAccountAction()
   const selected = accounts?.find(account => account.login === target)
   const base = "/v1/auth/users"
   const path = base + "/" + encodeURIComponent(target)
+  const search = searchable(query)
+  const shown = accounts?.filter(account =>
+    (accountState === "all" || state(account) === accountState) &&
+    [account.name, account.login].some(value => searchable(value).includes(search)))
+
+  function choose(login: string) {
+    setTarget(login)
+    setSessions([])
+    setActivity([])
+    setActivation("")
+  }
 
   async function load() {
     const [people, access, contacts] = await Promise.all([
@@ -116,19 +141,36 @@ export function UserManagement({ token }: { token: string }) {
           <button disabled={busy}>ذخیرهٔ نقش</button>
         </form>
       </details>
-      <label>حساب مورد بررسی<select value={target} onChange={event => {
-        setTarget(event.target.value)
-        setSessions([])
-        setActivity([])
-        setActivation("")
-      }}>
-        <option value="">انتخاب کاربر</option>
-        {accounts.map(account => <option value={account.login} key={account.login}>
-          {account.name} ({account.login}) {account.deleted ? "، حذف‌شده" : ""}
-        </option>)}
-      </select></label>
+      <section className="account-directory" aria-label="فهرست حساب‌ها">
+        <div className="account-filters">
+          <label>جست‌وجوی کاربر
+            <input type="search" value={query} maxLength={100} onChange={event => setQuery(event.target.value)} />
+          </label>
+          <label>وضعیت حساب
+            <select value={accountState} onChange={event => setAccountState(event.target.value as AccountState | "all")}>
+              <option value="all">همه</option>
+              {Object.entries(stateLabel).map(([key, title]) => <option key={key} value={key}>{title}</option>)}
+            </select>
+          </label>
+        </div>
+        <p role="status">{count.format(shown?.length ?? 0)} از {count.format(accounts.length)} حساب</p>
+        {shown?.length ? <div className="scroll-table"><table aria-label="کاربران و نقش‌ها">
+          <thead><tr><th scope="col">حساب</th><th scope="col">نقش</th><th scope="col">وضعیت</th></tr></thead>
+          <tbody>{shown.map(account => <tr key={account.login} data-selected={account.login === target}>
+            <th scope="row">
+              <button type="button" className="account-choice" aria-pressed={account.login === target}
+                disabled={busy} onClick={() => choose(account.login)}>
+                <span>{account.name}</span><bdi>{account.login}</bdi>
+              </button>
+            </th>
+            <td>{label[account.role] ?? account.role}</td>
+            <td><span className="account-state" data-state={state(account)}>{stateLabel[state(account)]}</span></td>
+          </tr>)}</tbody>
+        </table></div> : <p>{accounts.length ? "هیچ حسابی با این فیلترها پیدا نشد." : "هنوز حساب مدیریتی دیگری ثبت نشده است."}</p>}
+      </section>
     </>}
-    {selected && <div key={selected.login}>
+    {selected && <div key={selected.login} className="account-details">
+      <h3>جزئیات حساب <bdi>{selected.login}</bdi></h3>
       <p>{selected.enrolled ? "TOTP ثبت شده است." : "در انتظار ثبت TOTP"}</p>
       {!selected.deleted && <>
         <form className="chart-fields" onSubmit={event => {
