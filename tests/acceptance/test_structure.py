@@ -21,6 +21,8 @@ from packages.strategy_core.structure import (
     step_structure,
     wire,
 )
+from tools.differential_structure import KINDS
+from tools.structure_reference import encode, reference
 
 NOW = datetime(2026, 3, 16, tzinfo=UTC)
 POLICY = StructurePolicy(
@@ -155,6 +157,64 @@ def test_synthetic_golden_confirmed_swing_box_activates_on_prior_boundary_break(
     assert state.active is not None
     assert (state.active.lower, state.active.upper, state.active.status) == (48, 77, "TEMP")
     assert state.active.created_at == ready and state.pending is None
+
+
+def test_synthetic_golden_transition_inventory() -> None:
+    """A01: hand-specified transitions with an independent state and timing oracle."""
+    aged = replace(seed(), runs=RunState(3, candle(2, 60, 62, 56, 59)))
+    pending = replace(seed(), pending=Candidate("DOWN", Box(48, 77, Decimal("62.5"), "G1", NOW)))
+    single_bar = (
+        (seed(), POLICY, candle(1, 54, 60, 50, 50), ()),
+        (seed(), POLICY, candle(1, 60, 84, 55, 80), ("CHOCH_WARN", "MITIGATION", "BOX_CONFIRMED")),
+        (
+            seed(),
+            POLICY,
+            candle(1, 79, 87, 72, 81),
+            ("BOS_OPPOSITE", "BOX_INVALIDATED", "RESEARCH_SIGNAL_CANDIDATE"),
+        ),
+        (
+            seed(),
+            POLICY,
+            candle(1, 60, 70, 47, 50),
+            ("BOX_SUPERSEDED", "LIFT", "MITIGATION_AMBIGUOUS"),
+        ),
+        (seed(), replace(POLICY, gap="ignore"), candle(1, 44, 58, 40, 50), ()),
+        (
+            pending,
+            POLICY,
+            candle(1, 48, 54, 45, 47),
+            ("BOS", "BOX_SUPERSEDED", "BOX_CREATED", "RESEARCH_SIGNAL_CANDIDATE"),
+        ),
+        (aged, replace(POLICY, max_box_age=1), candle(3, 59, 61, 58, 60), ("BOX_EXPIRED",)),
+    )
+    falling = tuple(
+        (
+            candle(index, close + 3, close + 5, close - 2, close),
+            ("RUN_CONFIRMED",) if index == 5 else (),
+        )
+        for index, close in enumerate(range(100, 79, -5), 1)
+    )
+    fixtures = [(prior, policy, ((bar, kinds),)) for prior, policy, bar, kinds in single_bar]
+    fixtures.append((StructureState(), POLICY, falling))
+    observed = set()
+    for engine, policy, bars in fixtures:
+        independent = engine
+        for candle_input, kinds in bars:
+            closed = candle_input.times.event_time
+            available = closed + timedelta(seconds=2)
+            received = closed + timedelta(seconds=7)
+            bar = replace(candle_input, times=EventTimes(closed, available, received))
+            prior_digest = hashlib.sha256(encode(independent)).hexdigest()
+            independent, expected_events = reference(independent, bar, policy)
+            engine, issued = step_structure(engine, bar, policy, atr_ticks=None)
+            assert tuple(event.kind for event in issued) == kinds
+            assert issued == expected_events and wire(asdict(engine)) == encode(independent)
+            assert all(
+                event.available_at == available and event.prior_state_hash == prior_digest
+                for event in issued
+            )
+            observed.update(kinds)
+    assert observed == KINDS
 
 
 @settings(max_examples=500, deadline=None)
