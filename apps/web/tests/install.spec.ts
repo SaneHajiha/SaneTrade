@@ -1,3 +1,4 @@
+import { emptyMarketArchive } from "./isolatedApi"
 import { expect, test } from "@playwright/test"
 
 test.beforeEach(async ({ page }) => {
@@ -73,6 +74,7 @@ for (const [platform, expected] of [["iPhone", "Add to Home Screen"], ["Android"
 
 test("signed-in users can open install help from the mobile menu", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
+  await emptyMarketArchive(page)
   await page.route("**/v1/auth/session", route => route.fulfill({ json: { production: true, role: "owner" } }))
   await page.route("**/v1/panel-readiness", route => route.fulfill({ json: { status: "ready", database: "reachable" } }))
   await page.route("**/v1/capture-status", route => route.fulfill({ json: {

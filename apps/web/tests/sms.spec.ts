@@ -1,7 +1,9 @@
+import { emptyMarketArchive } from "./isolatedApi"
 import { expect, test } from "@playwright/test"
 
 test("owner securely saves SMS settings and can retry a probe and inspect a historical receipt", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
+  await emptyMarketArchive(page)
   await page.route("**/v1/auth/session", route =>
     route.fulfill({ json: { production: true, role: "owner" } }))
   await page.route("**/v1/panel-readiness", route =>
