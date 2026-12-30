@@ -2304,11 +2304,7 @@ export interface components {
                     [key: string]: number;
                 };
             };
-            /**
-             * Result
-             * @enum {string}
-             */
-            result: "STRUCTURAL_ONLY" | "NO_SETUP" | "NO_ELIGIBLE_SIGNAL" | "NO_SETTLED_TRADE" | "SETTLED";
+            result: components["schemas"]["HistoricalOutcome"];
             /** Warmup H4 */
             warmup_h4: number;
         };
@@ -2355,6 +2351,8 @@ export interface components {
             /** Upper */
             upper: number;
         };
+        /** @enum {string} */
+        HistoricalOutcome: "STRUCTURAL_ONLY" | "INSUFFICIENT_WARMUP" | "NO_SETUP" | "NO_ELIGIBLE_SIGNAL" | "NO_SETTLED_TRADE" | "SETTLED";
         /** HistoricalReport */
         HistoricalReport: {
             /** Candidates */

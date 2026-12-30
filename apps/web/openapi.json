@@ -2461,15 +2461,7 @@
             "type": "object"
           },
           "result": {
-            "enum": [
-              "STRUCTURAL_ONLY",
-              "NO_SETUP",
-              "NO_ELIGIBLE_SIGNAL",
-              "NO_SETTLED_TRADE",
-              "SETTLED"
-            ],
-            "title": "Result",
-            "type": "string"
+            "$ref": "#/components/schemas/HistoricalOutcome"
           },
           "warmup_h4": {
             "title": "Warmup H4",
@@ -2577,6 +2569,17 @@
         ],
         "title": "HistoricalFrequency",
         "type": "object"
+      },
+      "HistoricalOutcome": {
+        "enum": [
+          "STRUCTURAL_ONLY",
+          "INSUFFICIENT_WARMUP",
+          "NO_SETUP",
+          "NO_ELIGIBLE_SIGNAL",
+          "NO_SETTLED_TRADE",
+          "SETTLED"
+        ],
+        "type": "string"
       },
       "HistoricalReport": {
         "additionalProperties": false,
