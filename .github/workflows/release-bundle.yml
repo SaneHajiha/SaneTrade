@@ -1,0 +1,47 @@
+name: SaneTrade Release Bundle
+on:
+  pull_request:
+    paths:
+      - .github/workflows/release-bundle.yml
+      - .dockerignore
+      - infra/Dockerfile.core
+      - infra/Dockerfile.research-bundle
+      - infra/build-release-bundle.sh
+      - research-requirements.lock
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  images:
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Require CI for this protected main commit
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(gh run list --workflow g0e.yml --branch main --event push --commit "$GITHUB_SHA" \
+            --json conclusion --jq '[.[] | select(.conclusion=="success")] | length')" -gt 0
+      - name: Build and verify images without accessing Production
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            bash infra/build-release-bundle.sh "$RUNNER_TEMP/sanetrade-release"
+          else
+            bash infra/build-release-bundle.sh
+          fi
+      - name: Upload source-only build products
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: sanetrade-release-${{ github.sha }}
+          path: ${{ runner.temp }}/sanetrade-release/
+          retention-days: 7
+          compression-level: 0
+          if-no-files-found: error
