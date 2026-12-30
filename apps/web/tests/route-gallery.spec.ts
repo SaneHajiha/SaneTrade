@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto"
 import { expect, test } from "@playwright/test"
 
 const routes = [
@@ -76,5 +77,25 @@ test("owner route inventory in both themes against the disposable API and databa
   await expect(cost).not.toHaveText(baseCost)
   await expect(sensitivity.getByText(/واحد آزمایشی/)).toBeVisible()
   await page.screenshot({path: `${output}/research-sensitivity-light-390.png`, animations: "disabled"})
+  await page.evaluate(() => { location.hash = "accounts" })
+  await page.getByRole("button", { name: "مشاهدهٔ کاربران" }).click()
+  await expect(page.getByText("هنوز حساب مدیریتی دیگری ثبت نشده است.")).toBeVisible()
+  await page.locator("summary").getByText("ساخت حساب", { exact: true }).click()
+  await page.getByLabel("نام نمایشی", { exact: true }).fill("کاربر پژوهش مرورگر")
+  await page.getByLabel("نام کاربری تازه").fill("gallery-analyst")
+  await page.getByLabel("رمز اولیهٔ خصوصی").fill(randomUUID() + "Aa4!")
+  await page.getByRole("button", { name: "ساخت و دریافت کد فعال‌سازی" }).click()
+  await page.getByRole("button", { name: "بستن کد" }).click()
+  const list = page.getByRole("region", { name: "فهرست حساب‌ها" })
+  await list.getByLabel("جست‌وجوی کاربر").fill("ناشناخته")
+  await expect(list.getByText("هیچ حسابی با این فیلترها پیدا نشد.")).toBeVisible()
+  await list.getByLabel("جست‌وجوی کاربر").fill("كاربر")
+  await list.getByLabel("وضعیت حساب").selectOption("deleted")
+  await expect(list.getByRole("table")).toHaveCount(0)
+  await list.getByLabel("وضعیت حساب").selectOption("enabled")
+  await list.getByRole("button", { name: /gallery-analyst/ }).click()
+  await expect(list.getByRole("button", { name: /gallery-analyst/ })).toHaveAttribute("aria-pressed", "true")
+  await expect(page.getByRole("heading", { name: /جزئیات حساب.*gallery-analyst/ })).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(391)
   expect(failures).toEqual([])
 })
