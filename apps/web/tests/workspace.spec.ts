@@ -38,7 +38,8 @@ test("workspace round trip with real API and PostgreSQL", async ({ page, browser
   test.setTimeout(75_000)
   page.setDefaultTimeout(7500)
   await page.unroute("**/v1/auth/session")
-  await page.goto(server!)
+  const notice = process.env.SANETRADE_WORKSPACE_NOTIFICATION_ID
+  await page.goto(server + (notice ? "/#notification/" + notice : "/"))
   const denied = await page.request.get(server + "/v1/workspace/runs")
   expect(denied.status()).toBe(403)
   const chart = "/v1/workspace/chart/XAUUSD.p/H4/2026-03-16?dataset=xchief-h4-native"
@@ -48,6 +49,10 @@ test("workspace round trip with real API and PostgreSQL", async ({ page, browser
   await page.getByLabel("رمز ورود").fill(process.env.SANETRADE_WORKSPACE_FIXTURE_PASSWORD ?? "")
   await page.getByLabel("کد یک‌بارمصرف").fill(process.env.SANETRADE_WORKSPACE_FIXTURE_CODE ?? "")
   await page.getByRole("button", { name: "ورود", exact: true }).click()
+  if (notice) {
+    await expect(page.getByRole("heading", { name: "جزئیات اعلان خصوصی" })).toBeVisible()
+    await expect(page.getByText("خطای انتقال · بله")).toBeVisible()
+  }
   await page.locator('[data-page="workspace"]').click()
   const workspace = page.getByRole("region", { name: "فضای اجرای پژوهش" })
   const draft = { schema: "sanetrade-research-draft-v2", provenance: "SYNTHETIC",

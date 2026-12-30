@@ -9,6 +9,7 @@ import shutil
 import socket
 import subprocess
 import sys
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Thread
@@ -110,6 +111,26 @@ def _browser(url: str, folder: Path, static: Path) -> int:
     selected_archive = os.environ.get("SANETRADE_BROWSER_ARCHIVE_ROOT")
     if selected_archive:
         chart_root = Path(selected_archive).resolve(strict=True)
+    notice = uuid4()
+    history = folder / "notifications.json"
+    history.write_text(
+        json.dumps(
+            {
+                "records": [],
+                "details": [
+                    {
+                        "channel": "bale",
+                        "incident": "TRANSFER_STALE",
+                        "state": "sent",
+                        "attempts": 1,
+                        "detail_id": str(notice),
+                        "expires_at": (datetime.now(UTC) + timedelta(minutes=5)).isoformat(),
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
     app = make_app(
         Settings(
             database_url=url,
@@ -118,6 +139,8 @@ def _browser(url: str, folder: Path, static: Path) -> int:
             static_dir=static,
             owner_research_chart_root=chart_root,
             managed_accounts=True,
+            notification_detail_links_enabled=True,
+            notification_history_file=history,
             project_progress_file=(
                 Path(os.environ["SANETRADE_BROWSER_PROJECT_REGISTRY"]).resolve(strict=True)
                 if os.environ.get("SANETRADE_BROWSER_PROJECT_REGISTRY")
@@ -173,6 +196,7 @@ def _browser(url: str, folder: Path, static: Path) -> int:
                     **os.environ,
                     "SANETRADE_WORKSPACE_TEST_URL": f"http://127.0.0.1:{port}",
                     "SANETRADE_WORKSPACE_FIXTURE_PASSWORD": sample,
+                    "SANETRADE_WORKSPACE_NOTIFICATION_ID": str(notice),
                     "SANETRADE_WORKSPACE_FIXTURE_CODE": totp_value(seed, int(time()) // 30),
                 },
                 timeout=210 if spec == "route-gallery.spec.ts" else 100,
