@@ -6,6 +6,7 @@ from pathlib import Path
 from services.api.blind_review import HOUR, PERIOD, ReviewCut
 from services.api.blind_review_notes import ReviewNotes, validate_notes
 from services.api.owner_chart import Candle
+from services.api.workshop_comparison import compare_initial_reviews
 from tools.export_blind_owner_review import render
 
 START = 1773619200
@@ -48,6 +49,9 @@ if __name__ == "__main__":
     if args.validate:
         notes = ReviewNotes.model_validate_json(args.validate.read_bytes())
         validate_notes(notes, cuts(), synthetic=True)
+        results = compare_initial_reviews(notes, cuts(), synthetic=True)
+        assert [row.status for row in results] == ["MATCH", "OWNER_NOT_REVIEWED"]
+        assert results[0].first_engine_cross_label == START + 4 * HOUR
         print(len(notes.notes))
     else:
         args.html.write_text(render(cuts(), synthetic=True), encoding="utf-8")
