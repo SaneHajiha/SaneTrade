@@ -1,6 +1,7 @@
 **
 !pyproject.toml
 !uv.lock
+!research-requirements.lock
 !alembic.ini
 !services/
 !services/api/
@@ -9,6 +10,8 @@
 !packages/**
 !tools/
 !tools/optuna_workspace_section.py
+!tools/blind_review_page.html
+!tools/blind_review_page.js
 !apps/
 !apps/web/
 !apps/web/**
