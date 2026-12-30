@@ -26,6 +26,7 @@ class Settings(BaseSettings):
     capture_status_file: Path | None = None
     notification_history_file: Path | None = None
     notification_activation_enabled: bool = False
+    notification_security_events_enabled: bool = False
     notification_automatic_enabled: bool = True
     auth_file: Path | None = Field(default=None, exclude=True, repr=False)
     auth_counter_file: Path | None = Field(default=None, exclude=True, repr=False)

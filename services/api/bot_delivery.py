@@ -245,7 +245,13 @@ def open_queue(path: Path) -> sqlite3.Connection:
 
 
 def enqueue(
-    conn: sqlite3.Connection, bot: Bot, key: UUID, incident: Incident, health: Health | None = None
+    conn: sqlite3.Connection,
+    bot: Bot,
+    key: UUID,
+    incident: Incident,
+    health: Health | None = None,
+    *,
+    lifetime_seconds: int = 300,
 ) -> None:
     if bot.approved_chat is None:
         raise ValueError("A private destination must be explicitly configured")
@@ -256,7 +262,7 @@ def enqueue(
             INSERT INTO notification_delivery(channel,id,kind,chat,state,ready_at,expires_at)
             VALUES(?,?,?,?,'queued',?,?) ON CONFLICT(channel,id) DO NOTHING
         """,
-            (bot.channel, str(key), incident, bot.approved_chat, now, now + 300),
+            (bot.channel, str(key), incident, bot.approved_chat, now, now + lifetime_seconds),
         ).rowcount
         if conn.execute(
             "SELECT kind,chat FROM notification_delivery WHERE channel=? AND id=?",
@@ -276,6 +282,7 @@ def dispatch_one(
     *,
     fallback: Bot | None = None,
     standby_for: Bot | None = None,
+    security_selection: tuple[bool, bool, bool] = (False, False, False),
 ) -> str:
     if bot.approved_chat is None:
         raise ValueError("No approved delivery destination")
@@ -319,11 +326,16 @@ def dispatch_one(
             UPDATE notification_delivery SET state='sending', attempts=attempts+1, ready_at=?
             WHERE rowid=(SELECT rowid FROM notification_delivery WHERE channel=? AND chat=?
             AND state='queued' AND ready_at <= ?
+            AND (kind<>'SECURITY_LOGIN' OR ?)
+            AND (kind<>'SECURITY_PASSWORD_CHANGED' OR ?)
+            AND (kind<>'SECURITY_LOGIN_ANOMALY' OR ?)
             AND (? IS NULL OR EXISTS(
                 SELECT 1 FROM notification_delivery AS origin
                 WHERE origin.id=notification_delivery.id AND origin.channel=? AND origin.chat=?
                 AND origin.state='failed' AND origin.kind=notification_delivery.kind
-            )) ORDER BY ready_at,id LIMIT 1)
+            )) ORDER BY CASE kind WHEN 'SECURITY_PASSWORD_CHANGED' THEN 0
+                WHEN 'SECURITY_LOGIN_ANOMALY' THEN 1 WHEN 'SECURITY_LOGIN' THEN 2 ELSE 3 END,
+                ready_at,id LIMIT 1)
             RETURNING id,kind,attempts,expires_at
         """,
             (
@@ -331,6 +343,7 @@ def dispatch_one(
                 bot.channel,
                 bot.approved_chat,
                 now,
+                *security_selection,
                 standby_for.channel if standby_for else None,
                 standby_for.channel if standby_for else None,
                 standby_for.approved_chat if standby_for else None,
@@ -364,7 +377,7 @@ def dispatch_one(
         cooldown = True
     except ProviderRejected as error:
         state = "failed" if 400 <= error.status < 500 else "unknown"
-        use_fallback = error.status in (400, 403, 404)
+        use_fallback = error.status in (400, 403, 404) and not kind.startswith("SECURITY_")
     except (PayloadTooLong, PrivatePayload):
         state = "failed"
     except OSError:

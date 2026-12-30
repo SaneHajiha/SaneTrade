@@ -25,7 +25,11 @@ export function Brand() {
 class Boundary extends Component<{children:ReactNode},{failed:boolean}> {
   state = {failed:false}
   static getDerivedStateFromError(){ return {failed:true} }
-  render(){return this.state.failed ? <div role="alert">بارگیری بخش ناموفق بود. <button onClick={()=>location.reload()}>بارگیری دوباره</button></div>:this.props.children}
+  render(){return this.state.failed ? <div className="pane-feedback" role="alert">
+    <p>بارگیری این بخش ناموفق بود.</p>
+    <button className="theme" onClick={()=>this.setState({failed:false})}>تلاش دوباره</button>
+    <button className="theme" onClick={()=>location.reload()}>بازخوانی پنل</button>
+  </div>:this.props.children}
 }
 
 export function Terminal({session,views,themeButton,health,logout,installApp}:{
@@ -114,10 +118,12 @@ export function Terminal({session,views,themeButton,health,logout,installApp}:{
         {logout}
       </header>
       <main id="content">
-        <div className="trail"><span>{selected[2]}</span><Icon name="left" size={15}/><h1 tabIndex={-1} ref={title}>{selected[1]}</h1></div>
+        {items.some(([id])=>id===route) && !links.some(([id])=>id===route) &&
+          <p className="pane-feedback" role="status">این بخش برای نقش فعلی در دسترس نیست.</p>}
+        <div className="trail"><span>{selected[2]}</span><Icon name="left" size={15}/><h1 id="page-title" tabIndex={-1} ref={title}>{selected[1]}</h1></div>
         {links.map(([id])=>(id===active||visited.includes(id)||id==="capture") &&
           <div className="pane" key={id} hidden={id!==active}>
-            <Boundary><Suspense fallback={<p role="status">در حال بارگیری…</p>}>
+            <Boundary><Suspense fallback={<p className="pane-feedback" role="status">در حال بارگیری…</p>}>
               {views[id]}</Suspense></Boundary>
           </div>)}
       </main>

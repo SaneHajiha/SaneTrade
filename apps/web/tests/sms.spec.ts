@@ -1,7 +1,9 @@
+import { emptyMarketArchive } from "./isolatedApi"
 import { expect, test } from "@playwright/test"
 
-test("owner securely saves SMS settings and can retry a probe and track a test receipt", async ({ page }) => {
+test("owner securely saves SMS settings and can retry a probe and inspect a historical receipt", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
+  await emptyMarketArchive(page)
   await page.route("**/v1/auth/session", route =>
     route.fulfill({ json: { production: true, role: "owner" } }))
   await page.route("**/v1/panel-readiness", route =>
@@ -10,7 +12,8 @@ test("owner securely saves SMS settings and can retry a probe and track a test r
   const initial = {
     available: true, revision: 0, username: null, key_stored: false,
     sender: null, templates: {}, requested: {}, test_enabled: false,
-    test_daily_limit: 5, external_writes: true,
+    test_daily_limit: 5, external_writes: false,
+    approved_templates: { sign_in: 635761, verify_mobile: 635762, recover_password: 635763 },
   }
   await page.route("**/v1/sms/settings", async route => {
     if (route.request().method() === "GET") return route.fulfill({json: initial})
@@ -22,7 +25,6 @@ test("owner securely saves SMS settings and can retry a probe and track a test r
       templates: data.templates, requested: data.requested, test_enabled: data.test_enabled,
     }})
   })
-  await page.route("**/v1/sms/history", route => route.fulfill({json: []}))
   let probes = 0
   await page.route("**/v1/sms/probe", route => ++probes === 1
     ? route.fulfill({ status: 502 })
@@ -35,12 +37,7 @@ test("owner securely saves SMS settings and can retry a probe and track a test r
     mode: "sender", state: "accepted", provider_code: null,
     checked_at: null, can_check_delivery: true,
   }
-  await page.route("**/v1/sms/test", route => {
-    const body = route.request().postDataJSON()
-    expect(body.mobile).toBe("09123456789")
-    expect(body.destination_confirmed).toBe(true)
-    return route.fulfill({ json: receipt })
-  })
+  await page.route("**/v1/sms/history", route => route.fulfill({json: [receipt]}))
   await page.route("**/v1/sms/history/*/delivery", route => route.fulfill({
     json: { ...receipt, state: "delivered", provider_code: 1 },
   }))
@@ -58,7 +55,7 @@ test("owner securely saves SMS settings and can retry a probe and track a test r
   await expect(key).toHaveAttribute("type", "password")
   await key.fill("fixture-only-key")
   await section.getByLabel("خط فرستنده", {exact: true}).fill("30009001")
-  await section.getByLabel("اجازهٔ ارسال آزمایشی دستی").check()
+  await expect(section.getByText("ارسال بیرونی در این محیط غیرفعال است.")).toBeVisible()
   await section.getByRole("button", {name: "ذخیرهٔ تنظیمات"}).click()
   await approve()
   await expect(key).toHaveValue("")
@@ -73,10 +70,6 @@ test("owner securely saves SMS settings and can retry a probe and track a test r
   await expect(section.getByText("251.25")).toBeVisible()
   await expect(section.getByRole("alert")).toHaveCount(0)
   expect(probes).toBe(2)
-  await section.getByLabel("شمارهٔ مقصد").fill("09123456789")
-  await section.getByLabel("اجازهٔ دریافت پیامک از صاحب شماره گرفته شده است.").check()
-  await section.getByRole("button", { name: "بررسی و ارسال پیامک" }).click()
-  await approve()
   const delivery = section.getByRole("row").filter({hasText: "••••6789"})
   await expect(delivery).toContainText("پذیرفته‌شده توسط پیام‌رسان")
   await delivery.getByRole("button", { name: "استعلام" }).click()

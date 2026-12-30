@@ -19,6 +19,7 @@ from packages.data.timebase import EventTimes, utc
 from packages.strategy_core.atr import ClosedRange
 from packages.strategy_core.backtest import ResearchAccount, RolloverEvent, tick_backtest
 from packages.strategy_core.costs import ObservedQuote, Rollover, Scenario
+from packages.strategy_core.geometry import Geometry
 from packages.strategy_core.owner_portfolios import VARIANTS
 from packages.strategy_core.owner_research_signals import (
     ClosedCandle,
@@ -28,7 +29,7 @@ from packages.strategy_core.owner_research_signals import (
     fixed_counter_buy,
 )
 from packages.strategy_core.research_rules import ResearchRules, StrictModel, TickCount
-from packages.strategy_core.signals import Signal
+from packages.strategy_core.signals import FIXED_STOP_PRICE_V1, FIXED_TARGET_PRICE_V1, Signal
 from services.api.data_center import research_range
 from services.api.history_replay import HistoricalStep, collect, price, trace
 from services.api.owner_chart import PERIODS, Candle
@@ -51,13 +52,33 @@ type CandidateStatus = Literal[
 class HistoricalStudy(OwnerStudy):
     end: date = Field(ge=date(2000, 1, 1), le=date(2090, 1, 1))
     run_count: int = Field(strict=True, ge=2, le=15)
+    fixed_semantics: Literal["LEGACY_PIP_V1", "ABSOLUTE_PRICE_V1"] = "LEGACY_PIP_V1"
+    fixed_stop_price: Decimal = Field(default=FIXED_STOP_PRICE_V1, gt=0, le=10000, multiple_of=0.01)
+    fixed_target_price: Decimal = Field(
+        default=FIXED_TARGET_PRICE_V1, gt=0, le=10000, multiple_of=0.01
+    )
+    run_variant: Literal["A", "B"] = "A"
+    geometry: Geometry = "G1"
+    run_max_span: int | None = Field(default=None, strict=True, ge=2, le=128)
+    inside_ref: Literal["immediate_prev", "last_counted"] = "immediate_prev"
+    inside_strict: bool = True
+    doji_body_ratio: Decimal = Field(default=Decimal("0.1"), ge=0, le=1)
+    normalize_levels: bool = False
+    min_reward_risk: Literal["1.0", "1.25", "1.5", "2.0"] | None = None
     spread_basis: Literal["OBSERVED", "FIXED_SCENARIO"]
     commission_basis: Literal["SCENARIO", "DATED_XCHIEF"] = "SCENARIO"
     entry_window_seconds: int = Field(strict=True, gt=0, le=3600)
+    confirmation_delay_seconds: int = Field(default=0, strict=True, ge=0, le=3600)
     max_entry_ticks: int = Field(strict=True, ge=0, le=10000)
 
     @model_validator(mode="after")
     def bounded(self) -> Self:
+        if self.fixed_semantics == "LEGACY_PIP_V1" and (
+            self.fixed_stop_price != 20 or self.fixed_target_price != 40
+        ):
+            raise ValueError("Price distances require ABSOLUTE_PRICE_V1")
+        if self.run_max_span is not None and self.run_max_span < self.run_count:
+            raise ValueError("Run span must accommodate the configured count")
         if not 0 <= (self.end - self.start).days < 366:
             raise ValueError("Choose an inclusive window of at most 366 dates")
         if self.commission_basis == "DATED_XCHIEF" and (
@@ -223,6 +244,17 @@ class HistoricalDiagnostics(StrictModel):
     ]
 
 
+class HistoricalChartBar(StrictModel):
+    time: int
+    open_ticks: int
+    high_ticks: int
+    low_ticks: int
+    close_ticks: int
+    box_lower_ticks: int | None = None
+    box_upper_ticks: int | None = None
+    events: list[str] = Field(default_factory=list)
+
+
 class HistoricalReport(StrictModel):
     strategy_id: UUID
     parameters: HistoricalStudy
@@ -247,6 +279,7 @@ class HistoricalReport(StrictModel):
     portfolios: list[PortfolioSummary]
     unavailable: dict[str, str]
     diagnostics: HistoricalDiagnostics | None = None
+    chart_bars: list[HistoricalChartBar] = Field(default_factory=list)
 
 
 def _witness(root: Path, start: date, end: date) -> tuple[Witness, str, Path] | None:
@@ -624,7 +657,10 @@ def _portfolios(
             reviewed_commission.exit_usd_per_lot
             if reviewed_commission
             else params.commission_per_lot_side,
-            timedelta(microseconds=1),
+            timedelta(
+                seconds=params.confirmation_delay_seconds,
+                microseconds=0 if params.confirmation_delay_seconds else 1,
+            ),
             timedelta(seconds=params.entry_window_seconds),
         ),
         account=ResearchAccount(
@@ -651,7 +687,16 @@ def _portfolios(
         ),
         observed_through=witness.covered_through,
         rule_exits=rules_exits,
-        fixed_policy="OWNER_CANDIDATE",
+        fixed_policy=(
+            "OWNER_ABSOLUTE_V1"
+            if params.fixed_semantics == "ABSOLUTE_PRICE_V1"
+            else "OWNER_CANDIDATE"
+        ),
+        fixed_distances=(params.fixed_stop_price, params.fixed_target_price),
+        normalize_levels=params.normalize_levels,
+        min_reward_risk=Decimal(params.min_reward_risk) if params.min_reward_risk else None,
+        audit_geometry=True,
+        cancel_pending_on_rule_exit=params.confirmation_delay_seconds > 0,
         fixed_spread_ticks=params.spread_ticks if params.spread_basis == "FIXED_SCENARIO" else None,
     )
     sides = {row.breakout_id: row.side for row in signals}
@@ -690,7 +735,20 @@ def historical_study(
     warmup, warmup_sources = _warmup_bars(root, admitted[0]) if admitted else ([], [])
     replay_h4 = [*warmup, *execution_h4]
     boundary = execution_h4[0].time if warmup and execution_h4 else None
-    steps, gaps, _ = trace(replay_h4, "H4", rules, params.run_count, evaluation_from_label=boundary)
+    steps, gaps, _ = trace(
+        replay_h4,
+        "H4",
+        rules,
+        params.run_count,
+        evaluation_from_label=boundary,
+        run_variant=params.run_variant,
+        geometry=params.geometry,
+        trace_box_wait=True,
+        run_max_span=params.run_max_span,
+        inside_ref=params.inside_ref,
+        inside_strict=params.inside_strict,
+        doji_body_ratio=params.doji_body_ratio,
+    )
     evaluation_steps = [row for row in steps if boundary is None or row.close_label_s > boundary]
     execution_window = None
     commission = None
@@ -751,11 +809,25 @@ def historical_study(
         counts = len(witness.h1), len(witness.minutes), len(quotes)
     else:
         unavailable["execution"] = "NO_REVIEWED_UTC_AND_COMPLETE_M1_BID_ASK"
-    fingerprint_params = (
-        params.model_dump_json(exclude={"commission_basis"})
-        if params.commission_basis == "SCENARIO"
-        else params.model_dump_json()
-    )
+    defaults = {
+        name
+        for name, value in (
+            ("commission_basis", "SCENARIO"),
+            ("normalize_levels", False),
+            ("min_reward_risk", None),
+            ("fixed_semantics", "LEGACY_PIP_V1"),
+            ("fixed_stop_price", Decimal(20)),
+            ("fixed_target_price", Decimal(40)),
+            ("run_variant", "A"),
+            ("geometry", "G1"),
+            ("run_max_span", None),
+            ("inside_ref", "immediate_prev"),
+            ("inside_strict", True),
+            ("doji_body_ratio", Decimal("0.1")),
+        )
+        if getattr(params, name) == value
+    }
+    fingerprint_params = params.model_dump_json(exclude=defaults)
     identity = hashlib.sha256(
         json.dumps(
             {
@@ -780,6 +852,24 @@ def historical_study(
         result = "NO_ELIGIBLE_SIGNAL"
     else:
         result = "SETTLED" if any(book.settled for book in portfolios) else "NO_SETTLED_TRADE"
+    by_close = {row.close_label_s: row for row in evaluation_steps}
+    offset_seconds = admitted[0].utc_offset_minutes * 60 if admitted else 0
+    chart_bars = []
+    for bar in execution_h4:
+        step = by_close.get(bar.time + PERIODS["H4"])
+        opened, high, low, closed = _prices(bar)
+        chart_bars.append(
+            HistoricalChartBar(
+                time=bar.time - offset_seconds,
+                open_ticks=opened,
+                high_ticks=high,
+                low_ticks=low,
+                close_ticks=closed,
+                box_lower_ticks=step.lower_ticks if step else None,
+                box_upper_ticks=step.upper_ticks if step else None,
+                events=step.events if step else [],
+            )
+        )
     return HistoricalReport(
         strategy_id=key,
         parameters=params,
@@ -813,4 +903,5 @@ def historical_study(
             },
             result=result,
         ),
+        chart_bars=chart_bars,
     )

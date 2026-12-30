@@ -26,8 +26,9 @@ from services.api.sms_console import (
     SmsTest,
     StoredSettings,
     Templates,
+    approved_template,
 )
-from services.api.sms_provider import MeliPayamak, SmsError, ir_mobile
+from services.api.sms_provider import MeliPayamak, SmsError
 
 router = APIRouter(prefix="/v1/sms", tags=["sms"])
 SECRET_LIMIT = 8192
@@ -155,7 +156,19 @@ def _public(config: Settings, revision: int, state: StoredSettings | None) -> Co
         sender=state.sender,
         templates=state.templates,
         requested=state.requested,
-        test_enabled=state.test_enabled,
+        enabled_uses={
+            "sign_in": config.sms_external_writes_enabled
+            and config.sms_sign_in_enabled
+            and state.requested.sign_in
+            and approved_template(state.templates, "sign_in") is not None,
+            "verify_mobile": config.sms_external_writes_enabled
+            and config.sms_mobile_verification_enabled
+            and approved_template(state.templates, "verify_mobile") is not None,
+            "recover_password": config.sms_external_writes_enabled
+            and config.sms_password_recovery_enabled
+            and state.requested.recover_password
+            and approved_template(state.templates, "recover_password") is not None,
+        },
         external_writes=config.sms_external_writes_enabled,
     )
 
@@ -172,7 +185,7 @@ def sms_status(request: Request, response: Response) -> SmsStatus:
     return SmsStatus(
         configured=secret is not None,
         diagnostics_enabled=revision > 0 or config.sms_diagnostics_enabled,
-        sending_enabled=bool(config.sms_external_writes_enabled and secret and secret.test_enabled),
+        sending_enabled=any(_public(config, revision, secret).enabled_uses.values()),
         sender=secret.sender if secret else None,
         otp_body_id=secret.templates.sign_in if secret else None,
     )
@@ -230,34 +243,8 @@ def sms_history(request: Request, response: Response) -> list[SmsAttempt]:
 
 @router.post("/test", response_model=SmsAttempt)
 def send_sms_test(body: SmsTest, request: Request, response: Response) -> SmsAttempt:
-    config = _owner_settings(request, response)
-    if not config.sms_external_writes_enabled:
-        raise HTTPException(409, "sms_external_writes_disabled", headers=NO_STORE)
-    try:
-        mobile = ir_mobile(body.mobile)
-    except ValueError:
-        raise HTTPException(422, "sms_mobile_invalid", headers=NO_STORE) from None
-    _reauth(request, body)
-    store = _required_store(config)
-    with _operation():
-        reserved, state = store.reserve(body.request_id, mobile, body.mode, _now())
-    if state is None:
-        return reserved
-    provider = MeliPayamak(state.username, state.api_key)
-    try:
-        if body.mode == "sender" and state.sender is not None:
-            receipt = provider.send_text(mobile, state.sender, TEST_TEXT)
-        elif body.mode == "template" and state.templates.test is not None:
-            receipt = provider.send_pattern(mobile, state.templates.test, ("SaneTrade",))
-        else:
-            raise SmsError("rejected")
-    except SmsError as error:
-        with _operation():
-            return store.finish(
-                body.request_id, "failed" if error.kind == "rejected" else "unknown", None
-            )
-    with _operation():
-        return store.finish(body.request_id, "accepted", receipt.message_id)
+    _owner_settings(request, response)
+    raise HTTPException(409, "sms_otp_only", headers=NO_STORE)
 
 
 @router.post("/history/{attempt_id}/delivery", response_model=SmsAttempt)

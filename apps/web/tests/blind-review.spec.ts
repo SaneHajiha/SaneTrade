@@ -5,7 +5,7 @@ import { pathToFileURL } from "node:url"
 import { expect, test, type Page } from "@playwright/test"
 
 const root = resolve("../..")
-const python = resolve(root, process.platform === "win32" ? ".venv/Scripts/python.exe" : ".venv/bin/python")
+const python = process.env.SANETRADE_BROWSER_PYTHON ?? resolve(root, process.platform === "win32" ? ".venv/Scripts/python.exe" : ".venv/bin/python")
 const script = "tests/acceptance/fixtures/cx055.py"
 const start = 1773619200
 const hour = 3600

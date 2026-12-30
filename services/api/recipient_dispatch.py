@@ -1,7 +1,7 @@
 """Poll only private invite commands and dispatch approved recipient events."""
 
 from dataclasses import replace
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import cast
 from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 from zoneinfo import ZoneInfo
@@ -168,7 +168,7 @@ def _claim_invite(
         )
 
 
-def _permitted(profile: RecipientDraft, kind: Incident) -> bool:
+def _permitted(profile: RecipientDraft, kind: Incident, channel: Channel) -> bool:
     if kind in ("TEST", "TEST_REPORT"):
         return True
     if kind == "MANUAL_TEXT":
@@ -176,12 +176,16 @@ def _permitted(profile: RecipientDraft, kind: Incident) -> bool:
     topic = TOPICS.get(kind)
     if kind in PUBLICATION_TOPICS and profile.access == "technical_only":
         return False
-    if topic == "technical":
-        return bool({"technical", "health"} & profile.topics)
-    return topic is not None and topic in profile.topics
+    if topic is None:
+        return False
+    options: set[Topic] = {"technical", "health"} if topic == "technical" else {topic}
+    return any(
+        profile.topic_channels.get(value, "both") in ("both", channel)
+        for value in options & profile.topics
+    )
 
 
-def _due(profile: RecipientDraft, now: datetime) -> list[tuple[Incident, UUID]]:
+def _due(profile: RecipientDraft, now: datetime, channel: Channel) -> list[tuple[Incident, UUID]]:
     local = now.astimezone(TEHRAN)
     week, month = profile.weekly, profile.monthly
     options: dict[Incident, str | None] = {
@@ -191,7 +195,7 @@ def _due(profile: RecipientDraft, now: datetime) -> list[tuple[Incident, UUID]]:
     }
     results = []
     for kind, hour_minute in options.items():
-        if hour_minute is None or not _permitted(profile, kind):
+        if hour_minute is None or not _permitted(profile, kind, channel):
             continue
         hour, minute = map(int, hour_minute.split(":"))
         start = local.replace(hour=hour, minute=minute, second=0, microsecond=0)
@@ -264,9 +268,9 @@ def fan_out(engine: Engine, bot: Bot, capture: CaptureStatus, now: datetime) -> 
         ).all()
         for target in targets:
             profile = RecipientDraft.model_validate({**target.profile, "name": target.name})
-            due = [(kind, key) for kind, key in events if _permitted(profile, kind)] + _due(
-                profile, now
-            )
+            due = [
+                (kind, key) for kind, key in events if _permitted(profile, kind, bot.channel)
+            ] + _due(profile, now, bot.channel)
             for kind, key in due:
                 queue_event(
                     conn,
@@ -279,7 +283,10 @@ def fan_out(engine: Engine, bot: Bot, capture: CaptureStatus, now: datetime) -> 
                 )
 
 
-def send_one(engine: Engine, bot: Bot, *, automatic: bool = True) -> bool:
+def send_one(
+    engine: Engine, bot: Bot, *, automatic: bool = True, now: datetime | None = None
+) -> bool:
+    minute = (now or datetime.now(UTC)).astimezone(TEHRAN).strftime("%H:%M")
     channel = {"channel": bot.channel}
     with engine.begin() as conn:
         if not conn.scalar(
@@ -315,14 +322,25 @@ def send_one(engine: Engine, bot: Bot, *, automatic: bool = True) -> bool:
             text("""
             UPDATE notification_recipient_event SET state='sending',attempts=attempts+1,
                 ready_at=clock_timestamp()
-            WHERE id=(SELECT id FROM notification_recipient_event
-                WHERE channel=:channel AND state='queued' AND ready_at<=clock_timestamp()
-                  AND (:automatic OR kind IN ('TEST','TEST_REPORT','MANUAL_TEXT','CHART_IMAGE',
-                                             'AI_ANALYSIS','TRADE_REPORT'))
-                ORDER BY ready_at,id LIMIT 1 FOR UPDATE SKIP LOCKED)
+            WHERE id=(SELECT candidate.id FROM notification_recipient_event candidate
+                JOIN notification_recipient r ON r.id=candidate.recipient_id
+                CROSS JOIN LATERAL (
+                    SELECT r.profile->'quiet_hours'->>'starts' AS start_time,
+                           r.profile->'quiet_hours'->>'ends' AS end_time
+                ) quiet
+                WHERE candidate.channel=:channel AND candidate.state='queued'
+                  AND candidate.ready_at<=clock_timestamp()
+                  AND (:automatic OR candidate.kind IN ('TEST','TEST_REPORT','MANUAL_TEXT',
+                                                        'CHART_IMAGE','AI_ANALYSIS','TRADE_REPORT'))
+                  AND NOT COALESCE(CASE WHEN quiet.start_time<quiet.end_time
+                    THEN quiet.start_time<=:local_time AND :local_time<quiet.end_time
+                    ELSE :local_time>=quiet.start_time OR :local_time<quiet.end_time END, false)
+                ORDER BY CASE WHEN candidate.kind IN ('DISK_HEADROOM_LOW','CAPTURE_STALE',
+                    'MT5_DISCONNECTED') THEN 0 ELSE 1 END, candidate.ready_at,candidate.id
+                LIMIT 1 FOR UPDATE OF candidate SKIP LOCKED)
             RETURNING id,recipient_id,link_id,kind,health,attempts,event_key
         """),
-            {**channel, "automatic": automatic},
+            {**channel, "automatic": automatic, "local_time": minute},
         ).one_or_none()
     if event is None:
         return False
@@ -350,13 +368,22 @@ def send_one(engine: Engine, bot: Bot, *, automatic: bool = True) -> bool:
             ).one_or_none()
         state = "expired"
         delay = 0
+        if target:
+            profile = RecipientDraft.model_validate({**target.profile, "name": target.name})
+            if profile.quiet_hours is not None and profile.quiet_hours.contains(minute):
+                conn.execute(
+                    text("""
+                    UPDATE notification_recipient_event SET state='queued',attempts=attempts-1
+                    WHERE id=:id AND state='sending'
+                    """),
+                    {"id": event.id},
+                )
+                return False
         if (
             target
             and target.chat != bot.approved_chat
             and (not has_publication or publication is not None)
-            and _permitted(
-                RecipientDraft.model_validate({**target.profile, "name": target.name}), kind
-            )
+            and _permitted(profile, kind, bot.channel)
         ):
             try:
                 replace(bot, approved_chat=target.chat).send(

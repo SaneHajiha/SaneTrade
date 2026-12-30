@@ -38,6 +38,7 @@ from services.api.archive_short_scan import (
 )
 from services.api.audit import append_event
 from services.api.auth import Auth
+from services.api.baseline_library import BaselineLibrary, library_result
 from services.api.historical_study import (
     HistoricalCoverage,
     HistoricalReport,
@@ -644,6 +645,12 @@ def historical_report(request: Request, key: UUID) -> HistoricalReport:
         if run.status != "done" or run.sampler != "historical_research":
             raise HTTPException(409, "run_result_unavailable")
         return _historical_report(conn, key)
+
+
+@router.get("/baseline-library", response_model=BaselineLibrary)
+def baseline_library(request: Request) -> BaselineLibrary:
+    _require_archive_owner(request)
+    return library_result()
 
 
 @router.get("/market-snapshot", response_model=MarketSnapshot)

@@ -10,10 +10,9 @@ from services.api import auth, sms_admin
 from services.api.auth import password_verifier, recovery_hash, totp_value
 from services.api.main import PRODUCTION_ORIGIN, make_app
 from services.api.settings import Settings
-from services.api.sms_provider import Receipt, SmsError
 
 
-def test_owner_sms_uses_encrypted_storage_and_never_resends_unknown_attempt(tmp_path, monkeypatch):
+def test_owner_sms_uses_encrypted_storage_and_blocks_general_delivery(tmp_path, monkeypatch):
     salt, seed = secrets.token_bytes(16), secrets.token_bytes(20)
     password, secret = secrets.token_urlsafe(24), secrets.token_urlsafe(24)
     profile = tmp_path / "synthetic-owner.json"
@@ -41,7 +40,6 @@ def test_owner_sms_uses_encrypted_storage_and_never_resends_unknown_attempt(tmp_
     monkeypatch.setattr(auth, "time", lambda: clock)
     monkeypatch.setattr(auth, "monotonic", lambda: float(clock))
     monkeypatch.setattr(sms_admin, "_now", lambda: clock)
-    attempts = []
 
     class ProviderFixture:
         def __init__(self, username, api_key):
@@ -53,17 +51,6 @@ def test_owner_sms_uses_encrypted_storage_and_never_resends_unknown_attempt(tmp_
 
         def sender_lines(self):
             return ("30009001",)
-
-        def send_text(self, mobile, sender, text):
-            assert sender == "30009001" and text == sms_admin.TEST_TEXT
-            attempts.append(mobile)
-            if len(attempts) > 1:
-                raise SmsError("unknown")
-            return Receipt(42)
-
-        def delivery_code(self, message_id):
-            assert message_id == 42
-            return 1
 
     monkeypatch.setattr(sms_admin, "MeliPayamak", ProviderFixture)
     config = Settings(
@@ -111,9 +98,9 @@ def test_owner_sms_uses_encrypted_storage_and_never_resends_unknown_attempt(tmp_
             "username": "fixture-provider",
             "api_key": secret,
             "sender": "30009001",
-            "templates": {"sign_in": 41, "verify_mobile": 42, "recover_password": 43},
+            "templates": {"sign_in": 635761, "verify_mobile": 635762, "recover_password": 635763},
             "requested": {"sign_in": True, "recover_password": True},
-            "test_enabled": True,
+            "test_enabled": False,
         }
         api(
             client,
@@ -136,19 +123,41 @@ def test_owner_sms_uses_encrypted_storage_and_never_resends_unknown_attempt(tmp_
         assert saved["revision"] == 2 and saved["key_stored"] and "api_key" not in saved
         api(client, "/probe", "POST", status=403)
         assert api(client, "/probe", "POST", proof())["credits"] == "17.25"
-        send = {"request_id": str(uuid4()), "mobile": "۰۹۱۲۳۴۵۶۷۸۹", "mode": "sender"}
-        api(
-            client, "/test", "POST", {**send, **proof(), "destination_confirmed": False}, status=422
+        assert (
+            api(
+                client,
+                "/test",
+                "POST",
+                {
+                    "request_id": str(uuid4()),
+                    "mobile": "۰۹۱۲۳۴۵۶۷۸۹",
+                    "mode": "sender",
+                    "destination_confirmed": True,
+                    **proof(),
+                },
+                status=409,
+            )["detail"]
+            == "sms_otp_only"
         )
-        send["destination_confirmed"] = True
-        receipt = api(client, "/test", "POST", {**send, **proof()})
-        assert receipt["state"] == "accepted" and receipt["masked_mobile"] == "••••6789"
-        assert api(client, "/test", "POST", {**send, **proof()}) == receipt
-        delivered = api(client, f"/history/{receipt['id']}/delivery", "POST", proof())
-        assert delivered["state"] == "delivered" and delivered["provider_code"] == 1
-        uncertain = {**send, "request_id": str(uuid4())}
-        unknown = api(client, "/test", "POST", {**uncertain, **proof()})
-        assert unknown["state"] == "unknown" and not unknown["can_check_delivery"]
-        assert api(client, "/test", "POST", {**uncertain, **proof()}) == unknown
-        assert len(attempts) == 2 and len(api(client, "/history")) == 2
-        assert b"+989123456789" not in stored_path.read_bytes()
+        assert api(client, "/history") == []
+        assert saved["approved_templates"] == data["templates"]
+        assert not any(saved["enabled_uses"].values())
+        for templates in (
+            {**data["templates"], "test": 635760},
+            {**data["templates"], "sign_in": 635762},
+        ):
+            assert (
+                api(
+                    client,
+                    "/settings",
+                    "PUT",
+                    {
+                        **data,
+                        "revision": 2,
+                        "templates": templates,
+                        **proof(),
+                    },
+                    status=409,
+                )["detail"]
+                == "sms_unapproved_template_or_use"
+            )

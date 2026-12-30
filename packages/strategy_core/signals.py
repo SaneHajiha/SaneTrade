@@ -9,6 +9,11 @@ from packages.data.timebase import utc
 from packages.strategy_core.atr import pips_to_price
 from packages.strategy_core.structure import BoxVersion
 
+FIXED_STOP_PRICE_V1 = Decimal(20)
+FIXED_TARGET_PRICE_V1 = Decimal(40)
+
+type FixedPolicy = Literal["LEGACY_SYNTHETIC", "OWNER_CANDIDATE", "OWNER_ABSOLUTE_V1"]
+
 type Side = Literal["LONG", "SHORT"]
 type Phase = Literal["IDLE", "B_TOUCHED", "WAIT_RETURN", "ENTRY", "EXPIRED", "INVALIDATED"]
 type Frame = Literal["M15", "H1", "H4"]
@@ -25,6 +30,7 @@ class Signal:
     reference_price: Decimal
     midpoint: Decimal
     bos_reference_ticks: Decimal | None = None
+    box_bottom_ticks: Decimal | None = None
 
 
 @dataclass(frozen=True)
@@ -160,13 +166,31 @@ def plan_exits(
     pip_size: Decimal | None,
     atr_ticks: Decimal | None,
     atr_reward_multiple: Decimal | None,
-    fixed_policy: Literal["LEGACY_SYNTHETIC", "OWNER_CANDIDATE"] = "LEGACY_SYNTHETIC",
+    fixed_policy: FixedPolicy = "LEGACY_SYNTHETIC",
+    fixed_distances: tuple[Decimal, Decimal] = (FIXED_STOP_PRICE_V1, FIXED_TARGET_PRICE_V1),
 ) -> tuple[ExitPlan, ...]:
     """Keep distinct portfolios. Undefined pip or ATR reward produces no invented plan."""
     if not tick_size.is_finite() or tick_size <= 0 or not fill_ticks.is_finite():
         raise ValueError("Invalid tick grid or hypothetical fill")
-    if fixed_policy == "OWNER_CANDIDATE":
-        fixed = _owner_fixed_exit(signal, fill_ticks, tick_size, pip_size)
+    if fixed_policy != "LEGACY_SYNTHETIC":
+        absolute = fixed_policy == "OWNER_ABSOLUTE_V1"
+        distances = (
+            fixed_distances
+            if absolute
+            else (
+                (
+                    pips_to_price(Decimal(20), pip_size=pip_size),
+                    pips_to_price(Decimal(40), pip_size=pip_size),
+                )
+                if pip_size is not None
+                else None
+            )
+        )
+        fixed = (
+            _owner_fixed_exit(signal, fill_ticks, tick_size, distances, absolute=absolute)
+            if distances is not None
+            else ()
+        )
         if atr_ticks is None:
             return fixed
         if not atr_ticks.is_finite() or atr_ticks <= 0 or atr_reward_multiple != Decimal(2):
@@ -216,12 +240,13 @@ def _owner_fixed_exit(
     signal: Signal,
     fill: Decimal,
     tick_size: Decimal,
-    pip_size: Decimal | None,
+    distances: tuple[Decimal, Decimal],
+    *,
+    absolute: bool,
 ) -> tuple[ExitPlan, ...]:
-    if pip_size is None:
-        return ()
-    stop_width = pips_to_price(Decimal(20), pip_size=pip_size) / tick_size
-    target_width = pips_to_price(Decimal(40), pip_size=pip_size) / tick_size
+    if any(not value.is_finite() or value <= 0 for value in distances):
+        raise ValueError("Fixed price distances must be finite and positive")
+    stop_width, target_width = (value / tick_size for value in distances)
     if any(v != v.to_integral_value() for v in (stop_width, target_width, fill)):
         return ()
     if signal.side == "SHORT" and signal.mode == "trend":
@@ -235,7 +260,10 @@ def _owner_fixed_exit(
         stop, target = bos_level + stop_width, fill - target_width
         ordered = 0 < target < fill < stop
     elif signal.side == "LONG" and signal.mode == "countertrend":
-        stop, target = fill - stop_width, signal.midpoint
+        anchor = signal.box_bottom_ticks if absolute else fill
+        if anchor is None or not anchor.is_finite():
+            return ()
+        stop, target = anchor - stop_width, signal.midpoint
         ordered = target.is_finite() and 0 < stop < fill < target
     else:
         return ()

@@ -1,6 +1,8 @@
+import { emptyMarketArchive } from "./isolatedApi"
 import { expect, test } from "@playwright/test"
 
 test("project cards, queue shortcuts and practical help connect to their workflows", async ({ page }) => {
+  await emptyMarketArchive(page)
   await page.route("**/v1/auth/session", route =>
     route.fulfill({ json: { production: true, role: "owner" } }))
   await page.route("**/v1/panel-readiness", route =>

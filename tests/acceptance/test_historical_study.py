@@ -150,6 +150,27 @@ def test_synthetic_historical_adapter_produces_three_distinct_exits_and_charges_
         assert row.spread_cash == Decimal("0.15")
         assert row.slippage_cash == Decimal("0.02")
         assert row.commission_cash == Decimal("0.04")
+    delayed = _portfolios(
+        PARAMS.model_copy(update={"confirmation_delay_seconds": 60, "max_entry_ticks": 100}),
+        witness,
+        bars,
+        [],
+        [signal],
+        quotes,
+    )
+    assert [book.trades[0].entry_at for book in delayed] == [quotes[2].available_at] * 3
+
+    expired = _portfolios(
+        PARAMS.model_copy(update={"confirmation_delay_seconds": 121, "entry_window_seconds": 120}),
+        witness,
+        bars,
+        [],
+        [signal],
+        quotes,
+    )
+    assert [book.trades[0].rejection for book in expired] == ["ENTRY_EXPIRED"] * 3
+    assert all(not book.settled for book in expired)
+
     fees = ReviewedCommission(
         source="XCHIEF_ACCOUNT_TERMS_REVIEWED",
         effective_from=START,
@@ -374,6 +395,11 @@ def test_explicit_chunked_subwindow_keeps_results_inside_reviewed_quotes(tmp_pat
     assert report.execution_window.h4_bars == 2
     assert report.execution_window.excluded_h4_bars == 2
     assert report.h4_steps == 1 and report.tick_count == 480
+    assert [bar.time for bar in report.chart_bars] == [
+        int(start.timestamp()),
+        int(start.timestamp()) + 14400,
+    ]
+    assert report.chart_bars[-1].events == []
     assert all(not portfolio.trades for portfolio in report.portfolios)
     dated = PARAMS.model_copy(
         update={"commission_basis": "DATED_XCHIEF", "commission_per_lot_side": Decimal(0)}

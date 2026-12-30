@@ -9,7 +9,7 @@ from hypothesis import strategies as st
 from packages.data.timebase import EventTimes
 from packages.strategy_core.candles import classify
 from packages.strategy_core.events import BarClosed
-from packages.strategy_core.geometry import Box
+from packages.strategy_core.geometry import Box, Geometry, PriorRange
 from packages.strategy_core.mitigation_stats import describe
 from packages.strategy_core.runs import RunPolicy, RunState
 from packages.strategy_core.structure import (
@@ -182,3 +182,49 @@ def test_synthetic_active_box_events_match_an_independent_transition_oracle(
             expected.append("RESEARCH_SIGNAL_CANDIDATE")
     _, events = step_structure(seed(), candle(1, opening, hi, lo, close), POLICY, atr_ticks=None)
     assert [event.kind for event in events] == expected
+
+
+def test_consecutive_falling_runs_without_opposite_swing_respect_g2b_height_filter() -> None:
+    pre_run = PriorRange(NOW - timedelta(hours=5), 120, 45)
+    bars = [
+        candle(index, close + 3, close + 5, close - 2, close)
+        for index, close in enumerate(range(100, 54, -5), 1)
+    ]
+
+    def run(
+        geometry: Geometry, ceiling: Decimal | None
+    ) -> tuple[StructureState, list[tuple[str, ...]]]:
+        state = StructureState()
+        grouped = []
+        for bar in bars:
+            state, events = step_structure(
+                state,
+                bar,
+                replace(POLICY, geometry=geometry, max_height_atr=ceiling),
+                prior_range=pre_run,
+                atr_ticks=Decimal(20),
+                trace_box_wait=True,
+            )
+            grouped.append(tuple(event.kind for event in events))
+        assert state.last_up is None and state.last_down is not None
+        assert state.last_down.boundary_ticks == 53
+        assert ["RUN_CONFIRMED" in row for row in grouped] == [
+            index in (4, 9) for index in range(len(bars))
+        ]
+        return state, grouped
+
+    strict, strict_events = run("G2", None)
+    assert strict.active is None and strict.pending is None
+    assert all("BOX_WAIT_ANCHOR_UNAVAILABLE" in strict_events[i] for i in (4, 9))
+
+    fallback, events = run("G2b", None)
+    assert "BOX_CREATED" in events[5]
+    assert fallback.active is not None and fallback.active.midpoint == Decimal(99)
+    assert fallback.pending is not None
+    assert fallback.pending.geometry == Box(
+        53, 120, Decimal("86.5"), "G2b", bars[-1].times.available_at
+    )
+
+    limited, limited_events = run("G2b", Decimal(3))
+    assert limited.active == fallback.active and limited.pending is None
+    assert "BOX_WAIT_HEIGHT_FILTER" in limited_events[9]

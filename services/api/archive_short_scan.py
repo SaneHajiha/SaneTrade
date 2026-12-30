@@ -13,8 +13,9 @@ from packages.strategy_core.events import BarClosed
 from packages.strategy_core.owner_research_signals import ClosedCandle, ObservedBreak, fixed_short
 from packages.strategy_core.research_rules import StrictModel
 from packages.strategy_core.runs import RunPolicy
+from packages.strategy_core.signals import FIXED_STOP_PRICE_V1
 from packages.strategy_core.structure import StructurePolicy, StructureState, step_structure
-from services.api.history_replay import price
+from services.api.history_replay import INCREMENT, price
 from services.api.owner_chart import PERIODS, Candle, chart
 
 H4 = PERIODS["H4"]
@@ -135,7 +136,7 @@ def archive_short_scan(root: Path, request: ArchiveShortRequest) -> ArchiveShort
                     close_label_s=following.time,
                     close_ticks=close,
                     bos_ticks=level,
-                    fixed_stop_ticks=level + 20,
+                    fixed_stop_ticks=level + int(FIXED_STOP_PRICE_V1 / INCREMENT),
                     box_lower_ticks=active.lower,
                     box_upper_ticks=active.upper,
                 )

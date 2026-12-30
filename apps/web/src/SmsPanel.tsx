@@ -13,12 +13,9 @@ type Probe = Schema["SmsAccountProbe"]
 type Action = { label: string; detail?: string; execute: (proof: Proof) => Promise<void> }
 
 const fields = [
-  ["test", "ارسال آزمایشی"],
   ["sign_in", "ورود دومرحله‌ای"],
   ["verify_mobile", "تأیید شمارهٔ موبایل"],
   ["recover_password", "بازیابی رمز"],
-  ["security_alert", "هشدارهای امنیتی"],
-  ["notification", "اعلان‌های عمومی"],
 ] as const satisfies readonly (readonly [keyof Schema["Templates"], string])[]
 
 const errors: Record<string, string> = {
@@ -28,6 +25,7 @@ const errors: Record<string, string> = {
   sms_api_key_invalid: "قالب کلید API معتبر نیست.",
   sms_template_or_sender_required: "خط ارسال یا شناسهٔ الگوی مربوط به این گزینه را وارد کنید.",
   sms_mobile_invalid: "شمارهٔ موبایل ایران معتبر نیست.",
+  sms_unapproved_template_or_use: "شناسهٔ الگو باید با کاربرد تأییدشدهٔ آن یکسان باشد.",
   sms_test_disabled: "ارسال آزمایشی را فعال و تنظیمات را ذخیره کنید.",
   sms_external_writes_disabled: "ارسال بیرونی در این محیط غیرفعال است.",
   sms_test_limit: "سقف پنج تلاش در ۲۴ ساعت یا فاصلهٔ یک دقیقه‌ای بین ارسال‌ها رعایت نشده است.",
@@ -78,7 +76,6 @@ export function SmsPanel({ token }: { token: string }) {
   const [action, setAction] = useState<Action | null>(null)
   const [busy, setBusy] = useState(false)
   const dialog = useRef<HTMLDialogElement>(null)
-  const testId = useRef<{ target: string; id: string } | null>(null)
 
   useEffect(() => {
     const request = new AbortController()
@@ -152,9 +149,9 @@ export function SmsPanel({ token }: { token: string }) {
       requested: {
         sign_in: values.has("use_sign_in"),
         recover_password: values.has("use_recovery"),
-        notifications: values.has("use_notifications"),
+        notifications: false,
       },
-      test_enabled: values.has("test_enabled"),
+      test_enabled: false,
     }
     const keyField = form.elements.namedItem("api_key")
     if (keyField instanceof HTMLInputElement) keyField.value = ""
@@ -168,33 +165,9 @@ export function SmsPanel({ token }: { token: string }) {
     })
   }
 
-  function testSend(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const values = new FormData(event.currentTarget)
-    const mobile = String(values.get("mobile")).trim()
-    const mode = values.get("mode") === "template" ? "template" : "sender"
-    const target = mobile + "|" + mode
-    if (!testId.current || testId.current.target !== target) {
-      testId.current = {target, id: crypto.randomUUID()}
-    }
-    const id = testId.current.id
-    begin({
-      label: "ارسال پیامک آزمایشی",
-      detail: "یک ارسال به شمارهٔ " + mobile + " ثبت می‌شود و ممکن است از اعتبار پنل کسر شود.",
-      async execute(proof) {
-        const receipt = await smsCall<Attempt>(token, "/test", "POST", {
-          ...proof, request_id: id, mobile, mode, destination_confirmed: true,
-        })
-        record(receipt)
-        if (receipt.state !== "unknown" && receipt.state !== "sending") testId.current = null
-        setMessage(receipt.state === "unknown" ? "نتیجهٔ ارسال نامشخص است. تاریخچه را بررسی کنید." : states[receipt.state])
-      },
-    })
-  }
-
   return <section className="sms-console" aria-labelledby="sms-provider" aria-busy={loading || busy}>
     <header className="sms-intro">
-      <div><h2 id="sms-provider">ملی پیامک</h2><p>تنظیم اتصال، آزمون ارسال و رسید پیامک‌ها</p></div>
+      <div><h2 id="sms-provider">ملی پیامک</h2><p>اتصال پیامک ورود، تأیید موبایل و بازیابی رمز</p></div>
       {settings && <span className="sms-status">{settings.key_stored ? "اعتبارنامه ثبت شده" : "در انتظار تنظیم اتصال"}</span>}
     </header>
     {loading && <p role="status">در حال خواندن تنظیمات و تاریخچه…</p>}
@@ -220,19 +193,25 @@ export function SmsPanel({ token }: { token: string }) {
           <fieldset>
             <legend>شناسهٔ الگوهای خدماتی</legend>
             <div className="sms-fields">
-              {fields.map(([id, label]) => <label key={id}>{label}<input type="number" dir="ltr"
-                inputMode="numeric" min={1} max={2147483647} step={1} name={id}
-                defaultValue={settings.templates?.[id] ?? ""}/></label>)}
+              {fields.map(([id, label]) => {
+                const approved = settings.approved_templates?.[id]
+                const configured = settings.templates?.[id]
+                const enabled = settings.enabled_uses?.[id]
+                return <label key={id}>{label}
+                  <input type="number" dir="ltr" inputMode="numeric" min={approved} max={approved}
+                    step={1} name={id} defaultValue={configured === approved ? configured ?? "" : ""}/>
+                  <small>الگوی تأییدشده: <bdi>{approved ?? "—"}</bdi> · {configured === approved && approved
+                    ? "ثبت‌شده" : "ثبت نشده"} · {enabled ? "فعال" : "غیرفعال"}</small>
+                </label>
+              })}
             </div>
           </fieldset>
           <fieldset aria-describedby="sms-policy-note">
             <legend>کاربردهای درخواستی</legend>
-            <p id="sms-policy-note">انتخاب‌ها به‌عنوان تنظیمات آماده‌سازی ذخیره می‌شوند. فعال‌سازی ورود، بازیابی و اعلان پیامکی به تأیید شماره و آزمون گردش مربوط نیاز دارد. Authenticator فعال می‌ماند.</p>
+            <p id="sms-policy-note">انتخاب‌ها به‌عنوان تنظیمات آماده‌سازی ذخیره می‌شوند. فعال‌سازی ورود و بازیابی پیامکی به تأیید شماره و آزمون گردش مربوط نیاز دارد. Authenticator فعال می‌ماند.</p>
             <label className="sms-check"><input name="use_sign_in" type="checkbox" defaultChecked={settings.requested?.sign_in}/> ورود دومرحله‌ای پیامکی</label>
             <label className="sms-check"><input name="use_recovery" type="checkbox" defaultChecked={settings.requested?.recover_password}/> استفاده از پیامک در بازیابی رمز</label>
-            <label className="sms-check"><input name="use_notifications" type="checkbox" defaultChecked={settings.requested?.notifications}/> اعلان‌ها از کانال پیامک</label>
           </fieldset>
-          <label className="sms-check"><input name="test_enabled" type="checkbox" defaultChecked={settings.test_enabled}/> اجازهٔ ارسال آزمایشی دستی</label>
           <button type="submit" className="theme" disabled={!settings.available || busy || loading}>ذخیرهٔ تنظیمات</button>
         </form>
       </section>
@@ -255,22 +234,11 @@ export function SmsPanel({ token }: { token: string }) {
             <div><dt>خطوط اختصاصی</dt><dd><bdi>{probe.sender_lines?.join("، ") || "در دسترس نیست"}</bdi></dd></div>
           </dl>}
         </section>
-        <section className="sms-card" aria-labelledby="sms-test-title">
-          <h3 id="sms-test-title">ارسال آزمایشی</h3>
-          <p>سقف روزانه {settings.test_daily_limit} تلاش. الگوی آزمون باید یک متغیر متنی داشته باشد.</p>
-          {!settings.external_writes && <p>ارسال بیرونی در این محیط غیرفعال است.</p>}
-          <form className="sms-form" onSubmit={testSend}>
-            <label>شمارهٔ مقصد<input type="tel" name="mobile" dir="ltr" autoComplete="off"
-              required maxLength={24} placeholder="09…"/></label>
-            <label>روش ارسال<select name="mode" defaultValue={settings.sender ? "sender" : "template"} key={settings.revision}>
-              <option value="sender" disabled={!settings.sender}>متن آزمایشی از خط فرستنده</option>
-              <option value="template" disabled={!settings.templates?.test}>الگوی خدماتی آزمون</option>
-            </select></label>
-            <label className="sms-check"><input type="checkbox" required/> اجازهٔ دریافت پیامک از صاحب شماره گرفته شده است.</label>
-            <button type="submit" className="theme" disabled={!settings.test_enabled || !settings.external_writes || busy || loading}>
-              بررسی و ارسال پیامک
-            </button>
-          </form>
+        <section className="sms-card" aria-labelledby="sms-policy-title">
+          <h3 id="sms-policy-title">وضعیت ارسال</h3>
+          <p>{settings.external_writes ? "مجوز ارسال بیرونی روشن است." : "ارسال بیرونی در این محیط غیرفعال است."}</p>
+          <p>رسید تحویل برای اثبات ارسال لازم است. بررسی اعتبار فقط اتصال را می‌سنجد.</p>
+          <p>آزمون عمومی و اعلان‌ها از تلگرام و بله مدیریت می‌شوند.</p>
         </section>
       </div>
 

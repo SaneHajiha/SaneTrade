@@ -150,6 +150,28 @@ def test_synthetic_confirmation_expires_without_using_future_quotes() -> None:
     assert at_boundary.reason == "OPEN" and at_boundary.entry_at == deadline
 
 
+def test_pending_fill_is_cancelled_at_invalidation_before_or_on_first_quote() -> None:
+    first = BASE + timedelta(seconds=2)
+    replay = partial(
+        tick_backtest,
+        (SIGNAL,),
+        (ObservedQuote(first, 100, 101),),
+        scenario=replace(SCENARIO, entry_delay=timedelta(seconds=2)),
+        cancel_pending_on_rule_exit=True,
+        account=ACCOUNT,
+        pip_size=Decimal("0.01"),
+        entry_atr_ticks={},
+        atr_reward_multiple=None,
+        rollovers=(),
+    )
+    for invalidated_at in (BASE + timedelta(seconds=1), first):
+        (rejected,) = replay(rule_exits={SIGNAL.breakout_id: invalidated_at})
+        assert rejected.rejection == "ENTRY_INVALIDATED"
+        assert rejected.entry_at is None and rejected.fill_ticks is None
+    (entered,) = replay(rule_exits={SIGNAL.breakout_id: first + timedelta(seconds=1)})
+    assert entered.entry_at == first and entered.rejection is None
+
+
 def test_synthetic_m1_delay_and_ambiguous_path_are_causal() -> None:
     (plan,) = plan_exits(
         SIGNAL,

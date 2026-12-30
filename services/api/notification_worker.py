@@ -25,6 +25,7 @@ from services.api.notification_center import (
     DeliveryRecord,
     load_preferences,
 )
+from services.api.notification_security import SecurityKind, recent_security
 from services.api.notifications import Incident
 from services.api.recipient_dispatch import fan_out, poll, send_one
 from services.api.settings import Settings
@@ -75,6 +76,8 @@ def tick(
     capture: CaptureStatus,
     now: datetime,
     fallback: Bot | None = None,
+    security_events: tuple[tuple[UUID, SecurityKind], ...] = (),
+    security_enabled: bool = False,
 ) -> str:
     if not prefs.fallback_to_other:
         fallback = None
@@ -125,7 +128,27 @@ def tick(
         enqueue(conn, bot, UUID(keys[kind]), kind)
     for kind, key in scheduled(prefs, now):
         enqueue(conn, bot, key, kind, capture.status)
-    primary = dispatch_one(conn, bot, fallback=fallback)
+    choices = (
+        security_enabled and prefs.security_login,
+        security_enabled and prefs.security_password_changed,
+        security_enabled and prefs.security_login_anomaly,
+    )
+    for key, security_kind in security_events:
+        selected = dict(
+            zip(
+                ("SECURITY_LOGIN", "SECURITY_PASSWORD_CHANGED", "SECURITY_LOGIN_ANOMALY"),
+                choices,
+                strict=True,
+            )
+        )[security_kind]
+        if selected:
+            enqueue(conn, bot, key, security_kind, lifetime_seconds=86400)
+    quiet = prefs.quiet_hours
+    if quiet is not None:
+        current = now.astimezone(TEHRAN).strftime("%H:%M")
+        if quiet.contains(current):
+            return "quiet"
+    primary = dispatch_one(conn, bot, fallback=fallback, security_selection=choices)
     if fallback:
         dispatch_one(conn, fallback, standby_for=bot)
     return primary
@@ -183,6 +206,7 @@ def channel_tick(
     capture: CaptureStatus,
     now: datetime,
     automatic: bool = True,
+    security_enabled: bool = False,
 ) -> None:
     try:
         bot = load_bot(private / f"{channel}.json", channel)
@@ -202,7 +226,18 @@ def channel_tick(
             except ValueError:
                 print("Standby destination unavailable", flush=True)
         with closing(open_queue(queue)) as delivery:
-            tick(delivery, bot, selection, capture, now, fallback)
+            events = (
+                recent_security(database, now)
+                if security_enabled
+                and selection.enabled
+                and (
+                    selection.security_login
+                    or selection.security_password_changed
+                    or selection.security_login_anomaly
+                )
+                else ()
+            )
+            tick(delivery, bot, selection, capture, now, fallback, events, security_enabled)
     if automatic:
         fan_out(database, bot, capture, now)
     for _ in range(10):
@@ -259,6 +294,7 @@ def _process(
                         capture,
                         now,
                         settings.notification_automatic_enabled,
+                        settings.notification_security_events_enabled,
                     )
                     for channel in channels
                 ]

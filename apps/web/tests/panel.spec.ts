@@ -1,3 +1,4 @@
+import { emptyMarketArchive } from "./isolatedApi"
 import { expect, test } from "@playwright/test"
 
 test.beforeEach(async ({ page }) => {
@@ -8,6 +9,7 @@ test.beforeEach(async ({ page }) => {
 })
 
 test("Production hides the dashboard until a server-verified session", async ({ page }) => {
+  await emptyMarketArchive(page)
   let role: "owner" | null = null
   await page.route("**/v1/auth/session", route => route.fulfill({ json: { production: true, role } }))
   await page.route("**/v1/panel-readiness", route => route.fulfill({

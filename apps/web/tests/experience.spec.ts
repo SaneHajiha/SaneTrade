@@ -4,6 +4,8 @@ test("mobile sign-in handles localized codes, rate limits, recovery and theme", 
   await page.setViewportSize({width: 390, height: 844})
   await page.route("**/v1/auth/session", route =>
     route.fulfill({ json: { production: true, managed: true, role: null } }))
+  await page.route("**/v1/auth/sms/options", route =>
+    route.fulfill({ json: { sign_in: false, recover_password: false } }))
   const codes: string[] = []
   await page.route("**/v1/auth/login", route => {
     codes.push(route.request().postDataJSON().code)

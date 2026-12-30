@@ -1,6 +1,8 @@
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from itertools import groupby
+from random import Random
 
 from hypothesis import given, settings
 from hypothesis import strategies as st
@@ -53,3 +55,22 @@ def test_synthetic_late_data_preserves_original_event_stream() -> None:
     assert rerun.original_events_unchanged == observed.events
     assert rerun.invalidated_from == data[1].bar.times.event_time
     assert rerun.recomputed_history.checkpoint.input_hash != observed.checkpoint.input_hash
+
+
+def test_twenty_seeded_tapes_preserve_all_twenty_thousand_prefixes() -> None:
+    for seed in range(20):
+        random = Random(seed)  # noqa: S311 - reproducible synthetic inputs
+        prices = [random.randrange(50, 900) for _ in range(1_000)]
+        data = inputs(prices)
+        full = replay(data, POLICY, through=data[-1].available_at)
+        expected = {
+            available: tuple(events)
+            for available, events in groupby(full.events, key=lambda event: event.available_at)
+        }
+        checkpoint = None
+        for index, item in enumerate(data, 1):
+            partial = replay((item,), POLICY, through=item.available_at, resume=checkpoint)
+            assert partial.events == expected.get(item.available_at, ())
+            checkpoint = partial.checkpoint
+            assert checkpoint.processed == index
+        assert checkpoint == full.checkpoint

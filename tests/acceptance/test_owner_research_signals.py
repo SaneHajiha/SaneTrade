@@ -211,3 +211,51 @@ def test_atr_uses_only_available_closed_h4_observations():
     last = bars[-1].times
     assert last_closed_h4_atr(bars, as_of=last.event_time, smoothing="sma_tr") is None
     assert last_closed_h4_atr(bars, as_of=last.available_at, smoothing="sma_tr") == Decimal(4)
+
+
+def test_absolute_owner_short_price_and_gross_regression():
+    bar = candle("H4", START, Decimal(340000))
+    signal = fixed_short(
+        "absolute-v1", ObservedBreak(bar, Decimal(340200)), BOX, as_of=bar.times.available_at
+    )
+    assert signal
+    (fixed,) = plan_exits(
+        signal,
+        Decimal(340000),
+        tick_size=PIP,
+        pip_size=None,
+        atr_ticks=None,
+        atr_reward_multiple=None,
+        fixed_policy="OWNER_ABSOLUTE_V1",
+    )
+    assert (fixed.stop_ticks * PIP, fixed.target_ticks * PIP) == (3422, 3360)
+    units = Decimal(100) * Decimal("0.01")
+    assert (fixed.fill_ticks - fixed.target_ticks) * PIP * units == 40
+    assert (fixed.fill_ticks - fixed.stop_ticks) * PIP * units == -22
+
+
+def test_absolute_owner_buy_anchors_stop_to_box_bottom():
+    low = ConfirmedLow(Decimal(340200), START + timedelta(hours=8), START + timedelta(hours=10))
+    bar = candle("H1", START + timedelta(hours=12), Decimal(340400))
+    at = bar.times.available_at
+    signal = fixed_counter_buy(
+        "absolute-v1",
+        low,
+        ObservedBreak(
+            bar, Decimal(340300), candle("H1", START + timedelta(hours=11), Decimal(340300))
+        ),
+        BOX,
+        confirmation_quote=ObservedQuote(at, 340449, 340450),
+        as_of=at,
+    )
+    assert signal
+    (fixed,) = plan_exits(
+        signal,
+        Decimal(340450),
+        tick_size=PIP,
+        pip_size=None,
+        atr_ticks=None,
+        atr_reward_multiple=None,
+        fixed_policy="OWNER_ABSOLUTE_V1",
+    )
+    assert (fixed.stop_ticks * PIP, fixed.target_ticks * PIP) == (3380, 3405)

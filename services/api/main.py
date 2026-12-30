@@ -8,7 +8,15 @@ from time import monotonic
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
-from fastapi import Depends, FastAPI, Query, Request, WebSocket, WebSocketDisconnect
+from fastapi import (
+    BackgroundTasks,
+    Depends,
+    FastAPI,
+    Query,
+    Request,
+    WebSocket,
+    WebSocketDisconnect,
+)
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
@@ -34,6 +42,7 @@ from services.api.db import connect
 from services.api.managed_auth import SESSION_SECONDS, AccountError, Accounts, Permission
 from services.api.notification_center import router as notification_router
 from services.api.notification_recipients import router as recipient_router
+from services.api.notification_security import record_security, report_suspicious_login
 from services.api.probability_readiness import NoProbability, ProbabilityReadiness
 from services.api.project_progress import router as project_router
 from services.api.research_preview import ResearchPreview, build_preview
@@ -373,7 +382,10 @@ def make_app(settings: Settings | None = None) -> FastAPI:
         responses={401: {"model": Problem}, 503: {"model": Problem}},
     )
     def login(
-        request: Request, credentials: LoginBody, response: Response
+        request: Request,
+        credentials: LoginBody,
+        response: Response,
+        background_tasks: BackgroundTasks,
     ) -> LoginResult | Response:
         auth: Auth | None = app.state.auth
         accounts: Accounts | None = app.state.accounts
@@ -395,6 +407,8 @@ def make_app(settings: Settings | None = None) -> FastAPI:
             auth, result = None, None
         response.headers["Cache-Control"] = "no-store"
         if result is not None:
+            if config.notification_security_events_enabled:
+                background_tasks.add_task(record_security, app.state.engine, "SECURITY_LOGIN")
             if config.production_sessions:
                 response.set_cookie(
                     SESSION_COOKIE,
@@ -407,6 +421,15 @@ def make_app(settings: Settings | None = None) -> FastAPI:
                 )
                 return result.model_copy(update={"access_token": ""})
             return result
+        if (
+            config.notification_security_events_enabled
+            and auth is not None
+            and accounts is not None
+            and credentials.login not in accounts.reserved
+        ):
+            background_tasks.add_task(
+                report_suspicious_login, app.state.engine, accounts, credentials.login
+            )
         code = "auth_unavailable" if auth is None else "invalid_credentials"
         data = Problem(code=code, correlation_id=request.state.correlation_id)
         return JSONResponse(

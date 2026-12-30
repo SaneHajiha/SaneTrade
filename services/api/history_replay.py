@@ -12,6 +12,7 @@ from pydantic import Field
 
 from packages.data.timebase import EventTimes
 from packages.strategy_core.events import BarClosed
+from packages.strategy_core.geometry import Geometry, PriorRange
 from packages.strategy_core.research_rules import (
     ClosedObservation,
     ResearchRules,
@@ -19,7 +20,7 @@ from packages.strategy_core.research_rules import (
     StrictModel,
     evaluate_group,
 )
-from packages.strategy_core.runs import RunPolicy
+from packages.strategy_core.runs import RunConfirmed, RunPolicy
 from packages.strategy_core.structure import (
     BoxVersion,
     StructurePolicy,
@@ -127,13 +128,29 @@ def trace(
     run_count: int,
     *,
     evaluation_from_label: int | None = None,
+    run_variant: Literal["A", "B"] = "A",
+    geometry: Geometry = "G1",
+    trace_box_wait: bool = False,
+    run_max_span: int | None = None,
+    inside_ref: Literal["immediate_prev", "last_counted"] = "immediate_prev",
+    inside_strict: bool = True,
+    doji_body_ratio: Decimal = Decimal("0.1"),
 ) -> tuple[list[HistoricalStep], int, int]:
     if len(series) < 2:
         raise ValueError("At least two successive observations required")
     # Preset must be explicitly selected. Its parameters never change a baseline.
     policy = StructurePolicy(
-        RunPolicy("A", run_count, Decimal("0.1"), "immediate_prev", True, None, None, False),
-        "G1",
+        RunPolicy(
+            run_variant,
+            run_count,
+            doji_body_ratio,
+            inside_ref,
+            inside_strict,
+            run_max_span,
+            None,
+            False,
+        ),
+        geometry,
         "ignore",
         "wick",
         None,
@@ -147,6 +164,24 @@ def trace(
     active = False
     ranges: list[int] = []
     previous: int | None = None
+    prior_closes: list[BarClosed] = []
+
+    state_before_run: dict[datetime, StructureState] = {}
+
+    def pre_run_range(run: RunConfirmed) -> tuple[RunConfirmed | None, PriorRange | None]:
+        start = state_before_run[run.started_at]
+        opposite = start.last_up if run.direction == "DOWN" else start.last_down
+        if opposite is not None:
+            return opposite, None
+        causal = [row for row in prior_closes if row.times.available_at < run.started_at]
+        if not causal:
+            return None, None
+        return None, PriorRange(
+            available_at=causal[-1].times.available_at,
+            high=max(row.high_ticks for row in causal),
+            low=min(row.low_ticks for row in causal),
+        )
+
     for i, (bar, following) in enumerate(zip(series, series[1:], strict=False)):
         if following.time - bar.time != PERIODS[period]:
             # No assumed session calendar or forward fill. Do not trade across holes.
@@ -155,6 +190,8 @@ def trace(
             active = False
             state = StructureState()
             past.clear()
+            prior_closes.clear()
+            state_before_run.clear()
             ranges.clear()
             previous = None
             continue
@@ -163,7 +200,18 @@ def trace(
         o, h, low, c = map(price, (bar.open, bar.high, bar.low, bar.close))
         closed = BarClosed(EventTimes(at, at, at), at - timedelta(seconds=1), o, h, low, c)
         prior = state
-        state, events = step_structure(state, closed, policy, atr_ticks=None)
+        if geometry == "G2b":
+            state_before_run[at] = prior
+        state, events = step_structure(
+            state,
+            closed,
+            policy,
+            atr_ticks=None,
+            pre_run_range_for=pre_run_range if geometry == "G2b" else None,
+            trace_box_wait=trace_box_wait,
+        )
+        if geometry == "G2b":
+            prior_closes.append(closed)
         names = [e.kind for e in events]
         if previous is not None:
             ranges.append(max(h - low, abs(h - previous), abs(low - previous)))

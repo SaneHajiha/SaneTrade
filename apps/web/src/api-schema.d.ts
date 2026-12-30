@@ -824,6 +824,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/workspace/baseline-library": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Baseline Library */
+        get: operations["baseline_library_v1_workspace_baseline_library_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/workspace/chart/{symbol}/{period}/{day}": {
         parameters: {
             query?: never;
@@ -1438,6 +1455,64 @@ export interface components {
             /** Year */
             year: number;
         };
+        /** ArchiveScanner */
+        ArchiveScanner: {
+            /** Bos Ticks */
+            bos_ticks?: number | null;
+            /** Box Ceiling Ticks */
+            box_ceiling_ticks?: number | null;
+            /** Box Floor Ticks */
+            box_floor_ticks?: number | null;
+            /** Box Midpoint Ticks */
+            box_midpoint_ticks?: string | null;
+            /** Expiry Label */
+            expiry_label?: number | null;
+            /** Last Closed Label */
+            last_closed_label?: number | null;
+            /**
+             * Preset
+             * @default A_G1_RESEARCH
+             * @constant
+             */
+            preset: "A_G1_RESEARCH";
+            /**
+             * Provenance
+             * @default HISTORICAL_REPLAY
+             * @constant
+             */
+            provenance: "HISTORICAL_REPLAY";
+            /** Reference Close Ticks */
+            reference_close_ticks?: number | null;
+            /** Reward Risk */
+            reward_risk?: string | null;
+            /**
+             * Run Confirmed
+             * @default false
+             */
+            run_confirmed: boolean;
+            /**
+             * Run Down
+             * @default 0
+             */
+            run_down: number;
+            /**
+             * Run Up
+             * @default 0
+             */
+            run_up: number;
+            /**
+             * Status
+             * @default INSUFFICIENT_HISTORY
+             * @enum {string}
+             */
+            status: "INSUFFICIENT_HISTORY" | "WAIT_STRUCTURE" | "WAIT_BOS" | "RESEARCH_CANDIDATE";
+            /** Stop Ticks */
+            stop_ticks?: number | null;
+            /** Target Ticks */
+            target_ticks?: number | null;
+            /** Trend */
+            trend?: ("UP" | "DOWN") | null;
+        };
         /** ArchiveShortCandidate */
         ArchiveShortCandidate: {
             /** Bos Ticks */
@@ -1532,6 +1607,29 @@ export interface components {
              * Format: date-time
              */
             occurred_at: string;
+        };
+        /** BaselineLibrary */
+        BaselineLibrary: {
+            /** Adjusted Tails */
+            adjusted_tails: {
+                [key: string]: string | null;
+            };
+            /**
+             * Decision
+             * @default NO_CANDIDATE
+             * @constant
+             */
+            decision: "NO_CANDIDATE";
+            /**
+             * Provenance
+             * @default SYNTHETIC
+             * @constant
+             */
+            provenance: "SYNTHETIC";
+            /** Summaries */
+            summaries: {
+                [key: string]: components["schemas"]["ReplaySummary"];
+            };
         };
         /** BatchDelivery */
         BatchDelivery: {
@@ -1672,11 +1770,27 @@ export interface components {
              * @default false
              */
             mt5_disconnect: boolean;
+            quiet_hours?: components["schemas"]["QuietHours"] | null;
             /**
              * Recorder Stale
              * @default false
              */
             recorder_stale: boolean;
+            /**
+             * Security Login
+             * @default false
+             */
+            security_login: boolean;
+            /**
+             * Security Login Anomaly
+             * @default false
+             */
+            security_login_anomaly: boolean;
+            /**
+             * Security Password Changed
+             * @default false
+             */
+            security_password_changed: boolean;
             /**
              * Transfer Failure
              * @default false
@@ -1852,8 +1966,16 @@ export interface components {
         };
         /** ConsoleSettings */
         ConsoleSettings: {
+            /** Approved Templates */
+            approved_templates?: {
+                [key: string]: number;
+            };
             /** Available */
             available: boolean;
+            /** Enabled Uses */
+            enabled_uses?: {
+                [key: string]: boolean;
+            };
             /**
              * External Writes
              * @default false
@@ -2040,6 +2162,27 @@ export interface components {
             /** Qr Png */
             qr_png: string;
         };
+        /** ExecutionGeometry */
+        ExecutionGeometry: {
+            /** Bos Distance Ticks */
+            bos_distance_ticks: string | null;
+            /** Grid Stop Ticks */
+            grid_stop_ticks: string;
+            /** Grid Target Ticks */
+            grid_target_ticks: string;
+            /** Planned Reward Risk */
+            planned_reward_risk: string | null;
+            /** Raw Stop Ticks */
+            raw_stop_ticks: string;
+            /** Raw Target Ticks */
+            raw_target_ticks: string;
+            /** Realized Reward Risk */
+            realized_reward_risk?: string | null;
+            /** Stop Distance Ticks */
+            stop_distance_ticks: string;
+            /** Target Distance Ticks */
+            target_distance_ticks: string;
+        };
         /** @enum {string} */
         ExitReason: "STOP" | "TARGET" | "OTHER_EXIT" | "AMBIGUOUS" | "OPEN" | "BUSY" | "UNFILLED";
         /** Factor */
@@ -2052,7 +2195,9 @@ export interface components {
             proof: string;
         };
         /** @enum {string} */
-        FillRejection: "ENTRY_EXPIRED" | "ENTRY_DEVIATION" | "VOLUME" | "MARGIN" | "STOP_DISTANCE" | "NO_QUOTE" | "ATR_UNAVAILABLE" | "INVALID_EXIT_PLAN";
+        FillRejection: "ENTRY_EXPIRED" | "ENTRY_INVALIDATED" | "ENTRY_DEVIATION" | "VOLUME" | "MARGIN" | "STOP_DISTANCE" | "NO_QUOTE" | "ATR_UNAVAILABLE" | "INVALID_EXIT_PLAN" | "MIN_REWARD_RISK";
+        /** @enum {string} */
+        Geometry: "G1" | "G2" | "G2b" | "G3";
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -2066,6 +2211,25 @@ export interface components {
              * @constant
              */
             status: "ok";
+        };
+        /** HistoricalChartBar */
+        HistoricalChartBar: {
+            /** Box Lower Ticks */
+            box_lower_ticks?: number | null;
+            /** Box Upper Ticks */
+            box_upper_ticks?: number | null;
+            /** Close Ticks */
+            close_ticks: number;
+            /** Events */
+            events?: string[];
+            /** High Ticks */
+            high_ticks: number;
+            /** Low Ticks */
+            low_ticks: number;
+            /** Open Ticks */
+            open_ticks: number;
+            /** Time */
+            time: number;
         };
         /** HistoricalCoverage */
         HistoricalCoverage: {
@@ -2175,6 +2339,8 @@ export interface components {
         HistoricalReport: {
             /** Candidates */
             candidates: components["schemas"]["Candidate"][];
+            /** Chart Bars */
+            chart_bars?: components["schemas"]["HistoricalChartBar"][];
             /**
              * Clock
              * @enum {string}
@@ -2293,11 +2459,21 @@ export interface components {
             /** Commission Per Lot Side */
             commission_per_lot_side: number | string;
             /**
+             * Confirmation Delay Seconds
+             * @default 0
+             */
+            confirmation_delay_seconds: number;
+            /**
              * Currency
              * @default USD
              * @constant
              */
             currency: "USD";
+            /**
+             * Doji Body Ratio
+             * @default 0.1
+             */
+            doji_body_ratio: number | string;
             /**
              * End
              * Format: date
@@ -2306,14 +2482,58 @@ export interface components {
             /** Entry Window Seconds */
             entry_window_seconds: number;
             /**
+             * Fixed Semantics
+             * @default LEGACY_PIP_V1
+             * @enum {string}
+             */
+            fixed_semantics: "LEGACY_PIP_V1" | "ABSOLUTE_PRICE_V1";
+            /**
+             * Fixed Stop Price
+             * @default 20
+             */
+            fixed_stop_price: number | string;
+            /**
+             * Fixed Target Price
+             * @default 40
+             */
+            fixed_target_price: number | string;
+            /** @default G1 */
+            geometry: components["schemas"]["Geometry"];
+            /**
+             * Inside Ref
+             * @default immediate_prev
+             * @enum {string}
+             */
+            inside_ref: "immediate_prev" | "last_counted";
+            /**
+             * Inside Strict
+             * @default true
+             */
+            inside_strict: boolean;
+            /**
              * Lots
              * @default 0.01
              */
             lots: number | string;
             /** Max Entry Ticks */
             max_entry_ticks: number;
+            /** Min Reward Risk */
+            min_reward_risk?: ("1.0" | "1.25" | "1.5" | "2.0") | null;
+            /**
+             * Normalize Levels
+             * @default false
+             */
+            normalize_levels: boolean;
             /** Run Count */
             run_count: number;
+            /** Run Max Span */
+            run_max_span?: number | null;
+            /**
+             * Run Variant
+             * @default A
+             * @enum {string}
+             */
+            run_variant: "A" | "B";
             /** Slippage Ticks */
             slippage_ticks: number;
             /**
@@ -2371,11 +2591,21 @@ export interface components {
             /** Commission Per Lot Side */
             commission_per_lot_side: string;
             /**
+             * Confirmation Delay Seconds
+             * @default 0
+             */
+            confirmation_delay_seconds: number;
+            /**
              * Currency
              * @default USD
              * @constant
              */
             currency: "USD";
+            /**
+             * Doji Body Ratio
+             * @default 0.1
+             */
+            doji_body_ratio: string;
             /**
              * End
              * Format: date
@@ -2384,14 +2614,58 @@ export interface components {
             /** Entry Window Seconds */
             entry_window_seconds: number;
             /**
+             * Fixed Semantics
+             * @default LEGACY_PIP_V1
+             * @enum {string}
+             */
+            fixed_semantics: "LEGACY_PIP_V1" | "ABSOLUTE_PRICE_V1";
+            /**
+             * Fixed Stop Price
+             * @default 20
+             */
+            fixed_stop_price: string;
+            /**
+             * Fixed Target Price
+             * @default 40
+             */
+            fixed_target_price: string;
+            /** @default G1 */
+            geometry: components["schemas"]["Geometry"];
+            /**
+             * Inside Ref
+             * @default immediate_prev
+             * @enum {string}
+             */
+            inside_ref: "immediate_prev" | "last_counted";
+            /**
+             * Inside Strict
+             * @default true
+             */
+            inside_strict: boolean;
+            /**
              * Lots
              * @default 0.01
              */
             lots: string;
             /** Max Entry Ticks */
             max_entry_ticks: number;
+            /** Min Reward Risk */
+            min_reward_risk?: ("1.0" | "1.25" | "1.5" | "2.0") | null;
+            /**
+             * Normalize Levels
+             * @default false
+             */
+            normalize_levels: boolean;
             /** Run Count */
             run_count: number;
+            /** Run Max Span */
+            run_max_span?: number | null;
+            /**
+             * Run Variant
+             * @default A
+             * @enum {string}
+             */
+            run_variant: "A" | "B";
             /** Slippage Ticks */
             slippage_ticks: number;
             /**
@@ -2604,6 +2878,7 @@ export interface components {
              * @constant
              */
             source: "XCHIEF_NATIVE_H4";
+            structure?: components["schemas"]["ArchiveScanner"];
             /**
              * Time Basis
              * @default UNVERIFIED_DST
@@ -3314,12 +3589,21 @@ export interface components {
             /** Recipients */
             recipients?: string[] | null;
         };
+        /** @enum {string} */
+        Purpose: "sign_in" | "verify_mobile" | "recover_password";
         /** QueueHealth */
         QueueHealth: {
             /** Due */
             due: number;
             /** Oldest Due Age Seconds */
             oldest_due_age_seconds: number;
+        };
+        /** QuietHours */
+        QuietHours: {
+            /** Ends */
+            ends: string;
+            /** Starts */
+            starts: string;
         };
         /** Readiness */
         Readiness: {
@@ -3374,6 +3658,11 @@ export interface components {
             pending_links?: {
                 [key: string]: string;
             };
+            quiet_hours?: components["schemas"]["QuietHours"] | null;
+            /** Topic Channels */
+            topic_channels?: {
+                [key: string]: "bale" | "telegram" | "both";
+            };
             /** Topics */
             topics?: components["schemas"]["Topic"][];
             weekly?: components["schemas"]["WeeklyHealth"] | null;
@@ -3401,6 +3690,11 @@ export interface components {
             monthly?: components["schemas"]["MonthlyHealth"] | null;
             /** Name */
             name: string;
+            quiet_hours?: components["schemas"]["QuietHours"] | null;
+            /** Topic Channels */
+            topic_channels?: {
+                [key: string]: "bale" | "telegram" | "both";
+            };
             /** Topics */
             topics?: components["schemas"]["Topic"][];
             weekly?: components["schemas"]["WeeklyHealth"] | null;
@@ -3420,6 +3714,17 @@ export interface components {
             /** Codes */
             codes: string[];
         };
+        /** ReplaySummary */
+        ReplaySummary: {
+            /** Attempted Entries */
+            attempted_entries: number;
+            /** Net R */
+            net_r: string | null;
+            /** Outcomes */
+            outcomes: number;
+            /** Settled */
+            settled: number;
+        };
         /** ReplayTrade */
         ReplayTrade: {
             /** Breakout Id */
@@ -3436,6 +3741,7 @@ export interface components {
             fill_ticks?: string | null;
             /** Filled Lots */
             filled_lots?: string | null;
+            geometry?: components["schemas"]["ExecutionGeometry"] | null;
             /** Gross Cash */
             gross_cash?: string | null;
             /** Initial Risk Cash */
@@ -5804,6 +6110,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AuditRow"][];
+                };
+            };
+        };
+    };
+    baseline_library_v1_workspace_baseline_library_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BaselineLibrary"];
                 };
             };
         };

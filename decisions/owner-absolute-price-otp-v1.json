@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "authority": "Owner's consolidated final decisions supplied after PR #44 (51c0696)",
+  "strategy": {
+    "fixed_semantics": "ABSOLUTE_PRICE_V1",
+    "unit": "XAUUSD absolute price",
+    "old_semantics": "LEGACY_PIP_V1",
+    "short": {"confirmation": "STRICT_H4_CLOSE_BELOW_BEARISH_BOS", "stop_above_bos": "20.00", "target_below_execution": "40.00"},
+    "countertrend_long": {"stop_below_main_box_bottom": "20.00", "target": "MAIN_BOX_MIDPOINT"},
+    "volume_lots": "0.01",
+    "atr": "H4 ATR(14) of available closed bars, native price units, prior candidate anchors preserved",
+    "point_b_baseline": "OPEN"
+  },
+  "sms": {
+    "provider": "MeliPayamak",
+    "approved_single_code_templates": {"sign_in": 635761, "verify_mobile": 635762, "recover_password": 635763},
+    "retired_templates": [635760, 635764, 635765],
+    "real_delivery_authorized": false,
+    "non_otp_channels": ["telegram", "bale"]
+  }
+}

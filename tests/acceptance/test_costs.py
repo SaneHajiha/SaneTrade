@@ -50,3 +50,22 @@ def test_synthetic_cost_never_uses_an_early_quote() -> None:
             risk_cash=Decimal(20),
             rollovers=(),
         )
+
+
+def test_synthetic_break_even_is_exposed_for_three_common_cost_scenarios() -> None:
+    import json
+
+    from services.api.research_report import export_report
+
+    rows = json.loads(export_report("json"))["cost_sensitivity"]
+    assert [row["scenario"] for row in rows] == ["low", "base", "high"]
+    assert {row["basis"] for row in rows} == {"SYNTHETIC"}
+    assert [Decimal(row["spread_multiplier"]) for row in rows] == [
+        Decimal(".5"),
+        Decimal(1),
+        Decimal(2),
+    ]
+    breakeven = [Decimal(row["break_even_ticks"]) for row in rows]
+    assert breakeven == sorted(set(breakeven))
+    assert all(Decimal(row["net_cash"]) + Decimal(row["total_cost_cash"]) == 20 for row in rows)
+    assert "break_even_ticks" in export_report("html")

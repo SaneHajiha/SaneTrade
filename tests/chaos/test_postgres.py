@@ -123,6 +123,9 @@ def test_recipient_owner_approval_publication_dedup_and_isolation(database, monk
             }.get
         )
         assert client.get(base).status_code == 403
+        library = "/v1/workspace/baseline-library"
+        assert client.get(library, headers=viewer).status_code == 403
+        assert client.get(library, headers=owner).json()["decision"] == "NO_CANDIDATE"
         assert client.post(base, json={"name": "Viewer"}, headers=viewer).status_code == 403
         ids = []
         body = {"name": "نمونه دعوت", "topics": ["ai_analysis", "chart_image"], "enabled": True}
@@ -184,12 +187,24 @@ def test_recipient_owner_approval_publication_dedup_and_isolation(database, monk
             assert client.put(base + "/" + key, json=body, headers=owner).status_code == 200
             assert client.post(test_addr, json=test_body, headers=owner).status_code == 202
             assert client.post(test_addr, json=test_body, headers=owner).status_code == 202
-        assert send_one(engine, fake) and send_one(engine, fake)
-        assert not send_one(engine, fake)
-        assert [row["chat_id"] for row in deliveries] == [201, 202]
+        quiet = {**body, "quiet_hours": {"starts": "23:00", "ends": "07:00"}}
+        assert client.put(base + "/" + ids[0], json=quiet, headers=owner).status_code == 200
+        during_quiet = datetime(2026, 12, 12, 20, tzinfo=UTC)
+        assert send_one(engine, fake, now=during_quiet)
+        assert [row["chat_id"] for row in deliveries] == [202]
+        assert not send_one(engine, fake, now=during_quiet)
+        assert send_one(engine, fake, now=during_quiet + timedelta(hours=8))
+        assert not send_one(engine, fake, now=during_quiet + timedelta(hours=8))
+        assert [row["chat_id"] for row in deliveries] == [202, 201]
+        assert client.put(base + "/" + ids[0], json=body, headers=owner).status_code == 200
         publication = dict(
             event_key=str(uuid4()), confirmed=True, kind="AI_ANALYSIS", content="نمونه پژوهشی"
         )
+        restricted = {**body, "topic_channels": {"ai_analysis": "bale"}}
+        assert client.put(base + "/" + ids[0], json=restricted, headers=owner).status_code == 200
+        blocked = {**publication, "event_key": str(uuid4()), "recipients": [ids[0]]}
+        assert client.post(base + "/publish", json=blocked, headers=owner).status_code == 409
+        assert client.put(base + "/" + ids[0], json=body, headers=owner).status_code == 200
         for _ in range(2):
             assert (
                 client.post(base + "/publish", json=publication, headers=owner).status_code == 202
@@ -202,7 +217,7 @@ def test_recipient_owner_approval_publication_dedup_and_isolation(database, monk
         )
         assert client.delete(base + f"/{ids[0]}/telegram", headers=owner).status_code == 200
         assert send_one(engine, fake) and not send_one(engine, fake)
-        assert [row["chat_id"] for row in deliveries] == [201, 202, 202]
+        assert [row["chat_id"] for row in deliveries] == [202, 201, 202]
         history = client.get(base + f"/{ids[1]}/history", headers=owner).json()
         assert [item["state"] for item in history["records"]] == ["sent", "sent"]
         assert history["records"][0]["incident"] == "AI_ANALYSIS"
@@ -715,14 +730,21 @@ def test_synthetic_box_history_is_append_only_and_as_of(database):
     later = now + timedelta(hours=4)
     temp = BoxVersion(1, "DOWN", 50, 80, Decimal(65), None, now, 1)
     invalid = BoxVersion(1, "DOWN", 50, 80, Decimal(65), None, now, 1, "INVALIDATED")
+    lifted = BoxVersion(2, "DOWN", 40, 80, Decimal(60), Decimal(65), later, 2)
     events = (
         StructureEvent(1, "a" * 64, now, "BOX_CREATED", 3, "DOWN", temp),
         StructureEvent(2, "b" * 64, later, "BOX_INVALIDATED", 5, "DOWN", invalid),
+        StructureEvent(3, "c" * 64, later, "LIFT", 3, "DOWN", lifted),
     )
     with engine.begin() as conn:
         append_structure(conn, replay_id, events)
         append_structure(conn, replay_id, events)
-        assert box_as_of(conn, replay_id, 1, now)["status"] == "TEMP"
+        first = box_as_of(conn, replay_id, 1, now)
+        newer = box_as_of(conn, replay_id, 2, later)
+        assert first["status"] == "TEMP" and first["initial_midpoint"] == "65"
+        assert newer["prior_midpoint"] == "65" and newer["initial_midpoint"] == "60"
+        assert newer["lower"] == 40 and newer["upper"] == 80
+        assert box_as_of(conn, replay_id, 2, now) is None
         assert box_as_of(conn, replay_id, 1, later)["status"] == "INVALIDATED"
     with pytest.raises(DBAPIError, match="append-only"), engine.begin() as conn:
         conn.execute(text("DELETE FROM structure_journal"))
@@ -973,6 +995,15 @@ def test_member_research_tenants_and_write_permissions(database, monkeypatch, tm
             client.post(proof_url + "/consume", json=acknowledgment, headers=second).status_code
             == 403
         )
+        deviation = client.post(
+            proof_url + "/consume",
+            json={**acknowledgment, "observed_ticks": 124},
+            headers=owner,
+        )
+        assert (deviation.status_code, deviation.json()["detail"]) == (
+            409,
+            "research_proof_unavailable",
+        )
         assert (
             client.post(proof_url + "/consume", json=acknowledgment, headers=owner).status_code
             == 204
@@ -996,6 +1027,11 @@ def test_member_research_tenants_and_write_permissions(database, monkeypatch, tm
         assert client.post(listing_url, json=shared, headers=first).status_code == 403
         published = client.post(listing_url, json=shared, headers=owner)
         assert published.status_code == 201
+        stale_proof = client.post(proof_url + "/consume", json=acknowledgment, headers=owner)
+        assert (stale_proof.status_code, stale_proof.json()["detail"]) == (
+            409,
+            "research_signal_inactive",
+        )
         filtered = client.get(listing_url, headers=first)
         assert [x["id"] for x in filtered.json()] == [published.json()["id"]]
         assert observation.json()["id"] not in filtered.text
@@ -1197,3 +1233,78 @@ def test_0011_rollback_rechecks_after_inflight_member_write(database):
             )
             == "synthetic-member"
         )
+
+
+def test_security_notification_outbox_projects_only_sanitized_recent_events(database):
+    from services.api.notification_security import recent_security, record_security
+
+    _, engine, _ = database
+    record_security(engine, "SECURITY_PASSWORD_CHANGED")
+    record_security(engine, "SECURITY_LOGIN")
+    with engine.begin() as conn:
+        append_event(conn, "unrelated", {"sensitive_fixture": True})
+        assert first_invalid_index(conn) is None
+        rows = conn.execute(
+            text("SELECT actor_id,payload FROM audit_events WHERE action=:action"),
+            {"action": "workspace.notification.security"},
+        ).all()
+        assert {frozenset(row.payload) for row in rows} == {frozenset({"kind"})}
+        assert all(row.actor_id is None for row in rows)
+    now = datetime.now(UTC)
+    first = recent_security(engine, now)
+    assert {kind for _, kind in first} == {"SECURITY_PASSWORD_CHANGED", "SECURITY_LOGIN"}
+    assert recent_security(engine, now) == first
+    assert recent_security(engine, now + timedelta(minutes=5)) == ()
+
+
+def test_autopsy_candidate_requires_frozen_plan_and_never_reuses_source(database):
+    from services.api.trial_ledger import AutopsyPreregistration, EvidenceWindow
+
+    _, engine, _ = database
+    as_of = datetime(2026, 12, 12, tzinfo=UTC)
+    source = "a" * 64
+    origin = EvidenceWindow(
+        starts_at=as_of - timedelta(days=2), ends_at=as_of - timedelta(days=1), sources={source}
+    )
+    plan = AutopsyPreregistration(
+        origin=origin,
+        registered_at=as_of,
+        evaluation_from=as_of + timedelta(days=1),
+        evaluation_scope="FORWARD_NON_HOLDOUT",
+    )
+    hypothesis = Hypothesis(
+        provenance="SYNTHETIC",
+        statement="Test a new causal feature",
+        objective="Synthetic expectancy",
+        dataset_sha256=source,
+        evaluation_policy_sha256="b" * 64,
+        autopsy=plan,
+    )
+    trial = Trial(
+        fold="forward", stage="oos", seed=1, code_sha256="c" * 64, parameter_sha256="d" * 64
+    )
+    evaluation = EvidenceWindow(
+        starts_at=plan.evaluation_from,
+        ends_at=plan.evaluation_from + timedelta(days=1),
+        sources={"e" * 64, "f" * 64},
+    )
+    actor, other, key = uuid4(), uuid4(), uuid4()
+    with engine.begin() as conn:
+        conn.execute(
+            text("INSERT INTO users(id, login) VALUES(:id, 'synthetic-autopsy')"), {"id": actor}
+        )
+        preregister(conn, key, actor, hypothesis)
+        for rejected in (
+            trial,
+            trial.model_copy(update={"forward_evidence": origin}),
+            trial.model_copy(
+                update={"forward_evidence": evaluation.model_copy(update={"sources": {source}})}
+            ),
+        ):
+            with pytest.raises(ValueError, match="fresh forward"):
+                record_trial(conn, uuid4(), actor, key, "manual", rejected)
+        with pytest.raises(ValueError, match="preregistered"):
+            record_trial(conn, uuid4(), other, key, "manual", trial)
+        accepted = trial.model_copy(update={"forward_evidence": evaluation})
+        identity = record_trial(conn, uuid4(), actor, key, "manual", accepted)
+        assert identity == record_trial(conn, uuid4(), actor, key, "manual", accepted)

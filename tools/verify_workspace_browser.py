@@ -30,7 +30,9 @@ def verify() -> int:
     url = make_url(os.environ["SANETRADE_TEST_DATABASE_URL"])
     if url.host not in ("localhost", "127.0.0.1") or url.get_backend_name() != "postgresql":
         raise ValueError("A disposable loopback PostgreSQL instance is required")
-    static = Path("apps/web/dist").resolve(strict=True)
+    static = Path(os.environ.get("SANETRADE_BROWSER_WEB_DIST", "apps/web/dist")).resolve(
+        strict=True
+    )
     if not (static / "index.html").is_file():
         raise ValueError("Build the web panel before testing")
     schema = f"browser_{uuid4().hex}"
@@ -116,6 +118,11 @@ def _browser(url: str, folder: Path, static: Path) -> int:
             static_dir=static,
             owner_research_chart_root=chart_root,
             managed_accounts=True,
+            project_progress_file=(
+                Path(os.environ["SANETRADE_BROWSER_PROJECT_REGISTRY"]).resolve(strict=True)
+                if os.environ.get("SANETRADE_BROWSER_PROJECT_REGISTRY")
+                else None
+            ),
             research_worker_only=worker_only,
             # One loopback peer runs installation, owner, and analyst actions in one minute.
             rate_limit=300,
@@ -130,7 +137,7 @@ def _browser(url: str, folder: Path, static: Path) -> int:
         thread.start()
         worker: subprocess.Popen[bytes] | None = None
         try:
-            for _ in range(100):
+            for _ in range(300):
                 if server.started or not thread.is_alive():
                     break
                 sleep(0.05)
@@ -149,6 +156,8 @@ def _browser(url: str, folder: Path, static: Path) -> int:
                     stdout=subprocess.DEVNULL,
                     stderr=subprocess.DEVNULL,
                 )
+            elif os.environ.get("SANETRADE_ROUTE_GALLERY") == "1":
+                spec = "route-gallery.spec.ts"
             elif os.environ.get("SANETRADE_SCREEN_DIR"):
                 spec = "terminal.spec.ts"
             return subprocess.run(
@@ -166,7 +175,7 @@ def _browser(url: str, folder: Path, static: Path) -> int:
                     "SANETRADE_WORKSPACE_FIXTURE_PASSWORD": sample,
                     "SANETRADE_WORKSPACE_FIXTURE_CODE": totp_value(seed, int(time()) // 30),
                 },
-                timeout=100,
+                timeout=210 if spec == "route-gallery.spec.ts" else 100,
                 check=False,
             ).returncode
         finally:
