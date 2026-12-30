@@ -21,8 +21,9 @@ from services.api.capture_status import CaptureStatus, read_capture_status
 from services.api.db import connect
 from services.api.notification_center import (
     ChannelPreferences,
-    DeliveryHistory,
     DeliveryRecord,
+    HistoryProjection,
+    PrivateDetail,
     load_preferences,
 )
 from services.api.notification_security import SecurityKind, recent_security
@@ -78,6 +79,7 @@ def tick(
     fallback: Bot | None = None,
     security_events: tuple[tuple[UUID, SecurityKind], ...] = (),
     security_enabled: bool = False,
+    detail_links: bool = False,
 ) -> str:
     if not prefs.fallback_to_other:
         fallback = None
@@ -148,9 +150,11 @@ def tick(
         current = now.astimezone(TEHRAN).strftime("%H:%M")
         if quiet.contains(current):
             return "quiet"
-    primary = dispatch_one(conn, bot, fallback=fallback, security_selection=choices)
+    primary = dispatch_one(
+        conn, bot, fallback=fallback, security_selection=choices, detail_links=detail_links
+    )
     if fallback:
-        dispatch_one(conn, fallback, standby_for=bot)
+        dispatch_one(conn, fallback, standby_for=bot, detail_links=detail_links)
     return primary
 
 
@@ -159,11 +163,35 @@ def write_history(conn: sqlite3.Connection, path: Path) -> None:
         SELECT channel,kind,state,attempts FROM notification_delivery
         ORDER BY rowid DESC LIMIT 100
     """)
-    payload = DeliveryHistory(
+    now = datetime.now(UTC).timestamp()
+    with conn:
+        conn.execute("DELETE FROM notification_detail WHERE expires_at <= ?", (now,))
+    details = conn.execute(
+        """
+        SELECT d.channel,d.kind,d.state,d.attempts,l.id,l.expires_at
+        FROM notification_detail AS l JOIN notification_delivery AS d
+        ON d.channel=l.channel AND d.id=l.delivery_id
+        WHERE l.expires_at > ? AND d.state='sent'
+        ORDER BY l.expires_at DESC LIMIT 100
+    """,
+        (now,),
+    )
+    payload = HistoryProjection(
+        details=[
+            PrivateDetail(
+                channel=channel,
+                incident=kind,
+                state=state,
+                attempts=attempts,
+                detail_id=identifier,
+                expires_at=datetime.fromtimestamp(expires_at, UTC),
+            )
+            for channel, kind, state, attempts, identifier, expires_at in details
+        ],
         records=[
             DeliveryRecord(channel=channel, incident=kind, state=state, attempts=attempts)
             for channel, kind, state, attempts in rows
-        ]
+        ],
     )
     pending = path.with_name(f".{path.name}.{uuid4().hex}")
     try:
@@ -207,6 +235,7 @@ def channel_tick(
     now: datetime,
     automatic: bool = True,
     security_enabled: bool = False,
+    detail_links: bool = False,
 ) -> None:
     try:
         bot = load_bot(private / f"{channel}.json", channel)
@@ -237,7 +266,17 @@ def channel_tick(
                 )
                 else ()
             )
-            tick(delivery, bot, selection, capture, now, fallback, events, security_enabled)
+            tick(
+                delivery,
+                bot,
+                selection,
+                capture,
+                now,
+                fallback,
+                events,
+                security_enabled,
+                detail_links,
+            )
     if automatic:
         fan_out(database, bot, capture, now)
     for _ in range(10):
@@ -295,6 +334,7 @@ def _process(
                         now,
                         settings.notification_automatic_enabled,
                         settings.notification_security_events_enabled,
+                        settings.notification_detail_links_enabled,
                     )
                     for channel in channels
                 ]

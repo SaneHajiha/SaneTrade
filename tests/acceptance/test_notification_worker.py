@@ -205,3 +205,78 @@ def test_security_owner_routing_priority_quiet_and_dedup(tmp_path, monkeypatch):
         assert db.execute(
             "SELECT COUNT(*) FROM notification_delivery WHERE kind LIKE 'SECURITY_%'"
         ).fetchone() == (2,)
+
+
+def test_owner_detail_expiry_and_private_projection(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from uuid import uuid4
+
+    from fastapi import HTTPException, Response
+
+    from services.api import notification_center
+    from services.api.bot_delivery import dispatch_one, enqueue
+    from services.api.notification_center import HistoryProjection
+
+    issued = datetime.now(UTC)
+    monkeypatch.setattr(bot_delivery, "time", lambda: issued.timestamp())
+    sent = []
+    test_token = f"123456:{uuid4().hex}"
+
+    def transport(host, path, body):
+        sent.append(body["text"])
+        return {"ok": True, "result": {"message_id": 1}}
+
+    bot = Bot("bale", SecretStr(test_token), 8182317, transport)
+    history = tmp_path / "history.json"
+    key = uuid4()
+    with closing(open_queue(tmp_path / "queue")) as conn:
+        enqueue(conn, bot, key, "TRANSFER_STALE", lifetime_seconds=60)
+        assert dispatch_one(conn, bot, detail_links=True) == "sent"
+        enqueue(conn, bot, key, "TRANSFER_STALE", lifetime_seconds=60)
+        assert dispatch_one(conn, bot, detail_links=True) == "idle"
+        write_history(conn, history)
+
+    projection = HistoryProjection.model_validate_json(history.read_bytes())
+    (detail,) = projection.details
+    assert detail.detail_id != key
+    assert detail.expires_at == issued + timedelta(seconds=60)
+    assert sent[0].endswith(f"https://trade.sanehajiha.ir/login#notification/{detail.detail_id}")
+    assert len(sent) == 1
+    assert test_token not in sent[0] + history.read_text(encoding="utf-8")
+    assert "8182317" not in sent[0] + history.read_text(encoding="utf-8")
+
+    settings = SimpleNamespace(
+        notification_detail_links_enabled=True,
+        notification_history_file=history,
+    )
+    request = SimpleNamespace(
+        state=SimpleNamespace(),
+        app=SimpleNamespace(state=SimpleNamespace(settings=settings, engine=object())),
+    )
+    response = Response()
+    with pytest.raises(HTTPException) as anonymous:
+        notification_center.delivery_detail(detail.detail_id, request, response)
+    assert anonymous.value.status_code == 403
+    request.state.verified_role = "analyst"
+    with pytest.raises(HTTPException) as analyst:
+        notification_center.delivery_detail(detail.detail_id, request, response)
+    assert analyst.value.status_code == 403
+    request.state.verified_role = "owner"
+    assert notification_center.delivery_detail(detail.detail_id, request, response) == detail
+    assert response.headers["Cache-Control"] == "no-store"
+    assert notification_center.delivery_history(request).model_dump().keys() == {"records"}
+    settings.notification_detail_links_enabled = False
+    with pytest.raises(HTTPException) as disabled:
+        notification_center.delivery_detail(detail.detail_id, request, response)
+    assert disabled.value.status_code == 404
+    settings.notification_detail_links_enabled = True
+
+    class Deadline(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return detail.expires_at
+
+    monkeypatch.setattr(notification_center, "datetime", Deadline)
+    with pytest.raises(HTTPException) as expired:
+        notification_center.delivery_detail(detail.detail_id, request, response)
+    assert expired.value.status_code == 404

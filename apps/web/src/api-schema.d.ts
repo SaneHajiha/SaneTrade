@@ -927,6 +927,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/workspace/notifications/history/{identifier}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Delivery Detail */
+        get: operations["delivery_detail_v1_workspace_notifications_history__identifier__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/workspace/notifications/recipients": {
         parameters: {
             query?: never;
@@ -3464,6 +3481,35 @@ export interface components {
             wins: number;
             /** Worst Trade */
             worst_trade?: string | null;
+        };
+        /** PrivateDetail */
+        PrivateDetail: {
+            /** Attempts */
+            attempts: number;
+            /**
+             * Channel
+             * @enum {string}
+             */
+            channel: "bale" | "telegram";
+            /** Created At */
+            created_at?: string | null;
+            /**
+             * Detail Id
+             * Format: uuid
+             */
+            detail_id: string;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /** Incident */
+            incident: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "queued" | "sending" | "sent" | "expired" | "failed" | "unknown";
         };
         ProbabilityReadiness: components["schemas"]["NoProbability"] | components["schemas"]["HistoricalFrequency"] | components["schemas"]["ModelProbability"];
         /** Problem */
@@ -6314,6 +6360,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DeliveryHistory"];
+                };
+            };
+        };
+    };
+    delivery_detail_v1_workspace_notifications_history__identifier__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                identifier: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrivateDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
