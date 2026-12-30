@@ -78,7 +78,7 @@ test("owner submits the native archive to the PostgreSQL worker and exports a st
   }
 })
 
-test("qualified native execution shows all three portfolios and chart levels", async ({page}) => {
+test("qualified native execution shows the chart and validates the portfolio report", async ({page}) => {
   test.skip(!server || !qualifiedWindow, "Requires a private qualified replay window")
   test.setTimeout(60_000)
   await page.goto(server!)
@@ -117,6 +117,23 @@ test("qualified native execution shows all three portfolios and chart levels", a
   const chart = lab.getByRole("region", {name: "نمودار کندلی اجرای تاریخی"})
   await expect(chart.locator("canvas").first()).toBeVisible()
   const trades = chart.getByLabel("معامله روی نمودار")
+  if (process.env.SANETRADE_EXPECT_NO_SETUP === "1") {
+    await expect(lab.getByText("ساختار ورود در پنجره شکل نگرفت", {exact: true})).toBeVisible()
+    await expect(trades).toHaveCount(0)
+    const download = page.waitForEvent("download")
+    await lab.getByRole("button", {name: "گزارش اجرا JSON"}).click()
+    const result = JSON.parse(await readFile(await (await download).path(), "utf8"))
+    expect(result.provenance).toBe("RESEARCH_UNVERIFIED")
+    expect(result.execution).toBe("M1_CHECKED_BID_ASK")
+    expect(result.parameters.commission_basis).toBe("SCENARIO")
+    expect(result.diagnostics.result).toBe("NO_SETUP")
+    expect(result.diagnostics.warmup_h4).toBeGreaterThanOrEqual(result.diagnostics.minimum_warmup_h4)
+    expect(result.portfolios.map((item: {settled: number}) => item.settled)).toEqual([0, 0, 0])
+    if (process.env.SANETRADE_SCREEN_DIR) {
+      await chart.screenshot({path: process.env.SANETRADE_SCREEN_DIR + "/native-no-setup.png", animations: "disabled"})
+    }
+    return
+  }
   await expect(trades.locator("option")).toHaveCount(3)
   await trades.selectOption("2")
   await expect(chart.getByText("حد ضرر", {exact: false})).toBeVisible()
