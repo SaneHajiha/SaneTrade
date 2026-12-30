@@ -1,5 +1,6 @@
 """Reproducible demonstration with no access to production streams or jobs."""
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from functools import lru_cache
@@ -10,7 +11,7 @@ from pydantic import BaseModel
 
 from packages.data.timebase import EventTimes
 from packages.strategy_core.backtest import ResearchAccount, tick_backtest
-from packages.strategy_core.costs import ObservedQuote, Scenario
+from packages.strategy_core.costs import ObservedQuote, Scenario, ScenarioName, estimate_cost
 from packages.strategy_core.events import BarClosed
 from packages.strategy_core.inference import cscv_pbo, deflated_sharpe, sharpe_evidence
 from packages.strategy_core.probability import calibration
@@ -50,6 +51,16 @@ class Frame(BaseModel):
     box_created_time: int | None
 
 
+class CostSensitivity(BaseModel):
+    scenario: ScenarioName
+    basis: Literal["SYNTHETIC"] = "SYNTHETIC"
+    spread_multiplier: Decimal
+    observed_spread_ticks: Decimal
+    net_cash: Decimal
+    total_cost_cash: Decimal
+    break_even_ticks: Decimal
+
+
 class ResearchPreview(BaseModel):
     provenance: Literal["SYNTHETIC"] = "SYNTHETIC"
     seed: int
@@ -66,7 +77,44 @@ class ResearchPreview(BaseModel):
     monte_carlo_drawdown_r95: float
     fixed_synthetic_net_r: Decimal | None
     atr_synthetic_net_r: Decimal | None
+    cost_sensitivity: list[CostSensitivity]
     frames: list[Frame]
+
+
+def _cost_sensitivity(start: datetime) -> list[CostSensitivity]:
+    entry = ObservedQuote(start + PREVIEW_COST.entry_delay, 100, 100 + PREVIEW_SPREAD_TICKS)
+    exit_quote = ObservedQuote(
+        entry.available_at + timedelta(minutes=1), 120, 120 + PREVIEW_SPREAD_TICKS
+    )
+    cases: tuple[tuple[ScenarioName, Decimal], ...] = (
+        ("low", Decimal(".5")),
+        ("base", Decimal(1)),
+        ("high", Decimal(2)),
+    )
+    rows = []
+    for name, scale in cases:
+        result = estimate_cost(
+            scenario=replace(PREVIEW_COST, name=name, spread_multiplier=scale),
+            side="LONG",
+            signal_available_at=start,
+            entry=entry,
+            exit_quote=exit_quote,
+            tick_value_per_lot=Decimal(1),
+            lots=Decimal(1),
+            risk_cash=Decimal(20),
+            rollovers=(),
+        )
+        rows.append(
+            CostSensitivity(
+                scenario=name,
+                spread_multiplier=scale,
+                observed_spread_ticks=Decimal(PREVIEW_SPREAD_TICKS),
+                net_cash=result.net_cash,
+                total_cost_cash=result.total_cost_cash,
+                break_even_ticks=result.break_even_move_ticks,
+            )
+        )
+    return rows
 
 
 @lru_cache(maxsize=1)
@@ -124,6 +172,7 @@ def build_preview() -> ResearchPreview:
         monte_carlo_drawdown_r95=simulation.drawdown_r_95th,
         fixed_synthetic_net_r=fixed.net_r,
         atr_synthetic_net_r=atr.net_r,
+        cost_sensitivity=_cost_sensitivity(start),
         frames=_frames(),
     )
 

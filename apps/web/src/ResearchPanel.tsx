@@ -5,6 +5,11 @@ import type { components, paths } from "./api-schema"
 
 type Report = paths["/v1/research/synthetic-preview"]["get"]["responses"][200]["content"]["application/json"]
 const number = new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 3 })
+const scenarioLabels: Record<string, string> = {
+  low: "اسپرد کمتر",
+  base: "اسپرد مرجع",
+  high: "اسپرد بیشتر",
+}
 const titles: Record<string, string> = {
   CHOCH_WARN: "هشدار تغییر ساختار",
   MITIGATION: "بازگشت به ناحیهٔ باکس",
@@ -61,6 +66,27 @@ function StructureReplay({ report, theme }: { report: Report; theme: "dark" | "l
     </div>
     <p role="status">کندل {number.format(index + 1)} از {number.format(report.frames.length)} · نسخهٔ باکس {frame.box_version === null ? "—" : number.format(frame.box_version)}</p>
     <ul>{frame.events.map(event => <li key={event}>{titles[event] ?? event}</li>)}</ul>
+  </section>
+}
+
+function ScenarioAnalysis({ scenarios }: { scenarios: Report["cost_sensitivity"] }) {
+  const [selected, setSelected] = useState("base")
+  const scenario = scenarios.find(row => row.scenario === selected) ?? scenarios[0]
+  if (!scenario) return <p role="status">برآورد حساسیت هزینه در این گزارش موجود نیست.</p>
+  return <section aria-label="حساسیت هزینه">
+    <h3>حساسیت هزینه</h3>
+    <p>مقایسهٔ یک مسیر قیمت مصنوعی با ضرایب مختلف اسپرد. مبالغ واحد آزمایشی دارند.</p>
+    <label>سناریوی اسپرد
+      <select value={scenario.scenario} onChange={event => setSelected(event.target.value)}>
+        {scenarios.map(row => <option key={row.scenario} value={row.scenario}>{scenarioLabels[row.scenario]}</option>)}
+      </select>
+    </label>
+    <dl className="facts" aria-live="polite">
+      <div><dt>ضریب اسپرد</dt><dd>{number.format(Number(scenario.spread_multiplier))}</dd></div>
+      <div><dt>هزینهٔ کل نمونه</dt><dd>{number.format(Number(scenario.total_cost_cash))}</dd></div>
+      <div><dt>خالص نمونه</dt><dd>{number.format(Number(scenario.net_cash))}</dd></div>
+      <div><dt>حرکت لازم برای سربه‌سر، تیک</dt><dd>{number.format(Number(scenario.break_even_ticks))}</dd></div>
+    </dl>
   </section>
 }
 
@@ -132,6 +158,9 @@ export function ResearchPanel({ theme, token = "" }: { theme: "dark" | "light"; 
         <div><dt>Brier مدل / مبنا</dt><dd>{field(report.brier)} / {field(report.baseline_brier)}</dd></div>
         <div><dt>پنجره‌های Walk-Forward</dt><dd>{field(report.walk_forward_test_sizes?.length ?? null)}</dd></div>
         <div><dt>مسیرهای Monte Carlo</dt><dd>{field(report.monte_carlo_paths ?? null)}</dd></div>
+        <div><dt>بازهٔ ۹۵٪ بازده میانگین شبیه‌سازی، R</dt><dd>
+          {report.monte_carlo_r_interval?.map(value => field(value)).join(" تا ") ?? "ناموجود"}
+        </dd></div>
         <div><dt>صدک ۹۵ افت شبیه‌سازی، R</dt><dd>{field(report.monte_carlo_drawdown_r95 ?? null)}</dd></div>
         <div><dt>بازده نمونه، Fixed / ATR، R</dt><dd>
           <bdi>{report.fixed_synthetic_net_r ?? "—"}</bdi> / <bdi>{report.atr_synthetic_net_r ?? "—"}</bdi>
@@ -143,6 +172,7 @@ export function ResearchPanel({ theme, token = "" }: { theme: "dark" | "light"; 
             دریافت <bdi>{format.toUpperCase()}</bdi>
           </button></li>)}
       </ul>
+      <ScenarioAnalysis scenarios={report.cost_sensitivity ?? []} />
       <StructureReplay report={report} theme={theme} />
     </>}
   </section>
