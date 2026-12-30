@@ -1,0 +1,9 @@
+ARG RELEASE_IMAGE
+FROM ${RELEASE_IMAGE}
+USER root
+COPY research-requirements.lock /tmp/research-requirements.lock
+RUN uv venv --python /usr/local/bin/python /opt/pilot \
+    && uv pip sync --python /opt/pilot/bin/python --require-hashes --only-binary=:all: /tmp/research-requirements.lock \
+    && rm /tmp/research-requirements.lock
+COPY tools/optuna_workspace_section.py /app/tools/optuna_workspace_section.py
+USER 10001:10001
