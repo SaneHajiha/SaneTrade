@@ -1,9 +1,10 @@
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 import pytest
 
 from packages.data.treasury_snapshot import parse_treasury_snapshot
+from tools.run_treasury_advisory import public_treasury_evidence
 
 RECEIPT = datetime(2026, 12, 12, 8, tzinfo=UTC)
 ENTRY = """<entry><content><m:properties>
@@ -36,3 +37,12 @@ def test_rejects_duplicate_out_of_period_or_entity_inputs():
     ):
         with pytest.raises(ValueError):
             parse_treasury_snapshot(content, "202611", RECEIPT)
+
+
+def test_advisory_never_receives_stale_or_unreceived_public_macro_evidence():
+    fresh = datetime(2026, 11, 12, 8, tzinfo=UTC)
+    result = parse_treasury_snapshot(xml(ENTRY), "202611", fresh)
+    assert public_treasury_evidence(result, fresh - timedelta(seconds=1)) == ()
+    (known,) = public_treasury_evidence(result, fresh)
+    assert known.source == "PUBLIC" and known.available_at == fresh and known.topic == "macro"
+    assert public_treasury_evidence(result, RECEIPT) == ()
