@@ -191,6 +191,7 @@ class Bot:
         *,
         content: str | None = None,
         image: bytes | None = None,
+        detail: UUID | None = None,
     ) -> int:
         if self.approved_chat is None:
             raise ValueError("A private destination must be explicitly configured")
@@ -202,6 +203,8 @@ class Bot:
         if content:
             body += "\n" + content
         body += "\nشناسهٔ رخداد " + str(key)
+        if detail is not None:
+            body += f"\nhttps://trade.sanehajiha.ir/login#notification/{detail}"
         limit = 4096 if image is None else 1024
         if len(body.encode("utf-16-le")) // 2 > limit:
             raise PayloadTooLong("Message exceeds the provider character limit")
@@ -239,6 +242,12 @@ def open_queue(path: Path) -> sqlite3.Connection:
         CREATE TABLE IF NOT EXISTS notification_context (
             channel TEXT NOT NULL, id TEXT NOT NULL, health TEXT NOT NULL,
             PRIMARY KEY(channel, id)
+        )
+    """)
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS notification_detail (
+            channel TEXT NOT NULL, delivery_id TEXT NOT NULL, id TEXT NOT NULL UNIQUE,
+            expires_at REAL NOT NULL, PRIMARY KEY(channel, delivery_id)
         )
     """)
     return conn
@@ -283,6 +292,7 @@ def dispatch_one(
     fallback: Bot | None = None,
     standby_for: Bot | None = None,
     security_selection: tuple[bool, bool, bool] = (False, False, False),
+    detail_links: bool = False,
 ) -> str:
     if bot.approved_chat is None:
         raise ValueError("No approved delivery destination")
@@ -358,6 +368,7 @@ def dispatch_one(
     ).fetchone()
     receipt = None
     due = time()
+    detail = uuid4() if detail_links else None
     cooldown = False
     use_fallback = False
     try:
@@ -369,7 +380,7 @@ def dispatch_one(
                     (bot.channel, key),
                 )
             return "expired"
-        receipt = bot.send(UUID(key), kind, context[0] if context else None)
+        receipt = bot.send(UUID(key), kind, context[0] if context else None, detail=detail)
         state = "sent"
     except RetryLater as error:
         state = "queued" if attempts < 3 else "failed"
@@ -404,11 +415,16 @@ def dispatch_one(
             """,
                 (bot.channel, due),
             )
-        conn.execute(
+        changed = conn.execute(
             """
             UPDATE notification_delivery SET state=?,receipt=?,ready_at=?
             WHERE channel=? AND id=? AND state='sending'
         """,
             (state, receipt, due, bot.channel, key),
-        )
+        ).rowcount
+        if changed and state == "sent" and detail is not None:
+            conn.execute(
+                "INSERT INTO notification_detail VALUES (?,?,?,?)",
+                (bot.channel, key, str(detail), min(expires_at, due + 300)),
+            )
     return state

@@ -15,11 +15,27 @@ const kinds = {
   core_failure: "در دسترس نبودن وضعیت Core",
 } as const
 const channels = { bale: "بله", telegram: "تلگرام" } as const
+const incidentLabels: Record<string, string> = {
+  MT5_DISCONNECTED: kinds.mt5_disconnect,
+  CAPTURE_STALE: kinds.recorder_stale,
+  TRANSFER_STALE: kinds.transfer_failure,
+  DISK_HEADROOM_LOW: kinds.disk_low,
+  CORE_STATUS_UNAVAILABLE: kinds.core_failure,
+  SECURITY_LOGIN: kinds.security_login,
+  SECURITY_LOGIN_ANOMALY: kinds.security_login_anomaly,
+  SECURITY_PASSWORD_CHANGED: kinds.security_password_changed,
+  DAILY_HEALTH: "گزارش سلامت روزانه",
+  WEEKLY_HEALTH: "گزارش سلامت هفتگی",
+}
 type Preferences = components["schemas"]["NotificationPreferences"]
 type Channel = keyof typeof channels
 const weekdays = ["دوشنبه", "سه‌شنبه", "چهارشنبه", "پنج‌شنبه", "جمعه", "شنبه", "یک‌شنبه"]
 const states = { queued: "در صف", sending: "در حال ارسال", sent: "پذیرفته‌شده توسط پیام‌رسان",
   expired: "منقضی", failed: "ناموفق", unknown: "نامشخص" } as const
+
+function incidentFromHash() {
+  return /^#notification\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/i.exec(location.hash)?.[1]
+}
 
 export function NotificationCenter({ token }: { token: string }) {
   const [page, setPage] = useState<"people" | "send" | "settings">("people")
@@ -28,6 +44,41 @@ export function NotificationCenter({ token }: { token: string }) {
   const [message, setMessage] = useState("")
   const [history, setHistory] = useState<components["schemas"]["DeliveryHistory"] | null>(null)
   const [confirm, setConfirm] = useState(false)
+  const [detailId, setDetailId] = useState(incidentFromHash)
+  const [detail, setDetail] = useState<components["schemas"]["PrivateDetail"] | null>(null)
+  const [detailMessage, setDetailMessage] = useState("")
+
+  useEffect(() => {
+    const changed = () => setDetailId(incidentFromHash())
+    window.addEventListener("hashchange", changed)
+    return () => window.removeEventListener("hashchange", changed)
+  }, [])
+
+  useEffect(() => {
+    if (!detailId) return
+    let active = true
+    let expiry: number | undefined
+    const expired = () => {
+      setDetail(null)
+      setDetailMessage("این پیوند منقضی شده یا در دسترس نیست.")
+    }
+    setDetail(null)
+    setDetailMessage("در حال دریافت جزئیات اعلان…")
+    notificationRequest<components["schemas"]["PrivateDetail"]>(
+      token, "/v1/workspace/notifications/history/" + detailId,
+    ).then(result => {
+      if (!active) return
+      const remaining = Date.parse(result.expires_at) - Date.now()
+      if (remaining <= 0) { expired(); return }
+      setDetail(result)
+      setDetailMessage("")
+      expiry = window.setTimeout(expired, remaining)
+    }).catch(() => { if (active) expired() })
+    return () => {
+      active = false
+      window.clearTimeout(expiry)
+    }
+  }, [detailId, token])
 
   useEffect(() => {
     let active = true
@@ -76,6 +127,13 @@ export function NotificationCenter({ token }: { token: string }) {
         {!values ? "وضعیت نامشخص" : values.dispatch === "ARMED" ? "ارسال خودکار روشن" : "ارسال خودکار خاموش"}
       </span>
     </div>
+    {detailId && <aside className="nc-panel" aria-live="polite">
+      <h3>جزئیات اعلان خصوصی</h3>
+      {detail?.detail_id === detailId
+        ? <p>{incidentLabels[detail.incident] ?? "هشدار عملیاتی"}
+          {" · "}{channels[detail.channel]}{" · "}{states[detail.state]}</p>
+        : <p>{detailMessage}</p>}
+    </aside>}
     <div className="nc-tabs" role="group" aria-label="بخش‌های اعلان">
       {([["people","دریافت‌کنندگان"],["send","ارسال پیام"],["settings","تنظیمات من"]] as const).map(([id,title]) =>
         <button key={id} type="button" aria-pressed={page === id} onClick={() => switchPage(id)}>{title}</button>)}
