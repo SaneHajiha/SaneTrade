@@ -2008,6 +2008,26 @@ export interface components {
             /** Username */
             username?: string | null;
         };
+        /** CostSensitivity */
+        CostSensitivity: {
+            /**
+             * Basis
+             * @default SYNTHETIC
+             * @constant
+             */
+            basis: "SYNTHETIC";
+            /** Break Even Ticks */
+            break_even_ticks: string;
+            /** Net Cash */
+            net_cash: string;
+            /** Observed Spread Ticks */
+            observed_spread_ticks: string;
+            scenario: components["schemas"]["ScenarioName"];
+            /** Spread Multiplier */
+            spread_multiplier: string;
+            /** Total Cost Cash */
+            total_cost_cash: string;
+        };
         /** CouncilRequest */
         CouncilRequest: {
             panel: components["schemas"]["Panel"];
@@ -3838,6 +3858,8 @@ export interface components {
             brier: number;
             /** Candidates */
             candidates: number;
+            /** Cost Sensitivity */
+            cost_sensitivity: components["schemas"]["CostSensitivity"][];
             /** Dsr */
             dsr: number | null;
             /** Fixed Synthetic Net R */
@@ -4202,6 +4224,8 @@ export interface components {
         };
         /** @enum {string} */
         Sampler: "sequential" | "optuna_grid" | "optuna_rules" | "owner_replay" | "historical_research";
+        /** @enum {string} */
+        ScenarioName: "low" | "base" | "high";
         /** Score */
         Score: {
             atr?: components["schemas"]["PortfolioMetrics"] | null;

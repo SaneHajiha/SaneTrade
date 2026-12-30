@@ -13,6 +13,11 @@ def test_synthetic_preview_is_deterministic_and_reports_causal_event_frames():
     assert actual["monte_carlo_paths"] == 10_000
     assert actual["walk_forward_test_sizes"] == [16, 16, 16, 16]
     assert actual["fixed_synthetic_net_r"] != actual["atr_synthetic_net_r"]
+    costs = actual["cost_sensitivity"]
+    assert [row["scenario"] for row in costs] == ["low", "base", "high"]
+    assert [row["basis"] for row in costs] == ["SYNTHETIC"] * 3
+    amounts = [float(row["total_cost_cash"]) for row in costs]
+    assert amounts[0] < amounts[1] < amounts[2]
     assert actual["frames"][0]["events"] == []
     assert actual["frames"][1]["events"][:2] == ["BOX_SUPERSEDED", "LIFT"]
     assert [frame["box_version"] for frame in actual["frames"]] == [1, 2, 2, None, None]
@@ -29,6 +34,8 @@ def test_synthetic_report_formats_carry_scope_and_no_market_candidate():
             )
             assert "SYNTHETIC" in result.text and "NO_CANDIDATE" in result.text
         report = client.get("/v1/research/synthetic-report/json").json()
+        preview = client.get("/v1/research/synthetic-preview").json()
+        assert report["cost_sensitivity"] == preview["cost_sensitivity"]
         assert report["annualized_return"] is None
         assert report["cost_model"]["spread_ticks"] == 2
         assert set(report["market_tiers"].values()) == {0}
