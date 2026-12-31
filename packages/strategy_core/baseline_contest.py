@@ -1,5 +1,6 @@
 """Execute a synthetic contest with common fixed research exits and costs."""
 
+import hashlib
 from collections.abc import Callable
 from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
@@ -97,19 +98,23 @@ def experiment(
         if record is not None:
             record(name, None, seed)
         summaries[name] = summarize(replay(signals), len(signals))
-    null = {
-        name: matched_entry_null(
-            tape,
-            signals,
-            _tracked_null(replay, name, seed + index, record) if record is not None else replay,
-            lookback=8,
-            seed=seed + index,
-            repetitions=repetitions,
+    null = {}
+    for name, signals in baselines.items():
+        # Use a distinct random stream from tape generation and every other strategy.
+        stream = hashlib.sha256(f"matched-entry:{seed}:{name}".encode()).digest()
+        null_seed = int.from_bytes(stream[:8], "big") % 2**63
+        null[name] = (
+            matched_entry_null(
+                tape,
+                signals,
+                _tracked_null(replay, name, null_seed, record) if record is not None else replay,
+                lookback=8,
+                seed=null_seed,
+                repetitions=repetitions,
+            )
+            if signals
+            else ()
         )
-        if signals
-        else ()
-        for index, (name, signals) in enumerate(baselines.items())
-    }
     tails = {name: empirical_upper_tail(summaries[name], draws) for name, draws in null.items()}
     return {
         "provenance": "SYNTHETIC",
