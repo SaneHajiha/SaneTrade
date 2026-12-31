@@ -318,6 +318,8 @@ test("workspace round trip with real API and PostgreSQL", async ({ page, browser
   const invitation = await access.getByRole("link", { name: "پیوند خصوصی فعال‌سازی" }).getAttribute("href")
   expect(invitation).toMatch(/^\/activate#login=browser-member&code=[a-zA-Z0-9_-]{32}$/)
   const isolated = await browser.newContext({ viewport: { width: 390, height: 844 } })
+  // Bound mobile actions too, so a failed step cannot run into context teardown.
+  isolated.setDefaultTimeout(7500)
   try {
     const member = await isolated.newPage()
     await member.goto(new URL(invitation!, server!).href)
@@ -336,14 +338,32 @@ test("workspace round trip with real API and PostgreSQL", async ({ page, browser
     const uri = await member.locator("p[dir=ltr]").innerText()
     const seed = new URL(uri).searchParams.get("secret")!
     await member.getByLabel("کد شش‌رقمی تازه").fill(codeAt(seed, -1))
-    await member.getByRole("button", { name: "تأیید و دریافت کد بازیابی" }).click()
+    const [confirmed] = await Promise.all([
+      member.waitForResponse(item => item.url().endsWith("/v1/auth/enrollment/confirm")),
+      member.getByRole("button", { name: "تأیید و دریافت کد بازیابی" }).click(),
+    ])
+    expect(confirmed.status()).toBe(200)
     await expect(member.getByRole("region", { name: "کدهای بازیابی حساب" }).getByRole("listitem")).toHaveCount(8)
     await member.getByRole("button", { name: "کدها را ذخیره کردم" }).click()
+    // Exercise fast login while the initial anonymous session probe is in flight.
+    // Only the first probe waits. Neither its contents nor any login response are mocked.
+    let releaseProbe!: () => void
+    const signedProbe = new Promise<void>(resolve => { releaseProbe = resolve })
+    await member.route("**/v1/auth/session", async route => {
+      const anonymous = await route.fetch()
+      await signedProbe
+      await route.fulfill({ response: anonymous })
+    }, { times: 1 })
     await member.getByRole("link", { name: "بازگشت به ورود" }).click()
     await member.getByLabel("نام کاربری", { exact: true }).fill("browser-member")
     await member.getByLabel("رمز ورود").fill(personal)
     await member.getByLabel("کد یک‌بارمصرف").fill(codeAt(seed, 0))
-    await member.getByRole("button", { name: "ورود", exact: true }).click()
+    const [signedIn] = await Promise.all([
+      member.waitForResponse(item => item.url().endsWith("/v1/auth/login")),
+      member.getByRole("button", { name: "ورود", exact: true }).click(),
+    ])
+    releaseProbe()
+    expect(signedIn.status()).toBe(200)
     await member.getByRole("button", { name: "نمایش اطلاعات" }).click()
     await expect(member.getByText("سامانه آماده است.")).toBeVisible()
     await expect(member.getByRole("region", { name: "مدیریت کاربران و سطح دسترسی" })).toHaveCount(0)
