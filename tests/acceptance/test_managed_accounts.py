@@ -42,7 +42,9 @@ def test_managed_accounts_keep_owner_and_revoke_accounts(tmp_path: Path, monkeyp
     )
     owner_file.chmod(0o600)
     original = owner_file.read_bytes()
+    (tmp_path / "index.html").write_text("<html>Authenticated shell</html>", encoding="utf-8")
     settings = Settings(
+        static_dir=tmp_path,
         auth_file=owner_file,
         auth_counter_file=tmp_path / "counters.sqlite3",
         production_sessions=True,
@@ -94,6 +96,11 @@ def test_managed_accounts_keep_owner_and_revoke_accounts(tmp_path: Path, monkeyp
         TestClient(make_app(settings), base_url=PRODUCTION_ORIGIN) as first,
         TestClient(make_app(settings), base_url=PRODUCTION_ORIGIN) as second,
     ):
+        entry = owner.get("/entry", follow_redirects=False)
+        assert entry.status_code == 302 and entry.headers["location"] == "/login"
+        assert entry.headers["cache-control"] == "no-store"
+        assert owner.get("/panel", follow_redirects=False).headers["location"] == "/login"
+        assert owner.get("/activate").headers["referrer-policy"] == "no-referrer"
         assert (
             owner.post(
                 "/v1/auth/login",
@@ -102,6 +109,9 @@ def test_managed_accounts_keep_owner_and_revoke_accounts(tmp_path: Path, monkeyp
             ).status_code
             == 200
         )
+        assert owner.get("/entry", follow_redirects=False).headers["location"] == "/panel"
+        assert owner.get("/login", follow_redirects=False).headers["location"] == "/panel"
+        assert owner.get("/panel").status_code == 200
         assert (
             owner.put(
                 "/v1/auth/roles/research-read", json={"permissions": ["research"]}, headers=headers
@@ -128,6 +138,8 @@ def test_managed_accounts_keep_owner_and_revoke_accounts(tmp_path: Path, monkeyp
         assert sign(second, "second", pwd_b, totp_value(seed_b, now[0] // 30)).status_code == 200
         first_cookie = first.cookies.get("__Host-sanetrade")
         assert first_cookie and first.get("/v1/auth/session").json()["role"] == "viewer"
+        assert second.get("/entry", follow_redirects=False).headers["location"] == "/panel"
+        assert second.get("/panel").status_code == 200
         assert second.get("/v1/research/synthetic-preview").status_code == 200
         for client in (first, second):
             assert client.get("/v1/auth/users").status_code == 403

@@ -22,18 +22,15 @@ expect() {
     printf 'PASS %s %s\n' "$path" "$result"
 }
 
-expect 200 /
-grep -q '<title>سن‌ترید | پژوهش و پایش بازار</title>' "$scratch/body"
-grep -q 'href="/login"' "$scratch/body"
+expect 302 /
+grep -Eqi '^location: (/|https://trade\.sanehajiha\.ir(:[0-9]+)?/)login[[:space:]]*$' "$scratch/headers"
 for header in content-security-policy x-content-type-options x-frame-options strict-transport-security; do
     grep -qi "^$header:" "$scratch/headers"
 done
-expect 200 /landing.css
-grep -qi '^content-type: text/css' "$scratch/headers"
-expect 200 /landing.js
-grep -Eqi '^content-type: (application|text)/javascript' "$scratch/headers"
 expect 200 /login
 grep -q '<div id="root"></div>' "$scratch/body"
+expect 302 /panel
+expect 200 /activate
 expect 200 /manifest.webmanifest
 expect 403 /v1/panel-readiness
 expect 403 /v1/capture-status

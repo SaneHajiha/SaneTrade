@@ -298,3 +298,18 @@ p[role=alert]{padding:.65rem .9rem;background:var(--danger-bg);color:var(--dange
 .historical-execution-chart label { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
 .historical-execution-chart select { max-inline-size: 100%; }
 .historical-candle-canvas { block-size: clamp(240px, 42vh, 430px); inline-size: 100%; margin-block: .75rem; }
+
+:root[data-theme=light] .market-art {
+  --art-glow:#67c7b9; --art-grid:#4d8c83; --art-ridge:#b9e2d9;
+  --art-front:#e4f5f0; --art-rise:#007964; --art-fall:#aa523b;
+}
+:root[data-theme=light] .entry-art,
+:root[data-theme=light] .overview .market-cover {
+  background:radial-gradient(ellipse at 68% 50%,#d1eee7,transparent 65%),#f2faf8;
+  color:var(--ink);border-color:var(--line);
+}
+:root[data-theme=light] :is(.art-copy bdi,.cover-content>bdi){color:var(--accent)}
+:root[data-theme=light] :is(.art-copy p,.cover-content h2 bdi){color:var(--muted)}
+:root[data-theme=light] .illustration-note{background:var(--field);color:var(--muted)}
+:root[data-theme=light] .market-actions a{background:var(--panel);color:var(--ink);border-color:var(--line)}
+:root[data-theme=light] .market-actions a:first-child{background:var(--accent);color:var(--button-text);border-color:var(--accent)}

@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useEffect, useState } from "react"
+import React, { lazy, Suspense, useEffect, useLayoutEffect, useState } from "react"
 import { WorkflowHelp } from "./WorkflowHelp"
 import { createRoot } from "react-dom/client"
 import "@fontsource/vazirmatn/400.css"
@@ -13,6 +13,7 @@ const ResearchPanel = lazy(()=>import("./ResearchPanel").then(m=>({default:m.Res
 import { CaptureStatus } from "./CaptureStatus"
 const DataCenter = lazy(()=>import("./DataCenter").then(m=>({default:m.DataCenter})))
 import { SecurityPanel, Logout } from "./SecurityPanel"
+import { MemberEnrollment } from "./MemberEnrollment"
 const Workspace = lazy(()=>import("./Workspace").then(m=>({default:m.Workspace})))
 const UserManagement = lazy(()=>import("./UserManagement").then(m=>({default:m.UserManagement})))
 import { ManagedDashboard } from "./ManagedDashboard"
@@ -32,7 +33,20 @@ const timeFormat = new Intl.DateTimeFormat("fa-IR", {
   timeZone: "Asia/Tehran", timeStyle: "medium",
 })
 
+function readInvitation() {
+  const values = new URLSearchParams(location.hash.slice(1))
+  const login = values.get("login") ?? ""
+  const code = values.get("code") ?? ""
+  return /^[a-z0-9._-]{1,48}$/.test(login) && /^[a-zA-Z0-9_-]{32}$/.test(code)
+    ? { login, code } : undefined
+}
+
 function App() {
+  const activationPage = location.pathname === "/activate"
+  const [invitation] = useState(() => activationPage ? readInvitation() : undefined)
+  useLayoutEffect(() => {
+    if (activationPage && location.hash) history.replaceState(null, "", "/activate")
+  }, [activationPage])
   const installApp = useInstallApp()
   const [session, setSession] = useState<Session | null>(null)
   const [production, setProduction] = useState<boolean | null>(null)
@@ -66,7 +80,15 @@ function App() {
     return () => controller.abort()
   }, [])
 
-  const showData = !session?.permissions && ((!managed && production === false) || session !== null)
+  useEffect(() => {
+    if (production !== true || activationPage) return
+    const path = location.pathname
+    if (path === "/" || path === "/login" || path === "/panel") {
+      history.replaceState(null, "", (session ? "/panel" : "/login") + location.hash)
+    }
+  }, [activationPage, production, session])
+
+  const showData = !activationPage && !session?.permissions && ((!managed && production === false) || session !== null)
   useEffect(() => {
     if (!session?.permissions) return
     const controller = new AbortController()
@@ -183,7 +205,7 @@ function App() {
           onChange={observe} queueAllowed={session?.role === "owner" || session?.role === "operator"} />
 </div>
   const help=<WorkflowHelp owner={session?.role==="owner"} preview={production===false}/>
-  if(session){
+  if(session && !activationPage){
     const access=session.permissions
     const owner=session.role==="owner"
     const mt= capture?.status==="stale"?"کهنه":capture?.observation?.capture_state==="CONNECTED"?"متصل":
@@ -219,9 +241,13 @@ function App() {
     <main>
       {expired && <p role="status">نشست پایان یافته است. دوباره وارد شوید.</p>}
       {!showData && <div className="entry-copy"><span className="entry-badge"><Icon name="shield" size={25}/></span>
-        <h1>ورود به حساب کاربری</h1>
-        <p>برای ورود به <bdi>SaneTrade</bdi> مشخصات حساب خود را وارد کنید.</p></div>}
-      {security}
+        <h1>{activationPage ? "فعال‌سازی حساب کاربری" : "ورود به حساب کاربری"}</h1>
+        <p>{activationPage ? "رمز اولیه را جداگانه از مالک بگیرید." : <>برای ورود به <bdi>SaneTrade</bdi> مشخصات حساب خود را وارد کنید.</>}</p></div>}
+      {activationPage
+        ? <section className="chart" aria-label="دعوت‌نامهٔ حساب">
+          <MemberEnrollment invitation={invitation} />
+          <a href="/login">بازگشت به ورود</a>
+        </section> : security}
       {showData && <Suspense fallback={<p>بارگیری…</p>}>{status}<PriceChart theme={theme} session={null}/>
         <ResearchPanel theme={theme}/><Workspace session={null}/>{help}</Suspense>}
     </main>

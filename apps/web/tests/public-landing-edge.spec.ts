@@ -9,40 +9,26 @@ test.use({
 })
 
 for (const width of [320, 390, 768, 1440]) {
-  test(`anonymous Persian landing and existing login at ${width}px`, async ({ page }) => {
+  test(`anonymous root redirects to Persian login at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 })
     const response = await page.goto(origin!)
-    expect(response?.status()).toBe(200)
+    expect(response?.request().redirectedFrom()).not.toBeNull()
+    await expect(page).toHaveURL(origin + "/login")
     await expect(page.locator("html")).toHaveAttribute("dir", "rtl")
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText("پژوهش و پایش بازار با سن‌ترید")
-    for (const section of ["about", "contact", "privacy", "terms", "service-sms"]) {
-      await expect(page.locator(`#${section}`)).toBeVisible()
-    }
-    for (const purpose of ["تأیید شمارهٔ موبایل", "احراز هویت دومرحله‌ای", "بازیابی رمز عبور", "هشدارهای امنیتی"]) {
-      await expect(page.getByRole("heading", { name: purpose, exact: true })).toBeVisible()
-    }
-    await page.keyboard.press("Tab")
-    await expect(page.getByRole("link", { name: "رفتن به محتوای اصلی" })).toBeFocused()
-    await page.keyboard.press("Enter")
-    await expect(page.locator("main")).toBeFocused()
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("ورود به حساب کاربری")
+    await expect(page.getByLabel("نام کاربری", { exact: true })).toBeVisible()
+    await expect(page.getByText("فعال‌سازی حساب تازه یا بازنشانی‌شده")).toHaveCount(0)
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
     expect(await page.evaluate(async () => (await fetch("/v1/workspace/runs")).status)).toBe(403)
     const screenshots = process.env.SANETRADE_LANDING_SCREENSHOTS
-    if (screenshots) await page.screenshot({ path: `${screenshots}/landing-${width}.png`, fullPage: true })
-    await page.getByRole("link", { name: "ورود به پنل" }).first().click()
-    await expect(page).toHaveURL(origin + "/login")
-    await expect(page.getByLabel("نام کاربری", { exact: true })).toBeVisible()
+    if (screenshots) await page.screenshot({ path: `${screenshots}/login-${width}.png`, fullPage: true })
   })
 }
 
-test("legacy account link and installed window still open the existing panel", async ({ page }) => {
-  await page.goto(origin + "/#service-sms")
-  await expect(page).toHaveURL(origin + "/#service-sms")
-  await page.goto(origin + "/#sms")
-  await expect(page).toHaveURL(origin + "/login#sms")
-  await page.goto(origin + "/#workspace/runs")
-  await expect(page).toHaveURL(origin + "/login#workspace/runs")
-  await page.addInitScript(() => Object.defineProperty(navigator, "standalone", { value: true }))
-  await page.goto(origin!)
-  await expect(page).toHaveURL(origin + "/login")
+test("private invitation shell clears fragments", async ({ page }) => {
+  await page.goto(origin + "/activate#login=synthetic-fixture&code=" + "X".repeat(32))
+  await expect(page).toHaveURL(origin + "/activate")
+  await expect(page.getByLabel("کد فعال‌سازی خصوصی")).toHaveValue("X".repeat(32))
+  await expect(page.getByLabel("نام کاربری حساب تازه")).toHaveValue("synthetic-fixture")
+  expect(await page.evaluate(async () => (await fetch("/v1/auth/users")).status)).toBe(403)
 })
