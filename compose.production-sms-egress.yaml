@@ -1,0 +1,30 @@
+# Optional overlay. The public panel stays off the external egress network.
+services:
+  panel:
+    environment:
+      HTTPS_PROXY: http://sms-egress-private:8055
+      NO_PROXY: localhost,127.0.0.1,db
+    networks: [production_database, production_ingress, production_sms_private]
+  sms-egress:
+    image: sanetrade-preview:${SANETRADE_REVISION:?Specify the accepted release revision}
+    command: ["/app/.venv/bin/python", "-m", "services.api.sms_egress"]
+    user: "10001:10001"
+    networks:
+      production_sms_private:
+        aliases: [sms-egress-private]
+      production_sms_external: {}
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    cpus: 0.25
+    mem_limit: 64m
+    pids_limit: 16
+    restart: unless-stopped
+    logging:
+      driver: local
+      options: {max-size: "2m", max-file: "2"}
+networks:
+  production_sms_private:
+    internal: true
+  production_sms_external: {}
+
