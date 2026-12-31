@@ -1202,6 +1202,10 @@ def test_member_research_tenants_and_write_permissions(database, monkeypatch, tm
             }
         ).encode()
         (day / (sha256(snapshot).hexdigest() + ".json")).write_bytes(snapshot)
+        periods = client.get("/v1/data/periods", headers=researcher)
+        assert periods.status_code == 200 and periods.json()["native_h4_dates"] == ["2026-03-16"]
+        assert periods.json()["canonical_configured"] is False
+        assert client.get("/v1/data/periods", headers=first).status_code == 403
         assert work_step(engine, archive)
         historical_result = client.get(
             f"{runs}/{historical_id}/historical-report", headers=researcher
