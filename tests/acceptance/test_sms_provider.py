@@ -148,3 +148,28 @@ def test_production_sms_diagnostics_require_owner_and_keep_secret_private(tmp_pa
         assert sample not in state.text
         assert client.post("/v1/sms/probe").status_code == 403
         assert client.post("/v1/sms/probe", headers=headers).status_code == 409
+
+
+def test_sender_discovery_accepts_the_provider_nested_envelope_only_for_that_read(monkeypatch):
+    reply = {"MyBase": {"RetStatus": 1}, "Data": [{"Number": "30009001"}]}
+    attempts = []
+
+    class Transport:
+        def open(self, request, timeout):
+            attempts.append(urlsplit(request.full_url).path.rsplit("/", 1)[-1])
+            return BytesIO(json.dumps(reply).encode())
+
+    monkeypatch.setattr(sms_provider, "build_opener", lambda *_: Transport())
+    provider = MeliPayamak("fixture", SecretStr(secrets.token_urlsafe(24)))
+    assert provider.sender_lines() == ("30009001",)
+
+    reply["Data"] = [{"Number": "unexpected"}]
+    with pytest.raises(SmsError, match="^invalid_response$"):
+        provider.sender_lines()
+
+    reply["MyBase"]["RetStatus"] = 0
+    with pytest.raises(SmsError, match="^rejected$"):
+        provider.sender_lines()
+    with pytest.raises(SmsError, match="^invalid_response$"):
+        provider.credit()
+    assert attempts == ["GetUserNumbers"] * 3 + ["GetCredit"]
