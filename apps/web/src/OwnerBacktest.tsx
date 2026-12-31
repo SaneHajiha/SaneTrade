@@ -163,6 +163,25 @@ export function HistoricalBacktestForm({ versions, busy, token, onRun }: {
   const [start, setStart] = useState("")
   const [end, setEnd] = useState("")
   const [coverage, setCoverage] = useState<Coverage>()
+  const [inventory, setInventory] = useState<string[]>()
+  const [inventoryUnavailable, setInventoryUnavailable] = useState(false)
+  useEffect(() => {
+    const controller = new AbortController()
+    setInventory(undefined)
+    setInventoryUnavailable(false)
+    void fetch("/v1/data/periods", {
+      cache: "no-store",
+      headers: token ? { Authorization: "Bearer " + token } : {},
+      signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]),
+    }).then(async result => {
+      if (!result.ok) throw new Error("archive_inventory_unavailable")
+      const data: components["schemas"]["ArchiveInventory"] = await result.json()
+      if (!controller.signal.aborted) setInventory(data.native_h4_dates)
+    }).catch(() => {
+      if (!controller.signal.aborted) setInventoryUnavailable(true)
+    })
+    return () => controller.abort()
+  }, [token])
   const [useDatedCommission, setUseDatedCommission] = useState(false)
   const [scenarioCommission, setScenarioCommission] = useState("")
   const [checking, setChecking] = useState(false)
@@ -233,6 +252,21 @@ export function HistoricalBacktestForm({ versions, busy, token, onRun }: {
       <label>نسخهٔ قواعد تاریخی<select name="strategy" required>
         {allowed.map(version => <option key={version.id} value={version.id}>{version.title}</option>)}
       </select></label>
+      {inventory?.length ? <label>انتخاب یکی از روزهای دارای H4 بومی
+        <select value={start === end && inventory.includes(start) ? start : ""} onChange={event => {
+          const day = event.target.value
+          if (!day) return
+          setCoverage(undefined)
+          setCoverageError("")
+          setUseDatedCommission(false)
+          setStart(day)
+          setEnd(day)
+        }}>
+          <option value="">انتخاب بازه با تاریخ شروع و پایان</option>
+          {inventory.map(day => <option value={day} key={day}>{day}</option>)}
+        </select>
+      </label> : <p>{inventoryUnavailable ? "فهرست روزهای آرشیو خوانده نشد. تاریخ را دستی وارد کنید."
+        : inventory ? "روز دارای H4 بومی در فهرست آرشیو نیست." : "در حال خواندن روزهای آرشیو…"}</p>}
       <label>شروع تاریخچه<input name="start" type="date" min="2000-01-01" max="2090-01-01"
         value={start} onChange={event => { setStart(event.target.value); setCoverageError(""); setUseDatedCommission(false) }} required /></label>
       <label>پایان تاریخچه<input name="end" type="date" min={start || "2000-01-01"} max="2090-01-01"

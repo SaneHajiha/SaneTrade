@@ -97,7 +97,11 @@ SCOPED_RESEARCH = frozenset(
 
 
 def _scoped_research(path: str, method: str) -> bool:
-    if path in {"/v1/workspace/historical-coverage", "/v1/workspace/runs/pilot"}:
+    if path in {
+        "/v1/data/periods",
+        "/v1/workspace/historical-coverage",
+        "/v1/workspace/runs/pilot",
+    }:
         return method == "GET"
     if path in SCOPED_RESEARCH:
         return method in {"GET", "POST"}
@@ -554,6 +558,13 @@ def make_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/v1/data/periods", response_model=ArchiveInventory)
     def data_periods(request: Request, response: Response) -> ArchiveInventory | Response:
+        principal = getattr(request.state, "managed_principal", None)
+        if (
+            principal is not None
+            and {"historical_research_execute", "backtest_execute"} <= principal[2]
+        ):
+            response.headers["Cache-Control"] = "no-store"
+            return archive_inventory(None, config.owner_research_chart_root)
         if not require_role(request, frozenset({"owner", "operator", "researcher", "viewer"})):
             body = Problem(code="forbidden", correlation_id=request.state.correlation_id)
             return JSONResponse(body.model_dump(mode="json"), status_code=403)
