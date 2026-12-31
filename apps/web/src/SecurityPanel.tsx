@@ -3,7 +3,7 @@ import { codeDigits } from "./codeDigits"
 import { Icon } from "./Visuals"
 import type { FormEvent } from "react"
 import { accountCall, type Session } from "./accountClient"
-import { MemberEnrollment, MemberPassword } from "./MemberEnrollment"
+import { MemberPassword } from "./MemberEnrollment"
 import { MemberMobile } from "./MemberMobile"
 import { MemberSmsAccess } from "./MemberSmsAccess"
 import type { components } from "./api-schema"
@@ -104,7 +104,6 @@ export function SecurityPanel({ session, setSession, managed }: {
           <button type="submit" className="signin" disabled={working}>{working?"در حال ورود…":"ورود"}<Icon name="left"/></button>
         </form>
       )}
-      {managed && !session && <MemberEnrollment />}
       {managed && !session && <MemberSmsAccess setSession={setSession} />}
       {session?.permissions && <MemberMobile session={session} />}
       {session?.permissions && <MemberPassword session={session} signedOut={() => {

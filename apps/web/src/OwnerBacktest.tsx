@@ -176,6 +176,7 @@ export function HistoricalBacktestForm({ versions, busy, token, onRun }: {
     }).then(async result => {
       if (!result.ok) throw new Error("archive_inventory_unavailable")
       const data: components["schemas"]["ArchiveInventory"] = await result.json()
+      if (!Array.isArray(data.native_h4_dates)) throw new Error("archive_inventory_invalid")
       if (!controller.signal.aborted) setInventory(data.native_h4_dates)
     }).catch(() => {
       if (!controller.signal.aborted) setInventoryUnavailable(true)
