@@ -8,7 +8,7 @@ import "./accounts.css"
 type Schema = components["schemas"]
 type Account = Schema["Account"]
 type Roles = Record<string, Schema["RoleAccess"]["permissions"]>
-const label: Record<string, string> = { admin: "مدیر", analyst: "تحلیل‌گر", viewer: "بیننده" }
+const label: Record<string, string> = { admin: "مدیر", analyst: "تحلیل‌گر", "backtest-researcher": "پژوهشگر بک‌تست", viewer: "بیننده" }
 const events: Record<string, string> = {
   created: "ساخت حساب", updated: "به‌روزرسانی حساب", deleted: "حذف منطقی", enrolled: "ثبت TOTP",
   login: "ورود", login_failed: "ورود ناموفق", logout: "خروج", recovery_login: "ورود با کد بازیابی",

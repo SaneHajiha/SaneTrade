@@ -97,13 +97,15 @@ SCOPED_RESEARCH = frozenset(
 
 
 def _scoped_research(path: str, method: str) -> bool:
+    if path in {"/v1/workspace/historical-coverage", "/v1/workspace/runs/pilot"}:
+        return method == "GET"
     if path in SCOPED_RESEARCH:
         return method in {"GET", "POST"}
     identifier = r"[a-fA-F0-9-]{36}"
     if method == "GET":
         return (
             fullmatch(
-                rf"/v1/workspace/runs/{identifier}/(report/(csv|json|xlsx)|landscape|owner-report)",
+                rf"/v1/workspace/runs/{identifier}/(report/(csv|json|xlsx)|landscape|owner-report|historical-report)",
                 path,
             )
             is not None

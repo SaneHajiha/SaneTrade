@@ -97,6 +97,8 @@ function SignedWorkspace({ session, preview }: { session: Session; preview:boole
     .some(permission => permissions.some(item => item === permission))
   const draftWrite = delegated ? permissions.includes("strategy_write") : write
   const backtest = delegated ? permissions.includes("backtest_execute") : write
+  const historicalBacktest = backtest && (delegated
+    ? permissions.includes("historical_research_execute") : session.role === "owner")
   const optimize = delegated ? permissions.includes("optimization_execute") : write
   const runRead = !delegated || backtest || optimize || permissions.includes("backtest") || permissions.includes("optimization")
   const aiWrite = delegated ? permissions.includes("ai_execute") : write
@@ -445,7 +447,7 @@ function SignedWorkspace({ session, preview }: { session: Session; preview:boole
     {runRead && <><h3>صف اجرای پژوهش</h3>
     {backtest && !delegated && session.role==="owner" && !versions.some(v=>v.rules) && !loading &&
       <a className="strategy-link" href="#workspace/strategies">ساخت نسخهٔ دارای قواعد ورود و خروج ←</a>}
-    {backtest && !delegated && session.role === "owner" && <HistoricalBacktestForm
+    {historicalBacktest && <HistoricalBacktestForm
       versions={versions} busy={busy} token={token} onRun={(strategy_id, historical_study) => {
         clearReport()
         void mutate("/v1/workspace/runs", {id: crypto.randomUUID(), mode: "replay",
@@ -515,7 +517,7 @@ function SignedWorkspace({ session, preview }: { session: Session; preview:boole
             <button type="button" onClick={() => void exportRun(run.id, "json")}>گزارش اجرا JSON</button>
             {(run.sampler === "owner_replay" || run.sampler === "historical_research") && <>
               <button type="button" onClick={() => void exportRun(run.id, "xlsx")}>گزارش اجرا Excel</button>
-              <button type="button" onClick={() => void exportRun(run.id, "html")}>گزارش قابل چاپ HTML</button>
+              {!delegated && <button type="button" onClick={() => void exportRun(run.id, "html")}>گزارش قابل چاپ HTML</button>}
             </>}
           </>}
           {run.mode === "grid" && run.position > 0 && <ResearchLandscape rules={run.sampler==="optuna_rules"} run={run.id} token={token} />}

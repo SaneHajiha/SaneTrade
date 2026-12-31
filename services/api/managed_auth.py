@@ -36,6 +36,7 @@ type Permission = Literal[
     "strategy_write",
     "backtest_execute",
     "optimization_execute",
+    "historical_research_execute",
     "ai_execute",
 ]
 READ_PERMISSIONS: frozenset[Permission] = frozenset(
@@ -44,6 +45,19 @@ READ_PERMISSIONS: frozenset[Permission] = frozenset(
 BUILT_INS: dict[str, frozenset[Permission]] = {
     "viewer": frozenset({"dashboard"}),
     "analyst": frozenset({"dashboard", "research", "strategies", "backtest", "optimization"}),
+    "backtest-researcher": frozenset(
+        {
+            "dashboard",
+            "research",
+            "strategies",
+            "backtest",
+            "optimization",
+            "strategy_write",
+            "backtest_execute",
+            "optimization_execute",
+            "historical_research_execute",
+        }
+    ),
     "admin": READ_PERMISSIONS,
 }
 SESSION_SECONDS = 900
