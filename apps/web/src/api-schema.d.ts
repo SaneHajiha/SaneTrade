@@ -3376,7 +3376,7 @@ export interface components {
         /** Format: password */
         Password: string;
         /** @enum {string} */
-        Permission: "dashboard" | "research" | "strategies" | "backtest" | "optimization" | "scanner" | "ai" | "data" | "strategy_write" | "backtest_execute" | "optimization_execute" | "ai_execute";
+        Permission: "dashboard" | "research" | "strategies" | "backtest" | "optimization" | "scanner" | "ai" | "data" | "strategy_write" | "backtest_execute" | "optimization_execute" | "historical_research_execute" | "ai_execute";
         /** PilotAvailability */
         PilotAvailability: {
             /** Grid */
