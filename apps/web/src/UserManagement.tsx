@@ -8,7 +8,7 @@ import "./accounts.css"
 type Schema = components["schemas"]
 type Account = Schema["Account"]
 type Roles = Record<string, Schema["RoleAccess"]["permissions"]>
-const label: Record<string, string> = { admin: "مدیر", analyst: "تحلیل‌گر", viewer: "بیننده" }
+const label: Record<string, string> = { admin: "مدیر", analyst: "تحلیل‌گر", "backtest-researcher": "پژوهشگر بک‌تست", viewer: "بیننده" }
 const events: Record<string, string> = {
   created: "ساخت حساب", updated: "به‌روزرسانی حساب", deleted: "حذف منطقی", enrolled: "ثبت TOTP",
   login: "ورود", login_failed: "ورود ناموفق", logout: "خروج", recovery_login: "ورود با کد بازیابی",
@@ -34,7 +34,7 @@ export function UserManagement({ token }: { token: string }) {
   const [target, setTarget] = useState("")
   const [sessions, setSessions] = useState<Schema["MemberSession"][]>([])
   const [activity, setActivity] = useState<Schema["SecurityEvent"][]>([])
-  const [activation, setActivation] = useState("")
+  const [activation, setActivation] = useState<{ login: string, code: string }>()
   const [roleDraft, setRoleDraft] = useState("")
   const [query, setQuery] = useState("")
   const [accountState, setAccountState] = useState<AccountState | "all">("all")
@@ -51,7 +51,7 @@ export function UserManagement({ token }: { token: string }) {
     setTarget(login)
     setSessions([])
     setActivity([])
-    setActivation("")
+    setActivation(undefined)
   }
 
   async function load() {
@@ -92,9 +92,12 @@ export function UserManagement({ token }: { token: string }) {
       {accounts ? "به‌روزرسانی فهرست" : "مشاهدهٔ کاربران"}
     </button>
     {error && <p role="alert">{error}</p>}
-    {activation && <p role="status">کد فعال‌سازی را خصوصی در اختیار همان کاربر بگذارید.
-      اعتبار ۲۴ ساعت است. <bdi>{activation}</bdi>
-      <button type="button" onClick={() => setActivation("")}>بستن کد</button></p>}
+    {activation && <p role="status">پیوند دعوت را خصوصی و رمز اولیه را جداگانه به کاربر بدهید.
+      اعتبار پیوند ۲۴ ساعت است.{" "}
+      <a href={"/activate#" + new URLSearchParams(activation)} referrerPolicy="no-referrer">
+        پیوند خصوصی فعال‌سازی
+      </a>{" "}
+      <button type="button" onClick={() => setActivation(undefined)}>بستن پیوند</button></p>}
     {accounts !== null && <>
       <details>
         <summary>ساخت حساب</summary>
@@ -103,7 +106,7 @@ export function UserManagement({ token }: { token: string }) {
           void perform(async () => {
             form.reset()
             const updated = await accountCall<Schema["Activation"]>(base, "POST", data, token)
-            setActivation(updated.code)
+            setActivation({ login: String(data.login), code: updated.code })
             await load()
           })
         }}>
@@ -204,7 +207,7 @@ export function UserManagement({ token }: { token: string }) {
             void perform(async () => {
               form.reset()
               const updated = await accountCall<Schema["Activation"]>(path + "/reset", "POST", data, token)
-              setActivation(updated.code)
+              setActivation({ login: target, code: updated.code })
               await load()
               await inspect(target)
             })

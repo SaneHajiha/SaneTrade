@@ -13,7 +13,7 @@ test("isolated visual inventory", async ({page}) => {
     await page.evaluate(()=>document.fonts.ready)
     await page.screenshot({path:dir+"/"+id+".png", animations:"disabled"})
   }
-  await expect(page.getByText("فعال‌سازی حساب تازه یا بازنشانی‌شده")).toBeVisible()
+  await expect(page.getByText("فعال‌سازی حساب تازه یا بازنشانی‌شده")).toHaveCount(0)
   await shot("login")
   await page.getByLabel("نام کاربری", {exact:true}).fill("browser-fixture")
   await page.getByLabel("رمز ورود").fill(process.env.SANETRADE_WORKSPACE_FIXTURE_PASSWORD!)

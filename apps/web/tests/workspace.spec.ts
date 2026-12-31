@@ -315,16 +315,17 @@ test("workspace round trip with real API and PostgreSQL", async ({ page, browser
   await access.getByLabel("نام کاربری تازه").fill("browser-member")
   await access.getByLabel("رمز اولیهٔ خصوصی").fill(initial)
   await access.getByRole("button", { name: "ساخت و دریافت کد فعال‌سازی" }).click()
-  const activation = await access.getByRole("status").locator("bdi").innerText()
+  const invitation = await access.getByRole("link", { name: "پیوند خصوصی فعال‌سازی" }).getAttribute("href")
+  expect(invitation).toMatch(/^\/activate#login=browser-member&code=[a-zA-Z0-9_-]{32}$/)
   const isolated = await browser.newContext({ viewport: { width: 390, height: 844 } })
   try {
     const member = await isolated.newPage()
-    await member.goto(server!)
-    await member.getByText("فعال‌سازی حساب تازه یا بازنشانی‌شده").click()
-    await member.getByLabel("نام کاربری حساب تازه").fill("browser-member")
+    await member.goto(new URL(invitation!, server!).href)
+    await expect(member).toHaveURL(new URL("/activate", server!).href)
+    await expect(member.getByLabel("نام کاربری حساب تازه")).toHaveValue("browser-member")
+    await expect(member.getByLabel("کد فعال‌سازی خصوصی")).toHaveValue(/^[a-zA-Z0-9_-]{32}$/)
     await member.getByLabel("رمز اولیه", { exact: true }).fill(initial)
     await member.getByLabel("رمز تازهٔ شخصی").fill(personal)
-    await member.getByLabel("کد فعال‌سازی خصوصی").fill(activation)
     const [enrollment] = await Promise.all([
       member.waitForResponse(item => item.url().endsWith("/v1/auth/enrollment/start")),
       member.getByRole("button", { name: "دریافت QR" }).click(),
@@ -338,6 +339,7 @@ test("workspace round trip with real API and PostgreSQL", async ({ page, browser
     await member.getByRole("button", { name: "تأیید و دریافت کد بازیابی" }).click()
     await expect(member.getByRole("region", { name: "کدهای بازیابی حساب" }).getByRole("listitem")).toHaveCount(8)
     await member.getByRole("button", { name: "کدها را ذخیره کردم" }).click()
+    await member.getByRole("link", { name: "بازگشت به ورود" }).click()
     await member.getByLabel("نام کاربری", { exact: true }).fill("browser-member")
     await member.getByLabel("رمز ورود").fill(personal)
     await member.getByLabel("کد یک‌بارمصرف").fill(codeAt(seed, 0))

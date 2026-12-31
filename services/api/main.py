@@ -19,7 +19,7 @@ from fastapi import (
 )
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from sqlalchemy import text
@@ -97,13 +97,15 @@ SCOPED_RESEARCH = frozenset(
 
 
 def _scoped_research(path: str, method: str) -> bool:
+    if path in {"/v1/workspace/historical-coverage", "/v1/workspace/runs/pilot"}:
+        return method == "GET"
     if path in SCOPED_RESEARCH:
         return method in {"GET", "POST"}
     identifier = r"[a-fA-F0-9-]{36}"
     if method == "GET":
         return (
             fullmatch(
-                rf"/v1/workspace/runs/{identifier}/(report/(csv|json|xlsx)|landscape|owner-report)",
+                rf"/v1/workspace/runs/{identifier}/(report/(csv|json|xlsx)|landscape|owner-report|historical-report)",
                 path,
             )
             is not None
@@ -626,6 +628,36 @@ def make_app(settings: Settings | None = None) -> FastAPI:
         )
 
     if config.static_dir is not None:
+        index = config.static_dir / "index.html"
+        auth_page_headers = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
+
+        def signed_in(request: Request) -> bool:
+            return (
+                getattr(request.state, "verified_subject", None) is not None
+                or getattr(request.state, "managed_principal", None) is not None
+            )
+
+        @app.get("/entry", include_in_schema=False)
+        def entry(request: Request) -> Response:
+            target = "/panel" if signed_in(request) else "/login"
+            return RedirectResponse(target, status_code=302, headers=auth_page_headers)
+
+        @app.get("/login", include_in_schema=False)
+        def login_page(request: Request) -> Response:
+            if config.production_sessions and signed_in(request):
+                return RedirectResponse("/panel", status_code=302, headers=auth_page_headers)
+            return FileResponse(index, headers=auth_page_headers)
+
+        @app.get("/panel", include_in_schema=False)
+        def panel_page(request: Request) -> Response:
+            if config.production_sessions and not signed_in(request):
+                return RedirectResponse("/login", status_code=302, headers=auth_page_headers)
+            return FileResponse(index, headers=auth_page_headers)
+
+        @app.get("/activate", include_in_schema=False)
+        def activate_page() -> Response:
+            return FileResponse(index, headers=auth_page_headers)
+
         app.mount("/", StaticFiles(directory=config.static_dir, html=True), name="panel")
     install_telemetry(app)
     return app
