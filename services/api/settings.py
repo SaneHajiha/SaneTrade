@@ -40,6 +40,7 @@ class Settings(BaseSettings):
     sms_diagnostics_enabled: bool = False
     sms_external_writes_enabled: bool = False
     sms_mobile_verification_enabled: bool = False
+    sms_mobile_single_verification_test: bool = False
     sms_security_alerts_enabled: bool = False
     sms_sign_in_enabled: bool = False
     sms_password_recovery_enabled: bool = False

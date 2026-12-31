@@ -17,6 +17,8 @@ from services.api.sms_console import StoredSettings, approved_template
 from services.api.sms_provider import MeliPayamak, SmsError, ir_mobile
 
 BASE = "/v1/auth/mobile"
+TEST_LOGIN = "sms_verification_test"
+TEST_ATTEMPT_EVENT = "mobile_verification_test_attempted"
 MOBILE_SELF_SERVICE = frozenset({BASE, BASE + "/start", BASE + "/confirm"})
 router = APIRouter(prefix=BASE, tags=["authentication"])
 
@@ -49,6 +51,7 @@ class Service(NamedTuple):
     settings: StoredSettings
     body_id: int
     otp: OtpChallenges
+    single_test: bool
 
 
 def _service(request: Request, response: Response) -> Service:
@@ -59,7 +62,10 @@ def _service(request: Request, response: Response) -> Service:
     accounts: Accounts | None = request.app.state.accounts
     if accounts is None or principal is None or not isinstance(token, str):
         raise HTTPException(403, "managed_session_required")
-    if not (config.sms_mobile_verification_enabled and config.sms_external_writes_enabled):
+    if config.sms_mobile_single_verification_test:
+        if principal[0] != TEST_LOGIN:
+            raise HTTPException(404, "mobile_verification_disabled")
+    elif not (config.sms_mobile_verification_enabled and config.sms_external_writes_enabled):
         raise HTTPException(404, "mobile_verification_disabled")
     with _operation():
         _, state = _current(config)
@@ -75,7 +81,15 @@ def _service(request: Request, response: Response) -> Service:
             CREATE TABLE IF NOT EXISTS member_mobile_delivery(
                 login TEXT PRIMARY KEY REFERENCES member(login), challenge TEXT NOT NULL);
         """)
-    return Service(accounts, principal[0], digest(token), state, template, otp)
+    return Service(
+        accounts,
+        principal[0],
+        digest(token),
+        state,
+        template,
+        otp,
+        config.sms_mobile_single_verification_test,
+    )
 
 
 def mobile_otp(accounts: Accounts) -> OtpChallenges:
@@ -134,6 +148,15 @@ def start(body: Proof, request: Request, response: Response) -> Started:
         counter = service.accounts.counter(seed, body.authenticator.get_secret_value(), now)
         if counter is None or counter <= current["last_counter"]:
             raise HTTPException(403, "reauth_required")
+        if service.single_test:
+            attempted = db.execute(
+                "SELECT 1 FROM member_audit WHERE login=? AND event=? LIMIT 1",
+                (service.login, TEST_ATTEMPT_EVENT),
+            ).fetchone()
+            if attempted:
+                raise HTTPException(429, "try_later")
+            # Commit the attempt before calling the provider, even if delivery is uncertain.
+            service.accounts.record(db, service.login, service.login, TEST_ATTEMPT_EVENT)
         try:
             challenge = service.otp.reserve(
                 account=service.login,
