@@ -14,6 +14,7 @@ export const accessLabels: Record<Permission, string> = {
   strategy_write: "ساخت و بازیابی نسخهٔ خصوصی",
   backtest_execute: "اجرای بک‌تست پژوهشی",
   optimization_execute: "اجرای بهینه‌سازی پژوهشی",
+  historical_research_execute: "بک‌تست تاریخچه با هزینهٔ سناریویی",
   ai_execute: "اجرای شورای پژوهشی مصنوعی",
 }
 

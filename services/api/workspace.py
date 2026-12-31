@@ -240,6 +240,16 @@ def _require_archive_owner(request: Request) -> None:
         raise HTTPException(403, "workspace_forbidden")
 
 
+def _require_historical_research(request: Request) -> None:
+    principal = _member(request)
+    if (
+        principal is not None
+        and {"historical_research_execute", "backtest_execute"} <= principal[2]
+    ):
+        return
+    _require_archive_owner(request)
+
+
 def _engine(
     request: Request, allowed: set[str], permissions: set[Permission] | None = None
 ) -> Engine:
@@ -639,7 +649,7 @@ def _historical_report(conn: Connection, key: UUID) -> HistoricalReport:
 
 @router.get("/runs/{key}/historical-report", response_model=HistoricalReport)
 def historical_report(request: Request, key: UUID) -> HistoricalReport:
-    _require_archive_owner(request)
+    _require_historical_research(request)
     with _engine(request, {"owner"}, {"backtest_execute"}).connect() as conn:
         run = _find(conn, key, owner=_owner(request))
         if run.status != "done" or run.sampler != "historical_research":
@@ -667,13 +677,16 @@ def archive_market_snapshot(request: Request) -> MarketSnapshot:
 
 @router.get("/historical-coverage", response_model=HistoricalCoverage)
 def archive_coverage(request: Request, start: date, end: date) -> HistoricalCoverage:
-    _require_archive_owner(request)
+    _require_historical_research(request)
     root: Path | None = request.app.state.settings.owner_research_chart_root
     if root is None:
         raise HTTPException(503, "historical_archive_unavailable")
     if not date(2000, 1, 1) <= start <= end <= date(2090, 1, 1) or (end - start).days >= 366:
         raise HTTPException(422, "invalid_archive_range")
-    return historical_coverage(root, start, end)
+    coverage = historical_coverage(root, start, end)
+    if _member(request) is not None:
+        return coverage.model_copy(update={"dated_commission_available": False})
+    return coverage
 
 
 @router.get("/runs/{key}/report/{kind}", response_class=Response)
@@ -686,7 +699,7 @@ def run_report(
         if result.sampler == "owner_replay" and result.status == "done":
             return _owner_download(key, kind, _owner_report(conn, key))
         if result.sampler == "historical_research":
-            _require_archive_owner(request)
+            _require_historical_research(request)
             if result.status != "done":
                 raise HTTPException(409, "run_result_unavailable")
             return _owner_download(key, kind, _historical_report(conn, key))
@@ -993,7 +1006,10 @@ def submit_run(request: Request, run: RunRequest) -> Run:
         run = run.model_copy(update={"id": uuid5(NAMESPACE_URL, f"workspace:{owner}:{run.id}")})
     engine = _engine(request, WRITERS, {MODE_EXECUTE[run.mode]})
     if run.sampler == "historical_research":
-        _require_archive_owner(request)
+        _require_historical_research(request)
+        study = run.historical_study
+        if owner is not None and study and study.commission_basis != "SCENARIO":
+            raise HTTPException(403, "historical_account_costs_owner_only")
         if request.app.state.settings.owner_research_chart_root is None:
             raise HTTPException(503, "research_chart_unconfigured")
     rule_hash = None
@@ -1421,7 +1437,7 @@ def act(
             run = _find(conn, key, owner=owner)
         _engine(request, WRITERS, {MODE_EXECUTE[run.mode]})
         if run.sampler == "historical_research":
-            _require_archive_owner(request)
+            _require_historical_research(request)
         if run.sampler == "optuna_rules" and action != "cancel":
             _engine(request, WRITERS, {"backtest_execute"})
         if action == "process":

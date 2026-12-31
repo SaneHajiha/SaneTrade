@@ -4946,6 +4946,7 @@
           "strategy_write",
           "backtest_execute",
           "optimization_execute",
+          "historical_research_execute",
           "ai_execute"
         ],
         "type": "string"

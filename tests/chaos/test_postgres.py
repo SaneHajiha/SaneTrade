@@ -848,6 +848,7 @@ def test_member_research_tenants_and_write_permissions(database, monkeypatch, tm
             "auth_file": owner_file,
             "auth_counter_file": tmp_path / "counter",
             "managed_accounts": True,
+            "owner_research_chart_root": tmp_path / "synthetic-archive",
             "rate_limit": 200,
         }
     )
@@ -900,6 +901,19 @@ def test_member_research_tenants_and_write_permissions(database, monkeypatch, tm
 
         first, second = member("first", "delegated"), member("second", "delegated")
         viewer = member("restricted", "analyst")
+        researcher = member("backtest-user", "backtest-researcher")
+        archived = base + "/historical-coverage?start=2026-03-16&end=2026-03-16"
+        coverage = client.get(archived, headers=researcher)
+        assert coverage.status_code == 200 and coverage.json()["h4_candles"] == 0
+        assert not coverage.json()["dated_commission_available"]
+        monkeypatch.setattr("services.api.workspace.optuna_pilot.runtime", lambda: object())
+        assert client.get(base + "/runs/pilot", headers=researcher).json()["rules"] is True
+        assert client.get(base + "/runs/pilot", headers=first).json()["rules"] is False
+        assert client.get(archived, headers=first).status_code == 403
+        assert client.get(archived, headers=viewer).status_code == 403
+        assert client.get(base + "/owner-workshop/review", headers=researcher).status_code == 403
+        assert client.get("/v1/sms/settings", headers=researcher).status_code == 403
+        assert client.get("/v1/auth/users", headers=researcher).status_code == 403
         assert client.get("/v1/operations/health", headers=first).status_code == 403
         assert client.get("/v1/operations/health", headers=owner).json()["queue"]["due"] == 0
         now = datetime.now(UTC)
@@ -1122,6 +1136,59 @@ def test_member_research_tenants_and_write_permissions(database, monkeypatch, tm
         assert work_step(engine)
         report = client.get(f"{base}/runs/{run_id}/report/json", headers=first)
         assert report.status_code == 200 and report.json()["provenance"] == "SYNTHETIC"
+
+        own_draft = client.post(base + "/strategies", json=with_rules, headers=researcher)
+        assert own_draft.status_code == 201
+        created_id = own_draft.json()["id"]
+        assert client.get(base + "/strategies", headers=second).json() == []
+        study = {
+            "start": "2026-03-16",
+            "end": "2026-03-16",
+            "capital": "1000",
+            "run_count": 5,
+            "spread_ticks": 0,
+            "spread_basis": "OBSERVED",
+            "slippage_ticks": 0,
+            "commission_per_lot_side": "0",
+            "smoothing": "wilder",
+            "entry_window_seconds": 120,
+            "max_entry_ticks": 5,
+        }
+        trial = {
+            "id": str(uuid4()),
+            "strategy_id": created_id,
+            "seed": 1,
+            "mode": "replay",
+            "sampler": "historical_research",
+            "candidates": 1,
+        }
+        runs = base + "/runs"
+        assert (
+            client.post(
+                runs,
+                headers=researcher,
+                json={
+                    **trial,
+                    "historical_study": {**study, "commission_basis": "DATED_XCHIEF"},
+                },
+            ).json()["detail"]
+            == "historical_account_costs_owner_only"
+        )
+        queued = client.post(runs, headers=researcher, json={**trial, "historical_study": study})
+        assert queued.status_code == 201
+        historical_id = queued.json()["id"]
+        assert client.get(runs, headers=second).json() == []
+        assert work_step(engine, tmp_path / "synthetic-archive")
+        historical_result = client.get(
+            f"{runs}/{historical_id}/historical-report", headers=researcher
+        )
+        assert historical_result.status_code == 200
+        assert historical_result.json()["execution"] == "STRUCTURAL_ONLY"
+        assert historical_result.json()["provenance"] == "RESEARCH_UNVERIFIED"
+        for fmt in ("csv", "xlsx", "json"):
+            path = f"{runs}/{historical_id}/report/{fmt}"
+            assert client.get(path, headers=researcher).status_code == 200
+            assert client.get(path, headers=second).status_code == 404
         assert (
             client.post(base + "/ai/runs", headers=first, json={"panel": "live"}).status_code == 403
         )
