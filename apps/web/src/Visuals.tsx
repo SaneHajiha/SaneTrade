@@ -33,14 +33,14 @@ export const MarketArt = memo(function MarketArt() {
   return <svg className="market-art" aria-hidden="true" viewBox="0 0 640 440" preserveAspectRatio="xMidYMax slice">
     <defs>
       <radialGradient id="halo">
-        <stop stopColor="#31e8ce" stopOpacity=".36"/><stop offset="1" stopColor="#0d9385" stopOpacity="0"/>
+        <stop stopColor="var(--art-glow,#31e8ce)" stopOpacity=".36"/><stop offset="1" stopColor="#0d9385" stopOpacity="0"/>
       </radialGradient>
       <pattern id="grid" width="48" height="48" patternUnits="userSpaceOnUse">
-        <path d="M48 0H0V48" fill="none" stroke="#87ffea" opacity=".14"/>
+        <path d="M48 0H0V48" fill="none" stroke="var(--art-grid,#87ffea)" opacity=".14"/>
         <path d="M0 3V0h3" stroke="#bcfff9" opacity=".45"/>
       </pattern>
       <linearGradient id="ridge" x1="0" x2="0" y1="0" y2="1">
-        <stop stopColor="#126363"/><stop offset=".76" stopColor="#061b29"/>
+        <stop stopColor="var(--art-ridge,#126363)"/><stop offset=".76" stopColor="var(--art-front,#061b29)"/>
       </linearGradient>
     </defs>
     <rect width="640" height="440" fill="url(#grid)"/>
@@ -50,7 +50,7 @@ export const MarketArt = memo(function MarketArt() {
       stroke="#f7cf91" opacity=".65" fill="none" strokeWidth="1.7"/>
     {pattern.map((v,i)=>{
       const prev=pattern[i-1]??310
-      const color=v<prev?"#73f7d9":"#f2ae91"
+      const color=v<prev?"var(--art-rise,#73f7d9)":"var(--art-fall,#f2ae91)"
       return <g key={i} transform={`translate(${52+i*23} ${Math.min(v,prev)})`} fill={color}>
         <path d={`M0 -${7+i%4*4}V${Math.abs(prev-v)+11+i%3*3}`} stroke={color} strokeWidth="1.5"/>
         <rect x="-5.5" y="1" width="11" height={Math.abs(prev-v)-2} rx="1.6"/>
@@ -60,7 +60,7 @@ export const MarketArt = memo(function MarketArt() {
       "M-5 366C187 340 187 237 356 308S581 340 651 298",
       "M-5 312C167 259 245 487 409 344S590 232 651 271"].map((curve,k)=>
       <g key={k}>
-        <path d={curve+"V450H-5Z"} fill={k===2?"#081d2a":"url(#ridge)"}/>
+        <path d={curve+"V450H-5Z"} fill={k===2?"var(--art-front,#081d2a)":"url(#ridge)"}/>
         {Array.from({length:34},(_,i)=><path key={i} d={curve} transform={`translate(0 ${i*4.9})`}
           fill="none" stroke={k===1?"#79b3ff":"#56eed4"} opacity={.55*Math.exp(-i/12)} strokeWidth=".95"/>)}
       </g>)}

@@ -7,7 +7,9 @@ import type { components } from "./api-schema"
 type Enrollment = components["schemas"]["Enrollment"]
 type Recovery = components["schemas"]["Recovery"]
 
-export function MemberEnrollment() {
+export function MemberEnrollment({ invitation }: {
+  invitation?: { login: string, code: string }
+}) {
   const [pending, setPending] = useState<(Enrollment & { login: string }) | null>(null)
   const [codes, setCodes] = useState<string[] | null>(null)
   const { busy, error, perform } = useAccountAction()
@@ -19,7 +21,7 @@ export function MemberEnrollment() {
     <button type="button" onClick={() => setCodes(null)}>کدها را ذخیره کردم</button>
   </section>
 
-  return <details open={pending !== null}>
+  return <details open>
     <summary>فعال‌سازی حساب تازه یا بازنشانی‌شده</summary>
     {pending ? <>
       <p>QR را با Authenticator ثبت کنید.</p>
@@ -48,10 +50,10 @@ export function MemberEnrollment() {
         setPending({ ...result, login: String(data.login) })
       })
     }}>
-      <label>نام کاربری حساب تازه<input name="login" autoComplete="username" required maxLength={48} dir="ltr" /></label>
+      <label>نام کاربری حساب تازه<input name="login" defaultValue={invitation?.login} autoComplete="username" required maxLength={48} dir="ltr" /></label>
       <PasswordField label="رمز اولیه" />
       <PasswordField label="رمز تازهٔ شخصی" name="new_password" initial />
-      <label>کد فعال‌سازی خصوصی<input name="activation" required minLength={32} maxLength={32}
+      <label>کد فعال‌سازی خصوصی<input name="activation" defaultValue={invitation?.code} required minLength={32} maxLength={32}
         type="password" autoComplete="off" dir="ltr" /></label>
       <button disabled={busy}>دریافت QR</button>
     </form>}
