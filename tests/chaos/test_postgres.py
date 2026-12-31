@@ -6,6 +6,7 @@ from base64 import b32encode, b64encode
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from hashlib import sha256
 from time import sleep, time
 from types import SimpleNamespace
 from uuid import uuid4
@@ -1178,7 +1179,30 @@ def test_member_research_tenants_and_write_permissions(database, monkeypatch, tm
         assert queued.status_code == 201
         historical_id = queued.json()["id"]
         assert client.get(runs, headers=second).json() == []
-        assert work_step(engine, tmp_path / "synthetic-archive")
+        archive = tmp_path / "synthetic-archive"
+        day = archive / "xchief-h4-native/XAUUSD.p/H4/2026-03-16"
+        day.mkdir(parents=True)
+        snapshot = json.dumps(
+            {
+                "provenance": "XCHIEF_NATIVE_H4",
+                "symbol": "XAUUSD.p",
+                "time_basis": "UNVERIFIED_DST",
+                "input_sha256": [sha256(b"synthetic archive fixture").hexdigest()],
+                "quality": "BROKER_H4_UNVERIFIED_DST",
+                "candles": [
+                    {
+                        "time": 1773619200 + 14400 * index,
+                        "open": 9,
+                        "high": 12,
+                        "low": 8,
+                        "close": 10,
+                    }
+                    for index in range(2)
+                ],
+            }
+        ).encode()
+        (day / (sha256(snapshot).hexdigest() + ".json")).write_bytes(snapshot)
+        assert work_step(engine, archive)
         historical_result = client.get(
             f"{runs}/{historical_id}/historical-report", headers=researcher
         )
