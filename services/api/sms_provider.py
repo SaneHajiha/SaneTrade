@@ -97,8 +97,23 @@ class MeliPayamak:
             result = json.loads(body)
             if not isinstance(result, dict):
                 raise ValueError
-            status = _integer(result["RetStatus"])
-            value: object = result["Value"]
+            value: object
+            if operation == "GetUserNumbers" and "MyBase" in result:
+                base = result["MyBase"]
+                if not isinstance(base, dict):
+                    raise ValueError
+                status = _integer(base["RetStatus"])
+                value = None
+                if status == 1:
+                    lines = result["Data"]
+                    if not isinstance(lines, list) or not all(
+                        isinstance(line, dict) and "Number" in line for line in lines
+                    ):
+                        raise ValueError
+                    value = [line["Number"] for line in lines]
+            else:
+                status = _integer(result["RetStatus"])
+                value = result["Value"]
         except (KeyError, ValueError):
             raise SmsError("unknown" if could_send else "invalid_response") from None
         if status != 1:
