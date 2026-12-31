@@ -46,6 +46,13 @@ jobs:
           SANETRADE_REPLAY_SHOTS="$RUNNER_TEMP/sanetrade-replay" uv run --locked python -m tools.verify_workspace_browser
           SANETRADE_BROWSER_WORKER_ONLY=1 uv run --locked python -m tools.verify_workspace_browser
           SANETRADE_SCREEN_DIR="$RUNNER_TEMP/sanetrade-layout" SANETRADE_CHECK_LAYOUT=1 uv run --locked python -m tools.verify_workspace_browser
+      - name: Rehearse restore of disposable PostgreSQL and Parquet
+        run: |
+          set -o pipefail
+          mkdir -p evidence/G0-E
+          time docker compose exec -T db sh -s < infra/db_restore_drill.sh |
+            tee evidence/G0-E/postgres-restore.log
+          uv run --locked python -m tools.operations_restore_drill --output evidence/G0-E/parquet-profile-restore.json
       - name: Create manifest
         if: always() && hashFiles('evidence/G0-E/ci-results.json') != ''
         run: make evidence GATE=G0-E
