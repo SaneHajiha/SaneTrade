@@ -345,6 +345,15 @@ test("workspace round trip with real API and PostgreSQL", async ({ page, browser
     expect(confirmed.status()).toBe(200)
     await expect(member.getByRole("region", { name: "کدهای بازیابی حساب" }).getByRole("listitem")).toHaveCount(8)
     await member.getByRole("button", { name: "کدها را ذخیره کردم" }).click()
+    // Exercise fast login while the initial anonymous session probe is in flight.
+    // Only the first probe waits. Neither its contents nor any login response are mocked.
+    let releaseProbe!: () => void
+    const signedProbe = new Promise<void>(resolve => { releaseProbe = resolve })
+    await member.route("**/v1/auth/session", async route => {
+      const anonymous = await route.fetch()
+      await signedProbe
+      await route.fulfill({ response: anonymous })
+    }, { times: 1 })
     await member.getByRole("link", { name: "بازگشت به ورود" }).click()
     await member.getByLabel("نام کاربری", { exact: true }).fill("browser-member")
     await member.getByLabel("رمز ورود").fill(personal)
@@ -353,6 +362,7 @@ test("workspace round trip with real API and PostgreSQL", async ({ page, browser
       member.waitForResponse(item => item.url().endsWith("/v1/auth/login")),
       member.getByRole("button", { name: "ورود", exact: true }).click(),
     ])
+    releaseProbe()
     expect(signedIn.status()).toBe(200)
     await member.getByRole("button", { name: "نمایش اطلاعات" }).click()
     await expect(member.getByText("سامانه آماده است.")).toBeVisible()
