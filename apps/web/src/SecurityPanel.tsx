@@ -43,12 +43,16 @@ export function SecurityPanel({ session, setSession, managed }: {
       else if (!response.ok) setNotice("ورود تأیید نشد. نام کاربری و رمز را بررسی کنید و یک کد تازه وارد کنید.")
       else {
         const signed: Session = await response.json()
-        if (managed) {
-          const current = await accountCall<components["schemas"]["SessionStatus"]>(
-            "/v1/auth/session", "GET", undefined, signed.access_token,
-          )
-          setSession({ ...signed, permissions: current.permissions })
-        } else setSession(signed)
+        // A fast login may finish before the anonymous session probe. Always read
+        // permissions with the new cookie or bearer token before routing the user.
+        const current = await accountCall<components["schemas"]["SessionStatus"]>(
+          "/v1/auth/session", "GET", undefined, signed.access_token,
+        )
+        if (current.production && current.role !== signed.role) {
+          setNotice("نشست جدید تأیید نشد. دوباره وارد شوید.")
+          return
+        }
+        setSession({ ...signed, permissions: current.permissions })
         form.reset()
       }
     } catch {
