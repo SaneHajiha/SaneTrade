@@ -49,7 +49,7 @@ test("project cards, queue shortcuts and practical help connect to their workflo
   }
   await page.evaluate(()=>{location.hash="help"})
   const help=page.getByRole("region",{name:"راهنمای اتصال و پژوهش"})
-  await expect(help.getByText(/آزمون تاریخی/).first()).toBeVisible()
+  await expect(help.getByText(/بک‌تست تاریخی/).first()).toBeVisible()
   await help.getByRole("link",{name:"رفتن به مدیریت ملی‌پیامک"}).click()
   await expect(page.getByRole("region",{name:"ملی پیامک",exact:true})).toBeVisible()
 })

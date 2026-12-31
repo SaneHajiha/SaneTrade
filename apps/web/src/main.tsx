@@ -204,7 +204,8 @@ function App() {
         <CaptureStatus live={production === true} token={session?.access_token ?? ""}
           onChange={observe} queueAllowed={session?.role === "owner" || session?.role === "operator"} />
 </div>
-  const help=<WorkflowHelp owner={session?.role==="owner"} preview={production===false}/>
+  const help=<WorkflowHelp owner={session?.role==="owner"} preview={production===false}
+    researcher={session?.role==="owner" || session?.permissions?.includes("historical_research_execute") === true}/>
   if(session && !activationPage){
     const access=session.permissions
     const owner=session.role==="owner"
