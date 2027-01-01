@@ -2254,6 +2254,7 @@
           "ENTRY_EXPIRED",
           "ENTRY_INVALIDATED",
           "ENTRY_DEVIATION",
+          "BOS_DISTANCE",
           "VOLUME",
           "MARGIN",
           "STOP_DISTANCE",
@@ -2261,6 +2262,14 @@
           "ATR_UNAVAILABLE",
           "INVALID_EXIT_PLAN",
           "MIN_REWARD_RISK"
+        ],
+        "type": "string"
+      },
+      "GapPolicy": {
+        "enum": [
+          "count_as_bos",
+          "require_body_cross",
+          "ignore"
         ],
         "type": "string"
       },
@@ -2677,6 +2686,18 @@
             "title": "M1 Chart Days",
             "type": "array"
           },
+          "metrics_version": {
+            "anyOf": [
+              {
+                "const": "INITIAL_STOP_R_DECIMAL_ATR_V2",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Metrics Version"
+          },
           "parameters": {
             "$ref": "#/components/schemas/HistoricalStudy-Output"
           },
@@ -3022,6 +3043,10 @@
             "default": "40",
             "title": "Fixed Target Price"
           },
+          "gap_policy": {
+            "$ref": "#/components/schemas/GapPolicy",
+            "default": "ignore"
+          },
           "geometry": {
             "$ref": "#/components/schemas/Geometry",
             "default": "G1"
@@ -3053,6 +3078,19 @@
             ],
             "default": "0.01",
             "title": "Lots"
+          },
+          "max_bos_ticks": {
+            "anyOf": [
+              {
+                "maximum": 1000000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Bos Ticks"
           },
           "max_entry_ticks": {
             "maximum": 10000.0,
@@ -3252,6 +3290,10 @@
             "title": "Fixed Target Price",
             "type": "string"
           },
+          "gap_policy": {
+            "$ref": "#/components/schemas/GapPolicy",
+            "default": "ignore"
+          },
           "geometry": {
             "$ref": "#/components/schemas/Geometry",
             "default": "G1"
@@ -3274,6 +3316,19 @@
             "default": "0.01",
             "title": "Lots",
             "type": "string"
+          },
+          "max_bos_ticks": {
+            "anyOf": [
+              {
+                "maximum": 1000000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Bos Ticks"
           },
           "max_entry_ticks": {
             "maximum": 10000.0,
@@ -3750,6 +3805,36 @@
           "pareto_indices"
         ],
         "title": "Landscape",
+        "type": "object"
+      },
+      "LiquidationPath": {
+        "additionalProperties": false,
+        "description": "Net cash change if closed at the executable side, including exit costs.",
+        "properties": {
+          "high": {
+            "title": "High",
+            "type": "string"
+          },
+          "last": {
+            "title": "Last",
+            "type": "string"
+          },
+          "low": {
+            "title": "Low",
+            "type": "string"
+          },
+          "max_drawdown": {
+            "title": "Max Drawdown",
+            "type": "string"
+          }
+        },
+        "required": [
+          "high",
+          "low",
+          "max_drawdown",
+          "last"
+        ],
+        "title": "LiquidationPath",
         "type": "object"
       },
       "LoginBody": {
@@ -5093,6 +5178,17 @@
             ],
             "title": "Expectancy"
           },
+          "final_liquidation_equity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Final Liquidation Equity"
+          },
           "gross_pnl": {
             "anyOf": [
               {
@@ -5141,6 +5237,17 @@
           "losses": {
             "title": "Losses",
             "type": "integer"
+          },
+          "max_liquidation_drawdown": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Liquidation Drawdown"
           },
           "max_realized_drawdown": {
             "anyOf": [
@@ -6379,6 +6486,16 @@
               }
             ],
             "title": "Initial Risk Cash"
+          },
+          "liquidation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LiquidationPath"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "mae_ticks": {
             "anyOf": [

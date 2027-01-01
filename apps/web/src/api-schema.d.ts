@@ -2232,7 +2232,9 @@ export interface components {
             proof: string;
         };
         /** @enum {string} */
-        FillRejection: "ENTRY_EXPIRED" | "ENTRY_INVALIDATED" | "ENTRY_DEVIATION" | "VOLUME" | "MARGIN" | "STOP_DISTANCE" | "NO_QUOTE" | "ATR_UNAVAILABLE" | "INVALID_EXIT_PLAN" | "MIN_REWARD_RISK";
+        FillRejection: "ENTRY_EXPIRED" | "ENTRY_INVALIDATED" | "ENTRY_DEVIATION" | "BOS_DISTANCE" | "VOLUME" | "MARGIN" | "STOP_DISTANCE" | "NO_QUOTE" | "ATR_UNAVAILABLE" | "INVALID_EXIT_PLAN" | "MIN_REWARD_RISK";
+        /** @enum {string} */
+        GapPolicy: "count_as_bos" | "require_body_cross" | "ignore";
         /** @enum {string} */
         Geometry: "G1" | "G2" | "G2b" | "G3";
         /** HTTPValidationError */
@@ -2405,6 +2407,8 @@ export interface components {
             m1_bars: number;
             /** M1 Chart Days */
             m1_chart_days: string[];
+            /** Metrics Version */
+            metrics_version?: "INITIAL_STOP_R_DECIMAL_ATR_V2" | null;
             parameters: components["schemas"]["HistoricalStudy-Output"];
             /** Portfolios */
             portfolios: components["schemas"]["PortfolioSummary"][];
@@ -2532,6 +2536,8 @@ export interface components {
              * @default 40
              */
             fixed_target_price: number | string;
+            /** @default ignore */
+            gap_policy: components["schemas"]["GapPolicy"];
             /** @default G1 */
             geometry: components["schemas"]["Geometry"];
             /**
@@ -2550,6 +2556,8 @@ export interface components {
              * @default 0.01
              */
             lots: number | string;
+            /** Max Bos Ticks */
+            max_bos_ticks?: number | null;
             /** Max Entry Ticks */
             max_entry_ticks: number;
             /** Min Reward Risk */
@@ -2664,6 +2672,8 @@ export interface components {
              * @default 40
              */
             fixed_target_price: string;
+            /** @default ignore */
+            gap_policy: components["schemas"]["GapPolicy"];
             /** @default G1 */
             geometry: components["schemas"]["Geometry"];
             /**
@@ -2682,6 +2692,8 @@ export interface components {
              * @default 0.01
              */
             lots: string;
+            /** Max Bos Ticks */
+            max_bos_ticks?: number | null;
             /** Max Entry Ticks */
             max_entry_ticks: number;
             /** Min Reward Risk */
@@ -2866,6 +2878,20 @@ export interface components {
              * @constant
              */
             provenance: "SYNTHETIC";
+        };
+        /**
+         * LiquidationPath
+         * @description Net cash change if closed at the executable side, including exit costs.
+         */
+        LiquidationPath: {
+            /** High */
+            high: string;
+            /** Last */
+            last: string;
+            /** Low */
+            low: string;
+            /** Max Drawdown */
+            max_drawdown: string;
         };
         /** LoginBody */
         LoginBody: {
@@ -3418,6 +3444,8 @@ export interface components {
             };
             /** Expectancy */
             expectancy: string | null;
+            /** Final Liquidation Equity */
+            final_liquidation_equity?: string | null;
             /** Gross Pnl */
             gross_pnl: string | null;
             /** Gross Profit */
@@ -3432,6 +3460,8 @@ export interface components {
             longs: number;
             /** Losses */
             losses: number;
+            /** Max Liquidation Drawdown */
+            max_liquidation_drawdown?: string | null;
             /** Max Realized Drawdown */
             max_realized_drawdown: string | null;
             /** Mean Holding Seconds */
@@ -3810,6 +3840,7 @@ export interface components {
             gross_cash?: string | null;
             /** Initial Risk Cash */
             initial_risk_cash?: string | null;
+            liquidation?: components["schemas"]["LiquidationPath"] | null;
             /** Mae Ticks */
             mae_ticks?: string | null;
             /** Mfe Ticks */

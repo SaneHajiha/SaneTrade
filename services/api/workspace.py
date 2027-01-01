@@ -783,6 +783,21 @@ def _owner_download(
             "rejection",
         ],
     ]
+    if isinstance(report, HistoricalReport):
+        rows[0].extend(
+            [
+                "metrics_version",
+                "net_r_basis",
+                "net_r_denominator_usd",
+                "net_r",
+                "entry_deviation_limit_ticks",
+                "bos_distance_ticks",
+                "gap_policy",
+                "fixed_semantics",
+                "atr_smoothing",
+                "max_liquidation_drawdown_usd",
+            ]
+        )
     for row in report.portfolios:
         for trade in row.trades:
             rows.append(
@@ -804,6 +819,23 @@ def _owner_download(
                     trade.rejection,
                 ]
             )
+            if isinstance(report, HistoricalReport):
+                rows[-1].extend(
+                    [
+                        report.metrics_version or "UNVERSIONED",
+                        "INITIAL_STOP" if report.metrics_version else "ACCOUNT",
+                        trade.initial_risk_cash
+                        if report.metrics_version
+                        else report.parameters.capital,
+                        trade.net_r,
+                        report.parameters.max_entry_ticks,
+                        trade.geometry.bos_distance_ticks if trade.geometry else None,
+                        report.parameters.gap_policy,
+                        report.parameters.fixed_semantics,
+                        report.parameters.smoothing,
+                        row.max_liquidation_drawdown,
+                    ]
+                )
     if kind in {"xlsx", "html"}:
         summaries: list[list[Cell]] = [
             [
@@ -866,6 +898,12 @@ def _historical_sheets(report: HistoricalReport) -> list[tuple[str, list[list[Ce
     metadata: list[list[Cell]] = [
         ["provenance", report.provenance],
         ["execution", report.execution],
+        ["metrics_version", report.metrics_version or "UNVERSIONED"],
+        ["net_r_basis", "INITIAL_STOP" if report.metrics_version else "ACCOUNT"],
+        ["gap_policy", report.parameters.gap_policy],
+        ["fixed_semantics", report.parameters.fixed_semantics],
+        ["atr_smoothing", report.parameters.smoothing],
+        ["max_bos_ticks", report.parameters.max_bos_ticks],
         [
             "execution_from_utc",
             report.execution_window.covered_from if report.execution_window else None,

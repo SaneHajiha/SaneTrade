@@ -25,6 +25,7 @@ type FillRejection = Literal[
     "ENTRY_EXPIRED",
     "ENTRY_INVALIDATED",
     "ENTRY_DEVIATION",
+    "BOS_DISTANCE",
     "VOLUME",
     "MARGIN",
     "STOP_DISTANCE",
@@ -46,6 +47,16 @@ class ExecutionGeometry:
     target_distance_ticks: Decimal
     planned_reward_risk: Decimal | None
     realized_reward_risk: Decimal | None = None
+
+
+@dataclass(frozen=True)
+class LiquidationPath:
+    """Net cash change if closed at the executable side, including exit costs."""
+
+    high: Decimal
+    low: Decimal
+    max_drawdown: Decimal
+    last: Decimal
 
 
 @dataclass(frozen=True)
@@ -73,6 +84,7 @@ class ReplayTrade:
     slippage_cash: Decimal | None = None
     swap_cash_delta: Decimal | None = None
     geometry: ExecutionGeometry | None = None
+    liquidation: LiquidationPath | None = None
 
 
 @dataclass(frozen=True)
@@ -149,6 +161,8 @@ class ResearchAccount:
     risk_cash: Decimal
     max_entry_ticks: Decimal
     venue: SimulatedVenue | None = None
+    r_basis: Literal["ACCOUNT", "INITIAL_STOP"] = "ACCOUNT"
+    max_bos_ticks: int | None = None
 
     def __post_init__(self) -> None:
         if (
@@ -156,6 +170,8 @@ class ResearchAccount:
                 item.is_finite() and item > 0
                 for item in (self.tick_size, self.tick_value_per_lot, self.lots, self.risk_cash)
             )
+            or self.r_basis not in ("ACCOUNT", "INITIAL_STOP")
+            or (self.max_bos_ticks is not None and self.max_bos_ticks < 0)
             or not self.max_entry_ticks.is_finite()
             or self.max_entry_ticks < 0
         ):
@@ -199,6 +215,25 @@ def _exit(
     orientation = 1 if plan.signal.side == "LONG" else -1
     initial_risk = abs(plan.fill_ticks - plan.stop_ticks) * account.tick_value_per_lot * lots
     favorable = adverse = Decimal(0)
+    peak = trough = drawdown = mark = Decimal(0)
+    charges = lots * (scenario.entry_commission_per_lot + scenario.exit_commission_per_lot)
+    swaps = sorted(
+        (
+            (event.available_at, event.long if orientation == 1 else event.short)
+            for event in rollovers
+            if event.available_at > entry.available_at
+        ),
+        key=lambda pair: pair[0],
+    )
+    cursor = 0
+
+    def path() -> LiquidationPath | None:
+        return (
+            LiquidationPath(peak, trough, drawdown, mark)
+            if account.r_basis == "INITIAL_STOP"
+            else None
+        )
+
     # A position is exposed to the opposite side of the opening quote immediately.
     for quote in chain((entry,), future):
         trigger = _fill(plan.signal.side, False, quote, scenario, slippage=False)
@@ -210,6 +245,15 @@ def _exit(
             )
         movement = orientation * (price - plan.fill_ticks)
         favorable, adverse = max(favorable, movement), min(adverse, movement)
+        if account.r_basis == "INITIAL_STOP":
+            while cursor < len(swaps) and swaps[cursor][0] <= quote.available_at:
+                roll = swaps[cursor][1]
+                charges -= lots * roll.rate_per_lot_cash * roll.multiplier
+                cursor += 1
+            mark = movement * account.tick_value_per_lot * lots - charges
+            peak = max(peak, mark)
+            trough = min(trough, mark)
+            drawdown = max(drawdown, peak - mark)
         reason: ExitReason
         if orientation * (trigger - plan.stop_ticks) <= 0:
             reason = "STOP"
@@ -241,6 +285,7 @@ def _exit(
             * account.tick_value_per_lot
             * lots
         )
+        r_cash = initial_risk if account.r_basis == "INITIAL_STOP" else account.risk_cash
         return ReplayTrade(
             plan.signal.breakout_id,
             plan.portfolio,
@@ -249,7 +294,7 @@ def _exit(
             quote.available_at,
             plan.fill_ticks,
             price,
-            net_r=(cost.net_cash - grid_cost) / account.risk_cash,
+            net_r=(cost.net_cash - grid_cost) / r_cash if r_cash > 0 else None,
             net_cash=cost.net_cash - grid_cost,
             total_cost_cash=cost.total_cost_cash + grid_cost,
             mfe_ticks=favorable,
@@ -263,6 +308,7 @@ def _exit(
             commission_cash=cost.commission_cash,
             slippage_cash=cost.slippage_cash + grid_cost,
             swap_cash_delta=cost.swap_cash_delta,
+            liquidation=path(),
         )
     return ReplayTrade(
         plan.signal.breakout_id,
@@ -276,6 +322,7 @@ def _exit(
         initial_risk_cash=initial_risk,
         stop_ticks=plan.stop_ticks,
         target_ticks=plan.target_ticks,
+        liquidation=path(),
     )
 
 
@@ -493,6 +540,14 @@ def tick_backtest(
             if abs(fill - signal.reference_price) > account.max_entry_ticks:
                 result = ReplayTrade(
                     signal.breakout_id, plan.portfolio, "UNFILLED", rejection="ENTRY_DEVIATION"
+                )
+            elif account.max_bos_ticks is not None and (
+                geometry is None
+                or geometry.bos_distance_ticks is None
+                or geometry.bos_distance_ticks > account.max_bos_ticks
+            ):
+                result = ReplayTrade(
+                    signal.breakout_id, plan.portfolio, "UNFILLED", rejection="BOS_DISTANCE"
                 )
             elif isinstance(lots, str):
                 result = ReplayTrade(signal.breakout_id, plan.portfolio, "UNFILLED", rejection=lots)
