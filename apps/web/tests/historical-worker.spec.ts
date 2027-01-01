@@ -1,3 +1,4 @@
+import { createHmac,randomBytes } from "node:crypto"
 import { readFile, writeFile } from "node:fs/promises"
 import { expect, test } from "@playwright/test"
 
@@ -79,7 +80,7 @@ test("owner submits the native archive to the PostgreSQL worker and exports a st
 })
 
 test("qualified native execution shows the chart and validates the portfolio report", async ({page}) => {
-  test.skip(!server || !qualifiedWindow, "Requires a private qualified replay window")
+  test.skip(process.env.SANETRADE_MOBILE_PILOT==="1" || !server || !qualifiedWindow, "Requires a private qualified replay window")
   test.setTimeout(60_000)
   await page.goto(server!)
   await page.getByLabel("نام کاربری", {exact: true}).fill("browser-fixture")
@@ -89,6 +90,10 @@ test("qualified native execution shows the chart and validates the portfolio rep
   await page.getByRole("button", {name: "ورود", exact: true}).click()
   const {access_token} = await (await signed).json()
   const headers = {Authorization: "Bearer " + access_token}
+  await checkStudy(page,headers)
+})
+
+async function checkStudy(page:import("@playwright/test").Page,headers:Record<string,string>){
   const strategy = await page.request.post(server + "/v1/workspace/strategies", {
     headers,
     data: {title: "آزمون بومی پژوهشی", spread_ticks: 0, fee_minor: 0, atr_ticks: 4, rules: {
@@ -140,7 +145,13 @@ test("qualified native execution shows the chart and validates the portfolio rep
   const gallery = process.env.SANETRADE_SCREEN_DIR
   if (gallery) await chart.screenshot({path: gallery + "/qualified-execution.png", animations: "disabled"})
   if (process.env.SANETRADE_GRID_CHECK === "1") {
-    test.setTimeout(150_000)
+    test.setTimeout(180_000)
+    if(process.env.SANETRADE_MOBILE_PILOT==="1") for (const kind of ["CSV","JSON","Excel"]){
+      const exported=page.waitForEvent("download")
+      await lab.getByRole("button",{name:"گزارش اجرا "+kind,exact:true}).click()
+      expect((await readFile(await (await exported).path())).length).toBeGreaterThan(20)
+    }
+    await expect(lab.getByRole("button",{name:"چاپ یا ذخیرهٔ PDF"})).toBeVisible()
     await lab.getByText("تنظیم Optuna تاریخی").click()
     const queued = page.waitForResponse(item=>item.url().endsWith("/workspace/runs") && item.request().method()==="POST")
     await lab.getByRole("button",{name:"اجرای ۴ ترکیب تاریخی"}).click()
@@ -187,4 +198,106 @@ test("qualified native execution shows the chart and validates the portfolio rep
       if (gallery) await comparison.screenshot({path: gallery + "/grid-pilot-"+width+".png",animations:"disabled"})
     }
   }
+}
+function codeAt(seed: string, offset: number) {
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
+  const bits = Array.from(seed, char => alphabet.indexOf(char).toString(2).padStart(5, "0")).join("")
+  const key = Buffer.from(bits.match(/.{8}/g)!.map(byte => parseInt(byte, 2)))
+  const time = Buffer.alloc(8)
+  time.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000) + offset))
+  const digest = createHmac("sha1", key).update(time).digest()
+  const position = digest[digest.length - 1] & 15
+  return String((digest.readUInt32BE(position) & 0x7fffffff) % 1000000).padStart(6, "0")
+}
+
+
+test("managed mobile invitation through historical replay and export with synthetic SMS", async ({browser,page})=>{
+  test.skip(process.env.SANETRADE_MOBILE_PILOT!=="1" || !server || !qualifiedWindow || !process.env.SANETRADE_SYNTHETIC_INBOX, "loopback worker required")
+  test.setTimeout(180000)
+  await page.goto(server!)
+  await page.getByLabel("نام کاربری",{exact:true}).fill("browser-fixture")
+  await page.getByLabel("رمز ورود").fill(process.env.SANETRADE_WORKSPACE_FIXTURE_PASSWORD!)
+  await page.getByLabel("کد یک‌بارمصرف").fill(process.env.SANETRADE_WORKSPACE_FIXTURE_CODE!)
+  await page.getByRole("button",{name:"ورود",exact:true}).click()
+  await page.locator('[data-page="accounts"]').click()
+  const access=page.getByRole("region",{name:"مدیریت کاربران و سطح دسترسی"})
+  await access.getByRole("button",{name:"مشاهدهٔ کاربران"}).click()
+  await access.getByText("ساخت حساب",{exact:true}).click()
+  await access.getByRole("combobox",{name:"نقش",exact:true}).selectOption("backtest-researcher")
+  const initial = randomBytes(24).toString("base64url")
+  const personal = randomBytes(24).toString("base64url")
+  await access.getByLabel("نام نمایشی").fill("کاربر مرورگر")
+  await access.getByLabel("نام کاربری تازه").fill("browser-member")
+  await access.getByLabel("موبایل کاربر").fill("۰۹۱۲۳۴۵۶۷۸۹")
+  await access.getByLabel("رمز اولیهٔ خصوصی").fill(initial)
+  await access.getByRole("button", { name: "ساخت و دریافت کد فعال‌سازی" }).click()
+  const invitation = await access.getByRole("link", { name: "پیوند خصوصی فعال‌سازی" }).getAttribute("href")
+  expect(invitation).toMatch(/^\/activate#login=browser-member&code=[a-zA-Z0-9_-]{32}$/)
+  const isolated = await browser.newContext({viewport:{width:1440,height:960}})
+  try {
+    const member = await isolated.newPage()
+    await member.goto(new URL(invitation!, server!).href)
+    await expect(member).toHaveURL(new URL("/activate", server!).href)
+    await expect(member.getByLabel("نام کاربری حساب تازه")).toHaveValue("browser-member")
+    await expect(member.getByLabel("کد فعال‌سازی خصوصی")).toHaveValue(/^[a-zA-Z0-9_-]{32}$/)
+    await member.getByLabel("رمز اولیه", { exact: true }).fill(initial)
+    await member.getByLabel("رمز تازهٔ شخصی").fill(personal)
+    const [enrollment] = await Promise.all([
+      member.waitForResponse(item => item.url().endsWith("/v1/auth/enrollment/start")),
+      member.getByRole("button", { name: "دریافت QR" }).click(),
+    ])
+    expect(enrollment.status()).toBe(200)
+    await expect(member.getByRole("img", { name: "QR اتصال Authenticator" })).toBeVisible()
+    await member.getByText("تنظیم دستی Authenticator").click()
+    const uri = await member.locator("p[dir=ltr]").innerText()
+    const seed = new URL(uri).searchParams.get("secret")!
+    await member.getByLabel("کد شش‌رقمی تازه").fill(codeAt(seed, -1))
+    const [confirmed] = await Promise.all([
+      member.waitForResponse(item => item.url().endsWith("/v1/auth/enrollment/confirm")),
+      member.getByRole("button", { name: "تأیید و دریافت کد بازیابی" }).click(),
+    ])
+    expect(confirmed.status()).toBe(200)
+    await expect(member.getByRole("region", { name: "کدهای بازیابی حساب" }).getByRole("listitem")).toHaveCount(8)
+    await member.getByRole("button", { name: "کدها را ذخیره کردم" }).click()
+
+    await member.getByRole("link",{name:"بازگشت به ورود"}).click()
+    await member.getByLabel("نام کاربری",{exact:true}).fill("browser-member")
+    await member.getByLabel("رمز ورود").fill(personal)
+    await member.getByLabel("کد یک‌بارمصرف").fill(codeAt(seed,0))
+    await member.getByRole("button",{name:"ورود",exact:true}).click()
+    await member.locator('[data-page="security"]').click()
+    const phone=member.getByRole("region",{name:"تأیید تلفن همراه"})
+    await phone.getByLabel("شمارهٔ همراه").fill("09123456789")
+    await phone.getByLabel("رمز فعلی").fill(personal)
+    await phone.getByLabel("کد Authenticator").fill(codeAt(seed,1))
+    await phone.getByRole("button",{name:"درخواست کد تأیید"}).click()
+    await expect(phone.getByLabel("کد پیامکی")).toBeVisible()
+    const inbox=process.env.SANETRADE_SYNTHETIC_INBOX!
+    await phone.getByLabel("کد پیامکی").fill(await readFile(inbox+"/fixture-635762","ascii"))
+    await expect(phone.getByRole("status")).toContainText("تأیید شده است")
+    await member.close()
+    const researcher=await isolated.newPage()
+    await researcher.goto(server!)
+    const sms=researcher.getByRole("region",{name:"دسترسی حساب با پیامک"})
+    await sms.getByRole("button",{name:"ورود با کد پیامکی"}).click()
+    await sms.getByRole("combobox").selectOption("mobile")
+    await sms.locator("input[name=login]").fill("+989123456789")
+    await sms.getByLabel("رمز حساب").fill(personal)
+    const blocked=researcher.waitForResponse(item=>item.url().endsWith("/auth/sms/sign_in/start"))
+    await sms.getByRole("button",{name:"درخواست کد"}).click()
+    expect((await blocked).status()).toBe(429)
+    // Let the actual server-side one-minute resend interval elapse.
+    await new Promise(resolve=>setTimeout(resolve,61000))
+    await sms.getByLabel("رمز حساب").fill(personal)
+    await sms.getByRole("button",{name:"درخواست کد"}).click()
+    await expect(sms.locator("input[name=code]")).toBeVisible()
+    await sms.getByLabel("رمز حساب").fill(personal)
+    const signed=researcher.waitForResponse(item=>item.url().endsWith("/auth/sms/sign_in/finish"))
+    await sms.locator("input[name=code]").fill(await readFile(inbox+"/fixture-635761","ascii"))
+    const response=await signed
+    expect(response.status()).toBe(200)
+    const headers={Authorization:"Bearer "+(await response.json()).access_token}
+    expect((await researcher.request.get(server+"/v1/auth/users",{headers})).status()).toBe(403)
+    await checkStudy(researcher,headers)
+  }finally{await isolated.close()}
 })

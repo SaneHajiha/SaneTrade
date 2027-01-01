@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
 from sqlite3 import Error as SqliteError
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from cryptography.exceptions import InvalidTag
 from fastapi import APIRouter, HTTPException, Request, Response
@@ -18,6 +18,7 @@ from services.api.accounts import OwnerProof, _reauth
 from services.api.settings import Settings
 from services.api.sms_console import (
     ConsoleSettings,
+    Purpose,
     SmsAttempt,
     SmsConflict,
     SmsQuota,
@@ -28,7 +29,7 @@ from services.api.sms_console import (
     Templates,
     approved_template,
 )
-from services.api.sms_provider import MeliPayamak, SmsError
+from services.api.sms_provider import MeliPayamak, SmsError, SmsProvider
 
 router = APIRouter(prefix="/v1/sms", tags=["sms"])
 SECRET_LIMIT = 8192
@@ -171,6 +172,35 @@ def _public(config: Settings, revision: int, state: StoredSettings | None) -> Co
         },
         external_writes=config.sms_external_writes_enabled,
     )
+
+
+def dispatch_auth(
+    config: Settings,
+    state: StoredSettings,
+    provider: SmsProvider,
+    purpose: Purpose,
+    mobile: str,
+    template: int,
+    code: str,
+) -> None:
+    """One explicit, throttled challenge. No secrets or raw phone numbers in owner history."""
+    if (
+        not config.sms_external_writes_enabled
+        or approved_template(state.templates, purpose) != template
+    ):
+        raise HTTPException(403, "sms_flow_disabled")
+    key = uuid4()
+    store = _required_store(config)
+    with _operation():
+        store.reserve_auth(key, mobile, purpose, _now(), state)
+    try:
+        receipt = provider.send_pattern(mobile, template, (code,))
+    except SmsError as error:
+        with _operation():
+            store.finish(key, "failed" if error.kind == "rejected" else "unknown", None)
+        raise
+    with _operation():
+        store.finish(key, "accepted", receipt.message_id)
 
 
 def _now() -> int:

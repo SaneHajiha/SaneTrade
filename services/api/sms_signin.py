@@ -11,16 +11,15 @@ from pydantic import Field, SecretStr
 from services.api.accounts import Input, LoginName, OneTimeCode, Password
 from services.api.auth import Auth, LoginResult, password_verifier
 from services.api.managed_auth import SESSION_SECONDS, Accounts, digest
+from services.api.mobile_bindings import linked_logins, owner_number
 from services.api.notification_security import record_security
 from services.api.settings import Settings
-from services.api.sms_admin import _current, _operation
+from services.api.sms_admin import _current, _operation, dispatch_auth
 from services.api.sms_challenges import OtpThrottled
 from services.api.sms_console import StoredSettings, approved_template
 from services.api.sms_mobile import (
     Started,
-    linked_logins,
     mobile_otp,
-    owner_number,
     owner_proof,
     owner_tag,
 )
@@ -227,7 +226,15 @@ def start(body: Factor, flow: Flow, request: Request, response: Response) -> Sta
     except OtpThrottled:
         raise HTTPException(429, "try_later") from None
     try:
-        MeliPayamak(state.username, state.api_key).send_pattern(mobile, template, (challenge.code,))
+        dispatch_auth(
+            request.app.state.settings,
+            state,
+            MeliPayamak(state.username, state.api_key),
+            flow,
+            mobile,
+            template,
+            challenge.code,
+        )
     except SmsError:
         raise HTTPException(502, "mobile_sms_unavailable") from None
     return Started(challenge=challenge.challenge_id, expires_in=challenge.expires_at - now)
