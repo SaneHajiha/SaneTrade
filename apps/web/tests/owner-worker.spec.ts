@@ -33,6 +33,34 @@ test("owner saves and reopens a three-portfolio run completed by the separate wo
   await run.getByRole("button", {name: "مشاهدهٔ نتیجهٔ سه پرتفوی"}).click()
   const result = lab.getByRole("region", {name: "نتیجهٔ بک‌تست سه‌پرتفویی"})
   await expect(result.getByText("ATR_B", {exact: true}).first()).toBeVisible()
+  // Inspect the exact print state synchronously, before window.print returns and restores the UI.
+  const closed = result.locator("details:not([open])")
+  const before = await closed.count()
+  await page.emulateMedia({media:"print"})
+  await page.evaluate(() => {
+    window.print = () => {
+      const area = document.querySelector<HTMLElement>(".owner-study-report[data-print]")
+      if (!area) return
+      const fits = [...area.querySelectorAll("table")].every(table =>
+        table.getBoundingClientRect().left >= -1 && table.getBoundingClientRect().right <= innerWidth+1)
+      const isolated = Array.from(document.querySelectorAll("button")).every(button => !button.getClientRects().length)
+      document.body.dataset.printCheck = String(fits && isolated && area.offsetWidth > 0.9*innerWidth &&
+        !area.querySelector("details:not([open])") && getComputedStyle(document.body).backgroundColor === "rgb(255, 255, 255)")
+    }
+  })
+  for (const [width, theme] of [[794,"dark"],[390,"light"]] as const) {
+    await page.setViewportSize({width,height:1000})
+    await page.evaluate(t => {
+      document.documentElement.dataset.theme = t
+      delete document.body.dataset.printCheck
+    },theme)
+    await result.getByRole("button",{name:"چاپ یا ذخیرهٔ PDF"}).click()
+    await expect(page.locator("body")).toHaveAttribute("data-print-check","true")
+    await expect(page.locator("[data-print]")).toHaveCount(0)
+    await expect(closed).toHaveCount(before)
+  }
+  await page.emulateMedia({media:"screen"})
+  await page.setViewportSize({width:1280,height:900})
   const save = page.waitForEvent("download")
   await run.getByRole("button", {name: "گزارش اجرا JSON"}).click()
   const report = JSON.parse(await readFile(await (await save).path(), "utf8"))

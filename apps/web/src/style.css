@@ -100,16 +100,77 @@ dd { margin: .25rem 0 0; font-weight: 700; }
 .scroll-table caption { text-align: start; font-weight: 700; margin-block: .5rem; }
 .scroll-table th, .scroll-table td { text-align: start; padding: .55rem; border-block-end: 1px solid currentColor; }
 @media print {
-  body.owner-study-printing * { visibility: hidden; }
-  body.owner-study-printing .owner-study-report,
-  body.owner-study-printing .owner-study-report * { visibility: visible; }
-  body.owner-study-printing .owner-study-report {
-    position: absolute;
-    inset: 0 0 auto;
-    padding: 1rem;
-    color: #141414;
-    background: white;
+  /* Remove off-report layout entirely, including the terminal grid and fixed sidebar. */
+  html:has(body.owner-study-printing),
+  body.owner-study-printing,
+  body.owner-study-printing :has(.owner-study-report[data-print]),
+  body.owner-study-printing .owner-study-report[data-print] {
+    display: block !important;
+    position: static !important;
+    inset: auto !important;
+    overflow: visible !important;
+    width: auto !important;
+    height: auto !important;
+    min-width: 0 !important;
+    min-height: 0 !important;
+    max-width: none !important;
+    max-height: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    transform: none !important;
+    contain: none !important;
+    box-shadow: none !important;
+    background: white !important;
+    color-scheme: light;
   }
-  body.owner-study-printing .owner-study-print-control { display: none; }
-  body.owner-study-printing .owner-study-report table { font-size: 10pt; }
+  body.owner-study-printing :not(:has(.owner-study-report[data-print]), .owner-study-report[data-print], .owner-study-report[data-print] *),
+  body.owner-study-printing .owner-study-report[data-print] .owner-study-print-control,
+  body.owner-study-printing ::before,
+  body.owner-study-printing ::after { display: none !important; }
+  body.owner-study-printing .owner-study-report[data-print] * {
+    all: revert !important;
+    box-sizing: border-box !important;
+    color: #142a38 !important;
+    font: 10pt/1.6 Vazirmatn, sans-serif !important;
+    overflow-wrap: anywhere !important;
+  }
+  body.owner-study-printing .owner-study-report[data-print] :is(h3,summary,caption) {
+    display: block !important;
+    margin: 3mm 0 1mm !important;
+    font-weight: bold !important;
+    font-size: 12pt !important;
+    color: #0b625f !important;
+    break-after: avoid !important;
+  }
+  body.owner-study-printing .owner-study-report[data-print] p { margin: 1mm 0 !important; }
+  body.owner-study-printing .owner-study-report[data-print] :is(figure,tr) { break-inside: avoid !important; }
+  body.owner-study-printing .owner-study-report[data-print] figure { margin: 3mm 0 !important; }
+  body.owner-study-printing .owner-study-report[data-print] :is(canvas,svg) { max-width: 100% !important; height: auto !important; }
+  body.owner-study-printing .owner-study-report[data-print] table {
+    width: 100% !important;
+    table-layout: fixed !important;
+    border-collapse: collapse !important;
+  }
+  body.owner-study-printing .owner-study-report[data-print] caption { display: table-caption !important; }
+  body.owner-study-printing .owner-study-report[data-print] :is(th,td,td *,th *) {
+    font-size: 8pt !important;
+    line-height: 1.45 !important;
+    vertical-align: top !important;
+  }
+  body.owner-study-printing .owner-study-report[data-print] :is(th,td) {
+    border: 1px solid #abc1cc !important;
+    padding: 1mm !important;
+  }
+  body.owner-study-printing .owner-study-report[data-print] th { font-weight: bold !important; }
+  body.owner-study-printing .owner-study-report[data-print] tr:has(> :nth-child(8):last-child) > :last-child { width: 31% !important; }
+  body.owner-study-printing .owner-study-report[data-print] { padding-inline: 5mm !important; }
+  body.owner-study-printing .owner-study-report[data-print] .historical-candle-canvas { display: none !important; }
+  body.owner-study-printing .owner-study-report[data-print] .historical-print-chart {
+    display: block !important;
+    width: 100% !important;
+    max-height: 85mm !important;
+    object-fit: contain !important;
+    break-inside: avoid !important;
+  }
 }

@@ -491,15 +491,19 @@ export function OwnerBacktestResult({ report }: { report: Report }) {
     const report = event.currentTarget.closest("section")
     const closed = [...(report?.querySelectorAll<HTMLDetailsElement>("details:not([open])") ?? [])]
     closed.forEach(item => { item.open = true })
+    report?.setAttribute("data-print", "")
+    report?.querySelector(".historical-candle-canvas")?.dispatchEvent(new Event("snapshot-chart"))
     document.body.classList.add("owner-study-printing")
     try { window.print() }
     finally {
+      report?.removeAttribute("data-print")
       document.body.classList.remove("owner-study-printing")
       closed.forEach(item => { item.open = false })
     }
   }
   return <section className="owner-study-report" aria-label="نتیجهٔ بک‌تست سه‌پرتفویی">
     <h3>نتیجهٔ بک‌تست سه‌پرتفویی</h3>
+    <p>سن‌ترید · <bdi>{report.provenance}</bdi> · {historical ? "پژوهشی با اعتبار مالی تأییدنشده" : "صرفاً آزمون نرم‌افزار"}</p>
     <button className="owner-study-print-control" type="button" onClick={printReport}>چاپ یا ذخیرهٔ PDF</button>
     <p>{historical ? "تاریخچهٔ بومی xChief" : "دادهٔ مصنوعی"} · {historical && report.costs === "DATED_XCHIEF_COMMISSION" ? "کمیسیون مستند · لغزش فرضی" : "هزینهٔ فرضی"} · سرمایه <bdi>{show(report.parameters.capital)}</bdi> USD</p>
     {historical && <p>{report.parameters.fixed_semantics === "ABSOLUTE_PRICE_V1"
