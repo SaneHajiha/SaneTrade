@@ -7,7 +7,7 @@ from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from pytest import MonkeyPatch, mark, raises
 
-from services.api import auth, managed_auth, sms_mobile, sms_signin
+from services.api import auth, managed_auth, mobile_bindings, sms_admin, sms_mobile, sms_signin
 from services.api.auth import password_verifier, totp_value
 from services.api.main import PRODUCTION_ORIGIN, make_app
 from services.api.settings import Settings
@@ -175,7 +175,20 @@ def test_mobile_enrollment_requires_flags_session_totp_and_a_single_use_code(
             "password": password,
             "authenticator": totp_value(seed, now[0] // 30),
         }
+        with accounts.db(write=True) as db:
+            mobile_bindings.reserve(accounts, db, "member-fixture", "+989123456789")
+            assert not mobile_bindings.linked_logins(accounts, db, "+989123456789")
+        assert (
+            client.post("/v1/auth/mobile/start", json={**form, "mobile": "09123456788"}).status_code
+            == 409
+        )
+        assert not captured
         begun = client.post("/v1/auth/mobile/start", json=form)
+        history = sms_admin._required_store(settings).history(now[0])
+        assert len(history) == 1 and history[0].purpose == "verify_mobile"
+        assert history[0].can_check_delivery and history[0].state == "accepted"
+        assert history[0].masked_mobile == "••••6789"
+
         assert begun.status_code == 202 and len(captured) == 1
         confirm = {
             "challenge": begun.json()["challenge"],
@@ -188,7 +201,7 @@ def test_mobile_enrollment_requires_flags_session_totp_and_a_single_use_code(
         # A concurrent confirmation must not overwrite an existing binding.
         with accounts.db(write=True) as db:
             mobile = "+989123456789"
-            assert sms_mobile.linked_logins(accounts, db, mobile) == {"member-fixture"}
+            assert mobile_bindings.linked_logins(accounts, db, mobile) == {"member-fixture"}
             other = sms_mobile.Service(
                 accounts, "another-member", "", fixture, 635762, sms_mobile.mobile_otp(accounts)
             )

@@ -65,6 +65,8 @@ def test_managed_accounts_keep_owner_and_revoke_accounts(tmp_path: Path, monkeyp
     def enroll(owner: TestClient, member: TestClient, login: str, role: str):
         initial, updated = secrets.token_urlsafe(24), secrets.token_urlsafe(24)
         payload = dict(login=login, name=login, role=role, password=initial)
+        if login == "first":
+            payload["mobile"] = "۰۹۱۲۳۴۵۶۷۸۹"
         created = owner.post("/v1/auth/users", json=payload, headers=headers)
         assert created.status_code == 201
         key = created.json()["code"]
@@ -122,6 +124,27 @@ def test_managed_accounts_keep_owner_and_revoke_accounts(tmp_path: Path, monkeyp
         fresh()
         pwd_b, seed_b, _ = enroll(owner, second, "second", "research-read")
         assert seed_a != seed_b
+        assert member_details(owner, "first")["mobile_pending_suffix"] == "6789"
+        assert not member_details(owner, "first")["mobile_verified"]
+        assert "09123456789" not in owner.get("/v1/auth/users").text
+
+        def edit_mobile(login: str, mobile: str, cancel: bool = False):
+            info = member_details(owner, login)
+            change = {
+                key: info[key] for key in ("name", "description", "recipient_id", "role", "enabled")
+            }
+            return owner.put(
+                "/v1/auth/users/" + login,
+                json={**change, "mobile": mobile, "cancel_pending": cancel},
+                headers=headers,
+            )
+
+        assert edit_mobile("second", "+989123456789").status_code == 409
+        assert edit_mobile("second", "invalid").status_code == 422
+        assert edit_mobile("first", "00989123456788").json()["mobile_pending_suffix"] == "6788"
+        assert edit_mobile("second", "09123456789").status_code == 200
+        assert edit_mobile("second", "", True).json()["mobile_pending_suffix"] is None
+        assert edit_mobile("first", "").json()["mobile_pending_suffix"] == "6788"
         assert "verifier" not in member_details(owner, "first")
         assert "seed" not in member_details(owner, "first")
         fresh()

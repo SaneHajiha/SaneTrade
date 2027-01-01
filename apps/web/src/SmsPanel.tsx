@@ -249,7 +249,7 @@ export function SmsPanel({ token }: { token: string }) {
           <tbody role="rowgroup">{history.map(row => <tr role="row" key={row.id}>
             <td role="cell" data-label="زمان">{timeFormat.format(new Date(row.at))}</td>
             <td role="cell" data-label="مقصد"><bdi>{row.masked_mobile}</bdi></td>
-            <td role="cell" data-label="روش">{row.mode === "sender" ? "خط ارسال" : "الگو"}</td>
+            <td role="cell" data-label="روش">{row.purpose ? fields.find(([key])=>key===row.purpose)?.[1] : row.mode === "sender" ? "خط ارسال" : "الگو"}</td>
             <td role="cell" data-label="وضعیت">{states[row.state]}{row.provider_code != null && <> · <bdi>{row.provider_code}</bdi></>}</td>
             <td role="cell" data-label="تحویل">{row.can_check_delivery && <button className="theme" type="button" disabled={busy || loading}
               onClick={() => begin({

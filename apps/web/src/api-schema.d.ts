@@ -1392,6 +1392,13 @@ export interface components {
             enrolled: boolean;
             /** Login */
             login: string;
+            /** Mobile Pending Suffix */
+            mobile_pending_suffix?: string | null;
+            /**
+             * Mobile Verified
+             * @default false
+             */
+            mobile_verified: boolean;
             /** Name */
             name: string;
             /** Recipient Id */
@@ -2127,6 +2134,8 @@ export interface components {
              */
             description: string;
             login: components["schemas"]["LoginName"];
+            /** Mobile */
+            mobile?: string | null;
             /** Name */
             name: string;
             password: components["schemas"]["Password"];
@@ -4572,6 +4581,7 @@ export interface components {
             mode: "sender" | "template";
             /** Provider Code */
             provider_code: number | null;
+            purpose?: components["schemas"]["Purpose"] | null;
             state: components["schemas"]["Delivery"];
         };
         /** SmsSave */
@@ -4729,12 +4739,19 @@ export interface components {
         /** UpdateUser */
         UpdateUser: {
             /**
+             * Cancel Pending
+             * @default false
+             */
+            cancel_pending: boolean;
+            /**
              * Description
              * @default
              */
             description: string;
             /** Enabled */
             enabled: boolean;
+            /** Mobile */
+            mobile?: string | null;
             /** Name */
             name: string;
             /** Recipient Id */

@@ -23,6 +23,22 @@
             "title": "Login",
             "type": "string"
           },
+          "mobile_pending_suffix": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mobile Pending Suffix"
+          },
+          "mobile_verified": {
+            "default": false,
+            "title": "Mobile Verified",
+            "type": "boolean"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -1890,6 +1906,20 @@
           },
           "login": {
             "$ref": "#/components/schemas/LoginName"
+          },
+          "mobile": {
+            "anyOf": [
+              {
+                "format": "password",
+                "maxLength": 24,
+                "type": "string",
+                "writeOnly": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mobile"
           },
           "name": {
             "maxLength": 100,
@@ -8392,6 +8422,16 @@
             ],
             "title": "Provider Code"
           },
+          "purpose": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Purpose"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "state": {
             "$ref": "#/components/schemas/Delivery"
           }
@@ -8850,6 +8890,11 @@
       "UpdateUser": {
         "additionalProperties": false,
         "properties": {
+          "cancel_pending": {
+            "default": false,
+            "title": "Cancel Pending",
+            "type": "boolean"
+          },
           "description": {
             "default": "",
             "maxLength": 500,
@@ -8859,6 +8904,20 @@
           "enabled": {
             "title": "Enabled",
             "type": "boolean"
+          },
+          "mobile": {
+            "anyOf": [
+              {
+                "format": "password",
+                "maxLength": 24,
+                "type": "string",
+                "writeOnly": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mobile"
           },
           "name": {
             "maxLength": 100,

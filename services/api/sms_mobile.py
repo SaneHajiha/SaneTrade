@@ -6,15 +6,15 @@ import sqlite3
 from time import time
 from typing import NamedTuple
 
-from cryptography.exceptions import InvalidTag
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import Field, SecretStr
 
 from services.api.accounts import Input, OneTimeCode, Password
 from services.api.auth import Auth, password_verifier
 from services.api.managed_auth import Accounts, digest, private_state_key
+from services.api.mobile_bindings import check_number
 from services.api.settings import Settings
-from services.api.sms_admin import _current, _operation
+from services.api.sms_admin import _current, _operation, dispatch_auth
 from services.api.sms_challenges import OtpChallenges, OtpThrottled
 from services.api.sms_console import StoredSettings, approved_template
 from services.api.sms_provider import MeliPayamak, SmsError, ir_mobile
@@ -125,42 +125,6 @@ def _context(service: Service, db: sqlite3.Connection, now: int) -> sqlite3.Row:
     return row
 
 
-def linked_logins(accounts: Accounts, db: sqlite3.Connection, mobile: str) -> set[str]:
-    """Resolve existing encrypted bindings without a plaintext or guessable phone index."""
-    if not db.execute(
-        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='member_mobile'"
-    ).fetchone():
-        return set()
-    matches = set()
-    for login, sealed in db.execute(
-        "SELECT login,sealed FROM member_mobile JOIN member USING(login) WHERE NOT deleted"
-    ):
-        try:
-            number = accounts.cipher.decrypt(
-                sealed[:12], sealed[12:], f"sanetrade.sms.mobile:{login}".encode()
-            )
-        except (InvalidTag, ValueError):
-            raise HTTPException(503, "mobile_otp_key_unavailable") from None
-        if secrets.compare_digest(number, mobile.encode()):
-            matches.add(str(login))
-    if db.execute(
-        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='owner_mobile'"
-    ).fetchone():
-        for login, sealed in db.execute("SELECT login,sealed FROM owner_mobile"):
-            if secrets.compare_digest(owner_number(accounts, login, sealed), mobile):
-                matches.add(login)
-    return matches
-
-
-def owner_number(accounts: Accounts, login: str, sealed: bytes) -> str:
-    try:
-        return accounts.cipher.decrypt(
-            sealed[:12], sealed[12:], f"sanetrade.sms.owner:{login}".encode()
-        ).decode("ascii")
-    except (InvalidTag, ValueError):
-        raise HTTPException(503, "mobile_otp_key_unavailable") from None
-
-
 def owner_tag(auth: Auth, login: str) -> str:
     role, salt, verifier, seed, _ = auth.identities[login]
     if role != "owner":
@@ -182,8 +146,7 @@ def owner_proof(auth: Auth, login: str, password: SecretStr) -> None:
 
 
 def _available(service: Service, db: sqlite3.Connection, mobile: str) -> None:
-    if linked_logins(service.accounts, db, mobile) - {service.login}:
-        raise HTTPException(409, "mobile_unavailable")
+    check_number(service.accounts, db, service.login, mobile, confirming=True)
 
 
 def _mobile(value: SecretStr) -> str:
@@ -248,8 +211,14 @@ def start(body: Proof, request: Request, response: Response) -> Started:
         db.execute("UPDATE member SET last_counter=? WHERE login=?", (counter, service.login))
         db.execute("DELETE FROM member_mobile_delivery WHERE login=?", (service.login,))
     try:
-        MeliPayamak(service.settings.username, service.settings.api_key).send_pattern(
-            mobile, service.body_id, (challenge.code,)
+        dispatch_auth(
+            request.app.state.settings,
+            service.settings,
+            MeliPayamak(service.settings.username, service.settings.api_key),
+            "verify_mobile",
+            mobile,
+            service.body_id,
+            challenge.code,
         )
     except SmsError:
         raise HTTPException(502, "mobile_sms_unavailable") from None
@@ -286,8 +255,14 @@ def _owner_start(service: Service, body: Proof, mobile: str, request: Request, n
             raise HTTPException(429, "try_later") from None
         db.execute("DELETE FROM owner_mobile_delivery WHERE login=?", (login,))
     try:
-        MeliPayamak(service.settings.username, service.settings.api_key).send_pattern(
-            mobile, service.body_id, (challenge.code,)
+        dispatch_auth(
+            request.app.state.settings,
+            service.settings,
+            MeliPayamak(service.settings.username, service.settings.api_key),
+            "verify_mobile",
+            mobile,
+            service.body_id,
+            challenge.code,
         )
     except SmsError:
         raise HTTPException(502, "mobile_sms_unavailable") from None
@@ -358,5 +333,6 @@ def confirm(body: Confirmation, request: Request, response: Response) -> MobileS
             "INSERT OR REPLACE INTO member_mobile VALUES(?,?,?)", (service.login, sealed, now)
         )
         db.execute("DELETE FROM member_mobile_delivery WHERE login=?", (service.login,))
+        db.execute("DELETE FROM member_mobile_pending WHERE login=?", (service.login,))
         service.accounts.record(db, service.login, service.login, "mobile_verified")
     return MobileStatus(verified=True)

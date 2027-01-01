@@ -18,6 +18,7 @@ from services.api.audit import append_event
 from services.api.auth import Auth, LoginBody
 from services.api.managed_auth import Account, Accounts, MemberSession, Permission, SecurityEvent
 from services.api.notification_security import record_security
+from services.api.sms_provider import ir_mobile
 from services.api.workspace_signals import SignalDocument
 
 router = APIRouter(prefix="/v1/auth")
@@ -39,6 +40,17 @@ class Input(BaseModel):
 
 
 class UserDetails(Input):
+    mobile: SecretStr | None = Field(default=None, max_length=24)
+
+    def normalized_mobile(self) -> str | None:
+        value = self.mobile.get_secret_value().strip() if self.mobile else ""
+        if not value:
+            return None
+        try:
+            return ir_mobile(value)
+        except ValueError:
+            raise HTTPException(422, "invalid_mobile") from None
+
     name: str = Field(min_length=1, max_length=100)
     description: str = Field(default="", max_length=500)
     role: LoginName = "viewer"
@@ -50,6 +62,7 @@ class CreateUser(UserDetails):
 
 
 class UpdateUser(UserDetails):
+    cancel_pending: bool = False
     enabled: bool
     recipient_id: UUID | None
 
@@ -235,6 +248,7 @@ def create(request: Request, body: CreateUser) -> Activation:
             body.role,
             body.password.get_secret_value(),
             owner,
+            mobile=body.normalized_mobile(),
         )
     )
 
@@ -254,6 +268,9 @@ def update(request: Request, login: LoginName, body: UpdateUser) -> Account:
             )
             if valid is None:
                 raise HTTPException(404, "recipient_missing")
+    mobile = body.normalized_mobile()
+    if body.cancel_pending and mobile:
+        raise HTTPException(422, "conflicting_mobile_change")
     return account.change(
         login,
         owner,
@@ -261,6 +278,8 @@ def update(request: Request, login: LoginName, body: UpdateUser) -> Account:
         description=body.description,
         role=body.role,
         enabled=body.enabled,
+        mobile=mobile,
+        cancel_pending=body.cancel_pending,
         recipient_id=str(body.recipient_id) if body.recipient_id else None,
     )
 

@@ -33,6 +33,12 @@ export async function accountCall<T>(url: string, method = "GET", data?: object,
     method, headers, body: data === undefined ? undefined : JSON.stringify(data),
     cache: "no-store", signal: AbortSignal.timeout(10000),
   })
+  if (!response.ok && url.startsWith("/v1/auth/users")) {
+    const problem=await response.json().catch(()=>({}))
+    if(problem.detail==="mobile_unavailable") throw new Error("این شماره در اختیار حساب دیگری است.")
+    if(problem.detail==="conflicting_mobile_change") throw new Error("برای لغو رزرو، فیلد موبایل را خالی بگذارید.")
+    if(problem.detail==="invalid_mobile") throw new Error("شمارهٔ همراه ایران را با ۰۹ یا ‎+۹۸۹ وارد کنید.")
+  }
   if (!response.ok && response.status===409 && url.startsWith("/v1/auth/mobile")) throw new Error("شماره برای اتصال به این حساب در دسترس نیست.")
   if (!response.ok) throw new Error(errors[response.status] || "درخواست انجام نشد.")
   return response.status === 204 ? undefined as T : await response.json() as T

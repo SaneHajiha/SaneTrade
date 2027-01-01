@@ -113,6 +113,7 @@ class SmsAttempt(BaseModel):
     provider_code: int | None
     checked_at: datetime | None
     can_check_delivery: bool
+    purpose: Purpose | None = None
 
 
 class SmsStore:
@@ -145,6 +146,8 @@ class SmsStore:
                     mode TEXT NOT NULL, revision INTEGER NOT NULL, state TEXT NOT NULL,
                     provider_id INTEGER, provider_code INTEGER, checked INTEGER
                 );
+                CREATE TABLE IF NOT EXISTS sms_auth_ref (
+                    id TEXT PRIMARY KEY REFERENCES sms_manual_attempt(id), purpose TEXT NOT NULL);
                 CREATE INDEX IF NOT EXISTS sms_manual_created ON sms_manual_attempt(created);
             """)
             yield db
@@ -220,6 +223,21 @@ class SmsStore:
             )
             return revision + 1, stored
 
+    def reserve_auth(
+        self, key: UUID, mobile: str, purpose: Purpose, now: int, expected: StoredSettings
+    ) -> None:
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            revision, state = self._read(db)
+            if state is not None and state != expected:
+                raise SmsConflict("sms_settings_changed")
+            db.execute(
+                "INSERT INTO sms_manual_attempt "
+                "VALUES(?,?,?,'template',?,'sending',NULL,NULL,NULL)",
+                (str(key), now, mobile[-4:], revision),
+            )
+            db.execute("INSERT INTO sms_auth_ref(id,purpose) VALUES(?,?)", (str(key), purpose))
+
     def reserve(
         self,
         key: UUID,
@@ -244,7 +262,8 @@ class SmsStore:
             ):
                 raise SmsConflict("sms_template_or_sender_required")
             count, latest = db.execute(
-                "SELECT count(*), max(created) FROM sms_manual_attempt WHERE created>?",
+                "SELECT count(*), max(created) FROM sms_manual_attempt WHERE created>?"
+                " AND id NOT IN (SELECT id FROM sms_auth_ref)",
                 (now - 86400,),
             ).fetchone()
             if count >= TEST_LIMIT or latest is not None and latest > now - 60:
@@ -265,7 +284,8 @@ class SmsStore:
     @staticmethod
     def _row(db: sqlite3.Connection, key: UUID) -> sqlite3.Row | None:
         row: sqlite3.Row | None = db.execute(
-            "SELECT * FROM sms_manual_attempt WHERE id=?", (str(key),)
+            "SELECT * FROM sms_manual_attempt LEFT JOIN sms_auth_ref USING(id) WHERE id=?",
+            (str(key),),
         ).fetchone()
         return row
 
@@ -282,6 +302,7 @@ class SmsStore:
             at=datetime.fromtimestamp(row["created"], UTC),
             masked_mobile="••••" + row["mobile_tail"],
             mode=row["mode"],
+            purpose=row["purpose"],
             state=row["state"],
             provider_code=row["provider_code"],
             can_check_delivery=row["provider_id"] is not None,
@@ -294,7 +315,8 @@ class SmsStore:
         with self.connect() as db:
             self._expire(db, now)
             rows = db.execute(
-                "SELECT * FROM sms_manual_attempt ORDER BY created DESC,id DESC LIMIT 50"
+                "SELECT * FROM sms_manual_attempt LEFT JOIN sms_auth_ref USING(id) "
+                "ORDER BY created DESC,id DESC LIMIT 50"
             )
             return [self._receipt(row) for row in rows]
 

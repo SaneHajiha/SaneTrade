@@ -151,6 +151,41 @@ def _browser(url: str, folder: Path, static: Path) -> int:
             rate_limit=300,
         )
     )
+    if os.environ.get("SANETRADE_MOBILE_PILOT") == "1":
+        # Synthetic SMS sink limited to this disposable, loopback-only process.
+        from services.api import sms_mobile, sms_signin
+        from services.api.sms_console import RequestedUses, StoredSettings, Templates
+        from services.api.sms_provider import Receipt
+
+        config = app.state.settings
+        config.sms_external_writes_enabled = True
+        config.sms_mobile_verification_enabled = True
+        config.sms_sign_in_enabled = True
+        fixture = StoredSettings(
+            username="fixture-only",
+            api_key=secrets.token_urlsafe(24),
+            templates=Templates(verify_mobile=635762, sign_in=635761),
+            requested=RequestedUses(sign_in=True),
+        )
+
+        def fake_settings(_):
+            return 1, fixture
+
+        class LocalSink:
+            def __init__(self, *args):
+                pass
+
+            def send_pattern(self, mobile, body_id, parameters):
+                if mobile != "+989123456789" or body_id not in {635761, 635762}:
+                    raise RuntimeError("Unexpected synthetic SMS destination")
+                with (folder / f"fixture-{body_id}").open("x", encoding="ascii") as output:
+                    output.write(parameters[0])
+                return Receipt(body_id)
+
+        for service in (sms_mobile, sms_signin):
+            service._current = fake_settings
+            service.MeliPayamak = LocalSink
+
     server = uvicorn.Server(uvicorn.Config(app, access_log=False, log_level="warning"))
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -194,6 +229,7 @@ def _browser(url: str, folder: Path, static: Path) -> int:
                 ],
                 env={
                     **os.environ,
+                    "SANETRADE_SYNTHETIC_INBOX": str(folder),
                     "SANETRADE_WORKSPACE_TEST_URL": f"http://127.0.0.1:{port}",
                     "SANETRADE_WORKSPACE_FIXTURE_PASSWORD": sample,
                     "SANETRADE_WORKSPACE_NOTIFICATION_ID": str(notice),

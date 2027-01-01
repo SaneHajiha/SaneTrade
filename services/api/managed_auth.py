@@ -21,6 +21,7 @@ from urllib.parse import quote
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from pydantic import BaseModel
 
+from services.api import mobile_bindings
 from services.api.auth import password_verifier, recovery_hash, totp_value
 from services.api.research_approval import ResearchApprovals
 
@@ -75,6 +76,8 @@ class Account(BaseModel):
     enrolled: bool
     deleted: bool
     recipient_id: str | None
+    mobile_pending_suffix: str | None = None
+    mobile_verified: bool = False
 
 
 class MemberSession(BaseModel):
@@ -141,6 +144,8 @@ class Accounts:
                     enabled INTEGER NOT NULL DEFAULT 1, deleted INTEGER NOT NULL DEFAULT 0,
                     recipient_id TEXT UNIQUE, activation TEXT, activation_until INTEGER,
                     seed BLOB, last_counter INTEGER, recovery TEXT NOT NULL DEFAULT '[]');
+                CREATE TABLE IF NOT EXISTS member_mobile_pending(
+                    login TEXT PRIMARY KEY REFERENCES member(login), sealed BLOB NOT NULL);
                 CREATE TABLE IF NOT EXISTS member_enrollment(
                     login TEXT PRIMARY KEY REFERENCES member(login), token TEXT NOT NULL UNIQUE,
                     salt BLOB NOT NULL, verifier TEXT NOT NULL, seed BLOB NOT NULL,
@@ -181,8 +186,14 @@ class Accounts:
             raise AccountError("account_missing")
         return cast(sqlite3.Row, row)
 
-    @staticmethod
-    def public(row: sqlite3.Row) -> Account:
+    def public(self, db: sqlite3.Connection, row: sqlite3.Row) -> Account:
+        login = row["login"]
+        pending = mobile_bindings.pending(self, db, login)
+        verified = bool(
+            not row["deleted"]
+            and db.execute("SELECT 1 FROM sqlite_master WHERE name='member_mobile'").fetchone()
+            and db.execute("SELECT 1 FROM member_mobile WHERE login=?", (login,)).fetchone()
+        )
         return Account(
             login=row["login"],
             name=row["name"],
@@ -192,11 +203,15 @@ class Accounts:
             enrolled=row["seed"] is not None,
             deleted=bool(row["deleted"]),
             recipient_id=row["recipient_id"],
+            mobile_pending_suffix=pending[-4:] if pending else None,
+            mobile_verified=verified,
         )
 
     def list_accounts(self) -> list[Account]:
         with self.db() as db:
-            return [self.public(row) for row in db.execute("SELECT * FROM member ORDER BY login")]
+            return [
+                self.public(db, row) for row in db.execute("SELECT * FROM member ORDER BY login")
+            ]
 
     def roles(self) -> dict[str, frozenset[Permission]]:
         with self.db() as db:
@@ -239,6 +254,7 @@ class Accounts:
         role: str,
         password: str,
         actor: str,
+        mobile: str | None = None,
     ) -> str:
         if login in self.reserved:
             raise AccountError("login_reserved")
@@ -261,6 +277,7 @@ class Accounts:
                         int(time()) + ACTIVATION_SECONDS,
                     ),
                 )
+                mobile_bindings.reserve(self, db, login, mobile)
                 self.record(db, login, actor, "created")
         except sqlite3.IntegrityError:
             raise AccountError("login_exists") from None
@@ -276,6 +293,8 @@ class Accounts:
         role: str,
         enabled: bool,
         recipient_id: str | None,
+        mobile: str | None = None,
+        cancel_pending: bool = False,
     ) -> Account:
         try:
             with self.db(write=True) as db:
@@ -289,7 +308,16 @@ class Accounts:
                 if not enabled or role != previous["role"]:
                     self.revoke_all(db, login)
                 self.record(db, login, actor, "updated")
-                return self.public(self.row(db, login))
+                if cancel_pending:
+                    db.execute("DELETE FROM member_mobile_pending WHERE login=?", (login,))
+                    if db.execute(
+                        "SELECT 1 FROM sqlite_master WHERE name='member_mobile_delivery'"
+                    ).fetchone():
+                        db.execute("DELETE FROM member_mobile_delivery WHERE login=?", (login,))
+                mobile_bindings.reserve(self, db, login, mobile)
+                if mobile or cancel_pending:
+                    self.record(db, login, actor, "mobile_reservation_updated")
+                return self.public(db, self.row(db, login))
         except sqlite3.IntegrityError:
             raise AccountError("recipient_in_use") from None
 
@@ -308,6 +336,7 @@ class Accounts:
             )
             db.execute("DELETE FROM member_enrollment WHERE login=?", (login,))
             self.revoke_all(db, login)
+            db.execute("DELETE FROM member_mobile_pending WHERE login=?", (login,))
             self.record(db, login, actor, "deleted")
 
     def reset(self, login: str, actor: str, password: str) -> str:
