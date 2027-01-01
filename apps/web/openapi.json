@@ -748,6 +748,28 @@
         "title": "BatchDelivery",
         "type": "object"
       },
+      "BidBar": {
+        "maxItems": 5,
+        "minItems": 5,
+        "prefixItems": [
+          {
+            "type": "integer"
+          },
+          {
+            "$ref": "#/components/schemas/TickPrice"
+          },
+          {
+            "$ref": "#/components/schemas/TickPrice"
+          },
+          {
+            "$ref": "#/components/schemas/TickPrice"
+          },
+          {
+            "$ref": "#/components/schemas/TickPrice"
+          }
+        ],
+        "type": "array"
+      },
       "BodyId": {
         "exclusiveMinimum": 0.0,
         "maximum": 2147483647.0,
@@ -921,6 +943,16 @@
               }
             ]
           },
+          "quote": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QuoteView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "reasons": {
             "default": [],
             "items": {
@@ -928,6 +960,11 @@
             },
             "title": "Reasons",
             "type": "array"
+          },
+          "recent_quote": {
+            "default": false,
+            "title": "Recent Quote",
+            "type": "boolean"
           },
           "status": {
             "enum": [
@@ -1432,6 +1469,11 @@
       "Completion": {
         "additionalProperties": false,
         "properties": {
+          "by_mobile": {
+            "default": false,
+            "title": "By Mobile",
+            "type": "boolean"
+          },
           "challenge": {
             "format": "password",
             "maxLength": 32,
@@ -2230,6 +2272,11 @@
       "Factor": {
         "additionalProperties": false,
         "properties": {
+          "by_mobile": {
+            "default": false,
+            "title": "By Mobile",
+            "type": "boolean"
+          },
           "login": {
             "$ref": "#/components/schemas/LoginName"
           },
@@ -6036,6 +6083,55 @@
         "title": "QuietHours",
         "type": "object"
       },
+      "QuoteView": {
+        "additionalProperties": false,
+        "properties": {
+          "ask_ticks": {
+            "$ref": "#/components/schemas/TickPrice"
+          },
+          "bars": {
+            "items": {
+              "$ref": "#/components/schemas/BidBar"
+            },
+            "maxItems": 288,
+            "minItems": 1,
+            "title": "Bars",
+            "type": "array"
+          },
+          "bid_ticks": {
+            "$ref": "#/components/schemas/TickPrice"
+          },
+          "label_ms": {
+            "exclusiveMaximum": 4102444800000.0,
+            "minimum": 946684800000.0,
+            "title": "Label Ms",
+            "type": "integer"
+          },
+          "lane": {
+            "enum": [
+              "recent",
+              "contiguous"
+            ],
+            "title": "Lane",
+            "type": "string"
+          },
+          "receipt_utc": {
+            "format": "date-time",
+            "title": "Receipt Utc",
+            "type": "string"
+          }
+        },
+        "required": [
+          "lane",
+          "label_ms",
+          "receipt_utc",
+          "bid_ticks",
+          "ask_ticks",
+          "bars"
+        ],
+        "title": "QuoteView",
+        "type": "object"
+      },
       "Readiness": {
         "properties": {
           "database": {
@@ -8571,6 +8667,11 @@
       "TickCount": {
         "maximum": 1000000000000.0,
         "minimum": 0.0,
+        "type": "integer"
+      },
+      "TickPrice": {
+        "exclusiveMaximum": 100000000.0,
+        "exclusiveMinimum": 0.0,
         "type": "integer"
       },
       "Topic": {

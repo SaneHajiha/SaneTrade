@@ -5,13 +5,14 @@ import type { components } from "./api-schema"
 
 type Flow = "sign_in" | "recover_password"
 type Options = Record<Flow, boolean>
-type Pending = { login: string; challenge: string; expiresAt: number }
+type Pending = { byMobile: boolean; login: string; challenge: string; expiresAt: number }
 type SmsCredential = Credential & { code?: string }
 
 export function MemberSmsAccess({ setSession }: { setSession: (session: Session) => void }) {
   const [options, setOptions] = useState<Options>()
   const [flow, setFlow] = useState<Flow>()
   const [pending, setPending] = useState<Pending>()
+  const [byMobile, setByMobile] = useState(false)
   const [seconds, setSeconds] = useState(0)
   const codeInput = useRef<HTMLInputElement>(null)
   const inFlight = useRef(false)
@@ -67,7 +68,10 @@ export function MemberSmsAccess({ setSession }: { setSession: (session: Session)
     if (pending && (resend ? seconds > 0 : seconds <= 0)) return
     const form = event.currentTarget
     const data = new FormData(form)
-    const login = pending?.login ?? String(data.get("login")).trim()
+    const input = String(data.get("login")).trim()
+    const useMobile = pending?.byMobile ?? byMobile
+    const login = pending?.login ?? (useMobile ? codeDigits(input).replace(/^(?:\+98|0098)/, "0") : input)
+    const identity = useMobile ? { login, by_mobile: true } : { login }
     const value = String(data.get("proof"))
     const proof = flow === "recover_password" ? codeDigits(value) : value
     const url = "/v1/auth/sms/" + flow
@@ -75,9 +79,9 @@ export function MemberSmsAccess({ setSession }: { setSession: (session: Session)
     inFlight.current = true
     void perform(async () => {
       if (!pending || resend) {
-        const result = await accountCall<{ challenge: string; expires_in: number }>(url + "/start", "POST", { login, proof })
+        const result = await accountCall<{ challenge: string; expires_in: number }>(url + "/start", "POST", { ...identity, proof })
         setSeconds(result.expires_in)
-        setPending({ login, challenge: result.challenge, expiresAt: Date.now() + result.expires_in * 1000 })
+        setPending({ login, byMobile: useMobile, challenge: result.challenge, expiresAt: Date.now() + result.expires_in * 1000 })
         form.reset()
         setNotice("کد پیامکی را وارد کنید.")
         return
@@ -85,7 +89,7 @@ export function MemberSmsAccess({ setSession }: { setSession: (session: Session)
       const code = codeDigits(String(data.get("code")))
       if (flow === "sign_in") {
         const signed = await accountCall<Session>(url + "/finish", "POST", {
-          login, challenge: pending.challenge, proof, code,
+          ...identity, challenge: pending.challenge, proof, code,
         })
         const current = await accountCall<components["schemas"]["SessionStatus"]>(
           "/v1/auth/session", "GET", undefined, signed.access_token,
@@ -93,7 +97,7 @@ export function MemberSmsAccess({ setSession }: { setSession: (session: Session)
         setSession({ ...signed, permissions: current.permissions })
       } else {
         await accountCall(url + "/finish", "POST", {
-          login, challenge: pending.challenge, proof, code, new_password: String(data.get("new_password")),
+          ...identity, challenge: pending.challenge, proof, code, new_password: String(data.get("new_password")),
         })
         choose()
         setNotice("رمز عبور تغییر کرد. با رمز تازه وارد شوید.")
@@ -106,9 +110,20 @@ export function MemberSmsAccess({ setSession }: { setSession: (session: Session)
     {options.sign_in && <button type="button" className="theme" disabled={busy} onClick={() => choose("sign_in")}>ورود با کد پیامکی</button>}
     {options.recover_password && <button type="button" className="theme" disabled={busy} onClick={() => choose("recover_password")}>بازیابی رمز با پیامک</button>}
     {flow && <form className="chart-fields" key={flow + String(Boolean(pending))} onSubmit={submit}>
-      {pending ? <p>حساب <bdi>{pending.login}</bdi></p> : <label>نام کاربری حساب
-        <input name="login" dir="ltr" autoComplete="username" required maxLength={48} />
-      </label>}
+      {pending ? <p>حساب <bdi>{pending.byMobile ? "•••• " + pending.login.slice(-4) : pending.login}</bdi></p> : <>
+        <label>شناسهٔ حساب
+          <select value={byMobile ? "mobile" : "login"} disabled={busy}
+            onChange={event => setByMobile(event.target.value === "mobile")}>
+            <option value="login">نام کاربری</option>
+            <option value="mobile">شمارهٔ موبایل تأییدشده</option>
+          </select>
+        </label>
+        {byMobile ? <label>موبایل تأییدشده
+          <input key="mobile" name="login" type="tel" dir="ltr" autoComplete="tel" required maxLength={24} />
+        </label> : <label>نام کاربری حساب
+          <input key="login" name="login" dir="ltr" autoComplete="username" required maxLength={48} />
+        </label>}
+      </>}
       {flow === "sign_in" ? <label>رمز حساب
         <input type="password" dir="ltr" name="proof" autoComplete="current-password" required />
       </label> : <label>کد Authenticator

@@ -2,9 +2,9 @@
 
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 
 class Observation(BaseModel):
@@ -54,7 +54,55 @@ def market_window(path: Path, current: datetime) -> Literal["OPEN", "CLOSED", "U
     return "UNKNOWN"
 
 
+type TickPrice = Annotated[int, Field(gt=0, lt=100000000, strict=True)]
+type BidBar = tuple[int, TickPrice, TickPrice, TickPrice, TickPrice]
+
+
+class QuoteView(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    lane: Literal["recent", "contiguous"]
+    label_ms: int = Field(ge=946684800000, lt=4102444800000)
+    receipt_utc: AwareDatetime
+    bid_ticks: TickPrice
+    ask_ticks: TickPrice
+    bars: list[BidBar] = Field(min_length=1, max_length=288)
+
+    @model_validator(mode="after")
+    def consistent(self) -> "QuoteView":
+        previous = 0
+        for t, o, h, low, c in self.bars:
+            if (
+                t <= previous
+                or t % 300000
+                or t // 86400000 != self.label_ms // 86400000
+                or not low <= min(o, c) <= max(o, c) <= h
+            ):
+                raise ValueError("Invalid observed candle")
+            previous = t
+        if (
+            previous != self.label_ms // 300000 * 300000
+            or self.bars[-1][-1] != self.bid_ticks
+            or self.ask_ticks < self.bid_ticks
+            or self.receipt_utc.utcoffset() != timedelta()
+        ):
+            raise ValueError("Invalid observed quote")
+        return self
+
+
+def _quote(path: Path) -> QuoteView | None:
+    try:
+        with path.with_suffix(".quote.json").open("rb") as stream:
+            raw = stream.read(32769)
+        if len(raw) <= 32768:
+            return QuoteView.model_validate_json(raw)
+    except (OSError, ValidationError):
+        pass
+    return None
+
+
 class CaptureStatus(BaseModel):
+    quote: QuoteView | None = None
+    recent_quote: bool = False
     market: Literal["OPEN", "CLOSED", "UNKNOWN"] = "UNKNOWN"
     tick_flow: Literal["RECENT_BATCH", "QUIET", "EXPECTED_PAUSE", "UNKNOWN"] = "UNKNOWN"
     status: Literal["unavailable", "stale", "degraded", "active"]
@@ -97,9 +145,10 @@ def read_capture_status(path: Path | None, now: datetime | None = None) -> Captu
     if min(observed.windows_free_bytes or 0, observed.core_free_bytes) < 3 * 1024**3:
         reasons.append("disk_headroom_low")
     market = market_window(path, current)
+    quote = _quote(path)
     if "transfer_stale" in reasons or "capture_stale" in reasons:
         return CaptureStatus(
-            market=market, status="stale", reasons=tuple(reasons), observation=observed
+            market=market, quote=quote, status="stale", reasons=tuple(reasons), observation=observed
         )
     flow: Literal["RECENT_BATCH", "QUIET", "EXPECTED_PAUSE", "UNKNOWN"] = "UNKNOWN"
     receipt = observed.last_tick_batch_receipt_utc
@@ -119,7 +168,22 @@ def read_capture_status(path: Path | None, now: datetime | None = None) -> Captu
         elif market == "OPEN":
             flow = "QUIET"
             reasons.append("open_market_quiet")
+    # A heartbeat or a recent archive receipt alone cannot establish quote freshness.
+    fresh = (
+        quote is not None
+        and not reasons
+        and flow == "RECENT_BATCH"
+        and quote.receipt_utc == receipt
+        and quote.label_ms == observed.last_tick_server_msc
+        and observed.terminal_quote_label_ms is not None
+        and 0 <= observed.terminal_quote_label_ms - quote.label_ms <= 30000
+        and timedelta() <= current - quote.receipt_utc <= timedelta(seconds=90)
+        and observed.capture_started_utc is not None
+        and timedelta() <= quote.receipt_utc - observed.capture_started_utc <= timedelta(seconds=90)
+    )
     return CaptureStatus(
+        quote=quote,
+        recent_quote=fresh,
         market=market,
         tick_flow=flow,
         status="degraded" if reasons else "active",

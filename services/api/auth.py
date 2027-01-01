@@ -182,13 +182,20 @@ class Auth:
                 return None
         finally:
             self.work.release()
+        return self._issue_verified(body.login, role)
+
+    def _issue_verified(self, login: str, role: Role) -> LoginResult | None:
+        """Only after both factors were consumed for this configured identity."""
+        if login not in self.identities or self.identities[login][0] != role:
+            return None
+        now = monotonic()
         token = secrets.token_urlsafe(32)
         ttl = 900
         with self.lock:
             self.sessions = {key: data for key, data in self.sessions.items() if data[0] > now}
             if len(self.sessions) >= 128:
                 return None
-            self.sessions[token] = (now + ttl, role, body.login)
+            self.sessions[token] = (now + ttl, role, login)
         return LoginResult(access_token=token, expires_in=ttl, role=role)
 
     def _check_totp(self, login: str, seed: bytes, code: str, at: float | None) -> bool:

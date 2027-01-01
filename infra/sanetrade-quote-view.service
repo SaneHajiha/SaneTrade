@@ -1,0 +1,29 @@
+[Unit]
+Description=Read-only observed XAUUSD.p view for the private SaneTrade dashboard
+After=sanetrade-raw-replica.service
+ConditionPathExists=/run/sanetrade-raw-replica/status.json
+
+[Service]
+Type=oneshot
+User=sanetrade-raw-replica
+DynamicUser=yes
+WorkingDirectory=/opt/sanetrade-quote-view
+ExecStart=/usr/bin/python3 -B -m infra.replica_quote /mnt/quotes/ticks.sqlite3 /mnt/projection/status.quote.json
+UMask=0077
+ProtectSystem=strict
+ProtectHome=yes
+NoNewPrivileges=yes
+PrivateNetwork=yes
+PrivateDevices=yes
+PrivateTmp=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX
+IPAddressDeny=any
+# SQLite opens its WAL coordination files beside the read-only database.
+BindPaths=/var/lib/private/sanetrade-raw-replica:/mnt/quotes
+ReadOnlyPaths=/mnt/quotes/ticks.sqlite3
+BindPaths=/run/private/sanetrade-raw-replica:/mnt/projection
+Nice=15
+CPUQuota=40%
+MemoryMax=128M
+TimeoutStartSec=40s

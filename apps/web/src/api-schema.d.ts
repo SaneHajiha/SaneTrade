@@ -1674,6 +1674,13 @@ export interface components {
              */
             state: "queued" | "sending" | "sent" | "expired" | "failed" | "unknown";
         };
+        BidBar: [
+            number,
+            components["schemas"]["TickPrice"],
+            components["schemas"]["TickPrice"],
+            components["schemas"]["TickPrice"],
+            components["schemas"]["TickPrice"]
+        ];
         BodyId: number;
         /** BoxVersion */
         BoxVersion: {
@@ -1733,11 +1740,17 @@ export interface components {
              */
             market: "OPEN" | "CLOSED" | "UNKNOWN";
             observation?: components["schemas"]["Observation"] | null;
+            quote?: components["schemas"]["QuoteView"] | null;
             /**
              * Reasons
              * @default []
              */
             reasons: string[];
+            /**
+             * Recent Quote
+             * @default false
+             */
+            recent_quote: boolean;
             /**
              * Status
              * @enum {string}
@@ -1942,6 +1955,11 @@ export interface components {
         };
         /** Completion */
         Completion: {
+            /**
+             * By Mobile
+             * @default false
+             */
+            by_mobile: boolean;
             /**
              * Challenge
              * Format: password
@@ -2224,6 +2242,11 @@ export interface components {
         ExitReason: "STOP" | "TARGET" | "OTHER_EXIT" | "AMBIGUOUS" | "OPEN" | "BUSY" | "UNFILLED";
         /** Factor */
         Factor: {
+            /**
+             * By Mobile
+             * @default false
+             */
+            by_mobile: boolean;
             login: components["schemas"]["LoginName"];
             /**
              * Proof
@@ -3699,6 +3722,25 @@ export interface components {
             /** Starts */
             starts: string;
         };
+        /** QuoteView */
+        QuoteView: {
+            ask_ticks: components["schemas"]["TickPrice"];
+            /** Bars */
+            bars: components["schemas"]["BidBar"][];
+            bid_ticks: components["schemas"]["TickPrice"];
+            /** Label Ms */
+            label_ms: number;
+            /**
+             * Lane
+             * @enum {string}
+             */
+            lane: "recent" | "contiguous";
+            /**
+             * Receipt Utc
+             * Format: date-time
+             */
+            receipt_utc: string;
+        };
         /** Readiness */
         Readiness: {
             /**
@@ -4634,6 +4676,7 @@ export interface components {
             event_key: string;
         };
         TickCount: number;
+        TickPrice: number;
         /** @enum {string} */
         Topic: "buy_signal" | "sell_signal" | "chart_image" | "ai_analysis" | "trade_report" | "daily_report" | "weekly_report" | "monthly_report" | "sl_alert" | "tp_alert" | "technical" | "health";
         /** @enum {string} */

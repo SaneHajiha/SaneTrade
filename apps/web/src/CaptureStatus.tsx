@@ -48,7 +48,7 @@ function BrokerLabel({value}:{value?:number|null}) {
 export function CaptureStatus({ live, token, queueAllowed, onChange }: {
   live: boolean; token: string; queueAllowed: boolean; onChange?: (v:Capture)=>void;
 }) {
-  const [capture, setCapture] = useState<Capture>({ status: "unavailable", reasons: [], tick_flow:"UNKNOWN",market:"UNKNOWN" })
+  const [capture, setCapture] = useState<Capture>({ status: "unavailable", recent_quote:false, reasons: [], tick_flow:"UNKNOWN",market:"UNKNOWN" })
   const [queue, setQueue] = useState<Operations["queue"]>(null)
   const [queueState, setQueueState] = useState<"idle" | "loading" | "ready" | "unavailable">("idle")
   const headers: HeadersInit = token ? { Authorization: "Bearer " + token } : {}
@@ -81,11 +81,17 @@ export function CaptureStatus({ live, token, queueAllowed, onChange }: {
           headers: token ? { Authorization: "Bearer " + token } : {},
           signal: AbortSignal.timeout(6000), cache: "no-store",
         })
+        if (reply.status === 401 || reply.status === 403) {
+          if (active && generation===current) setCapture({status:"unavailable",recent_quote:false,reasons:[],tick_flow:"UNKNOWN",market:"UNKNOWN"})
+          return
+        }
         if (!reply.ok) throw new Error("capture status")
         const value: Capture = await reply.json()
         if (active && generation===current) setCapture(validate(value))
       } catch {
-        if (active && generation===current) setCapture({ status: "unavailable", reasons: [], tick_flow:"UNKNOWN",market:"UNKNOWN" })
+        if (active && generation===current) setCapture(previous=>({
+          status:"unavailable", recent_quote:false, quote:previous.quote, reasons:[], tick_flow:"UNKNOWN",market:"UNKNOWN"
+        }))
       }
     }
     void refresh()
