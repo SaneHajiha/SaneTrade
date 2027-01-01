@@ -139,4 +139,52 @@ test("qualified native execution shows the chart and validates the portfolio rep
   await expect(chart.getByText("حد ضرر", {exact: false})).toBeVisible()
   const gallery = process.env.SANETRADE_SCREEN_DIR
   if (gallery) await chart.screenshot({path: gallery + "/qualified-execution.png", animations: "disabled"})
+  if (process.env.SANETRADE_GRID_CHECK === "1") {
+    test.setTimeout(150_000)
+    await lab.getByText("تنظیم Optuna تاریخی").click()
+    const queued = page.waitForResponse(item=>item.url().endsWith("/workspace/runs") && item.request().method()==="POST")
+    await lab.getByRole("button",{name:"اجرای ۴ ترکیب تاریخی"}).click()
+    const response=await queued
+    expect(response.status()).toBe(201)
+    const grid=await response.json()
+    expect(grid.provenance).toBe("RESEARCH_UNVERIFIED")
+    const row=lab.getByRole("row").filter({has:page.getByRole("button",{name:"مقایسهٔ ترکیب‌ها"})})
+    await expect(row.getByRole("progressbar")).toHaveAttribute("value",/^[123]$/,{timeout:40_000})
+    await row.getByRole("button",{name:"توقف"}).click()
+    const stopped=Number(await row.getByRole("progressbar").getAttribute("value"))
+    expect(stopped).toBeGreaterThanOrEqual(1)
+    await row.getByRole("button",{name:"ادامه"}).click()
+    const downloadButton = row.getByRole("button",{name:"گزارش مقایسه JSON"})
+    await expect(downloadButton).toBeVisible({timeout:95000})
+    const download=page.waitForEvent("download")
+    await downloadButton.click()
+    const result=JSON.parse(await readFile(await (await download).path(),"utf8"))
+    expect(result.id).toBe(grid.id)
+    expect(result.grid_rows).toHaveLength(4)
+    expect(new Set(result.grid_rows.map((r:{source:string})=>r.source)).size).toBe(1)
+    expect(new Set(result.grid_rows.map((r:{replay:string})=>r.replay)).size).toBe(4)
+    for (const point of result.grid_rows) {
+      expect(point.observations.map((b:{settled:number})=>b.settled)).toEqual([1,1,1])
+    }
+    expect(Object.keys(result.grid_fronts).sort()).toEqual(["ATR_A","ATR_B","FIXED"])
+    await row.getByRole("button",{name:"مقایسهٔ ترکیب‌ها"}).click()
+    const comparison=lab.getByRole("region",{name:"تحلیل حساسیت تاریخی"})
+    await comparison.locator("summary").first().click()
+    await expect(comparison.getByText("روی مرز پارتو",{exact:false}).first()).toBeVisible()
+    for (const width of [1440,820,390]){
+      await page.setViewportSize({width,height:960})
+      await expect.poll(()=>comparison.evaluate(e=>e.scrollWidth<=e.clientWidth+1 && e.getBoundingClientRect().right<=innerWidth+1)).toBe(true)
+      await comparison.evaluate(el=>el.scrollIntoView({block:"start",behavior:"instant"}))
+      await expect.poll(()=>comparison.evaluate(e=>{
+        const title=e.querySelector("strong")!
+        const r=title.getBoundingClientRect()
+        return title.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2))
+      })).toBe(true)
+      if (gallery) {
+        await page.setViewportSize({width,height:Math.max(960,await comparison.evaluate(e=>e.scrollHeight+240))})
+        await comparison.evaluate(el=>el.scrollIntoView({block:"start",behavior:"instant"}))
+      }
+      if (gallery) await comparison.screenshot({path: gallery + "/grid-pilot-"+width+".png",animations:"disabled"})
+    }
+  }
 })

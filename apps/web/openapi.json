@@ -748,6 +748,28 @@
         "title": "BatchDelivery",
         "type": "object"
       },
+      "BidBar": {
+        "maxItems": 5,
+        "minItems": 5,
+        "prefixItems": [
+          {
+            "type": "integer"
+          },
+          {
+            "$ref": "#/components/schemas/TickPrice"
+          },
+          {
+            "$ref": "#/components/schemas/TickPrice"
+          },
+          {
+            "$ref": "#/components/schemas/TickPrice"
+          },
+          {
+            "$ref": "#/components/schemas/TickPrice"
+          }
+        ],
+        "type": "array"
+      },
       "BodyId": {
         "exclusiveMinimum": 0.0,
         "maximum": 2147483647.0,
@@ -921,6 +943,16 @@
               }
             ]
           },
+          "quote": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QuoteView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "reasons": {
             "default": [],
             "items": {
@@ -928,6 +960,11 @@
             },
             "title": "Reasons",
             "type": "array"
+          },
+          "recent_quote": {
+            "default": false,
+            "title": "Recent Quote",
+            "type": "boolean"
           },
           "status": {
             "enum": [
@@ -1432,6 +1469,11 @@
       "Completion": {
         "additionalProperties": false,
         "properties": {
+          "by_mobile": {
+            "default": false,
+            "title": "By Mobile",
+            "type": "boolean"
+          },
           "challenge": {
             "format": "password",
             "maxLength": 32,
@@ -2230,6 +2272,11 @@
       "Factor": {
         "additionalProperties": false,
         "properties": {
+          "by_mobile": {
+            "default": false,
+            "title": "By Mobile",
+            "type": "boolean"
+          },
           "login": {
             "$ref": "#/components/schemas/LoginName"
           },
@@ -2281,6 +2328,122 @@
           "G3"
         ],
         "type": "string"
+      },
+      "GridObservation": {
+        "properties": {
+          "cost": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost"
+          },
+          "drawdown": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Drawdown"
+          },
+          "net": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net"
+          },
+          "open_trades": {
+            "minimum": 0.0,
+            "title": "Open Trades",
+            "type": "integer"
+          },
+          "settled": {
+            "minimum": 0.0,
+            "title": "Settled",
+            "type": "integer"
+          },
+          "variant": {
+            "enum": [
+              "FIXED",
+              "ATR_A",
+              "ATR_B"
+            ],
+            "title": "Variant",
+            "type": "string"
+          }
+        },
+        "required": [
+          "variant",
+          "settled",
+          "net",
+          "drawdown",
+          "cost",
+          "open_trades"
+        ],
+        "title": "GridObservation",
+        "type": "object"
+      },
+      "GridRow": {
+        "additionalProperties": false,
+        "properties": {
+          "gap_policy": {
+            "enum": [
+              "ignore",
+              "require_body_cross"
+            ],
+            "title": "Gap Policy",
+            "type": "string"
+          },
+          "observations": {
+            "items": {
+              "$ref": "#/components/schemas/GridObservation"
+            },
+            "title": "Observations",
+            "type": "array"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "replay": {
+            "title": "Replay",
+            "type": "string"
+          },
+          "smoothing": {
+            "enum": [
+              "sma_tr",
+              "wilder"
+            ],
+            "title": "Smoothing",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "smoothing",
+          "gap_policy",
+          "source",
+          "replay",
+          "reason",
+          "observations"
+        ],
+        "title": "GridRow",
+        "type": "object"
       },
       "HTTPValidationError": {
         "properties": {
@@ -6036,6 +6199,55 @@
         "title": "QuietHours",
         "type": "object"
       },
+      "QuoteView": {
+        "additionalProperties": false,
+        "properties": {
+          "ask_ticks": {
+            "$ref": "#/components/schemas/TickPrice"
+          },
+          "bars": {
+            "items": {
+              "$ref": "#/components/schemas/BidBar"
+            },
+            "maxItems": 288,
+            "minItems": 1,
+            "title": "Bars",
+            "type": "array"
+          },
+          "bid_ticks": {
+            "$ref": "#/components/schemas/TickPrice"
+          },
+          "label_ms": {
+            "exclusiveMaximum": 4102444800000.0,
+            "minimum": 946684800000.0,
+            "title": "Label Ms",
+            "type": "integer"
+          },
+          "lane": {
+            "enum": [
+              "recent",
+              "contiguous"
+            ],
+            "title": "Lane",
+            "type": "string"
+          },
+          "receipt_utc": {
+            "format": "date-time",
+            "title": "Receipt Utc",
+            "type": "string"
+          }
+        },
+        "required": [
+          "lane",
+          "label_ms",
+          "receipt_utc",
+          "bid_ticks",
+          "ask_ticks",
+          "bars"
+        ],
+        "title": "QuoteView",
+        "type": "object"
+      },
       "Readiness": {
         "properties": {
           "database": {
@@ -7530,6 +7742,37 @@
             ],
             "title": "Failure Reason"
           },
+          "grid_fronts": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "items": {
+                    "type": "integer"
+                  },
+                  "type": "array"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grid Fronts"
+          },
+          "grid_rows": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/GridRow"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grid Rows"
+          },
           "historical_study": {
             "anyOf": [
               {
@@ -7698,7 +7941,8 @@
           "optuna_grid",
           "optuna_rules",
           "owner_replay",
-          "historical_research"
+          "historical_research",
+          "optuna_history"
         ],
         "type": "string"
       },
@@ -8571,6 +8815,11 @@
       "TickCount": {
         "maximum": 1000000000000.0,
         "minimum": 0.0,
+        "type": "integer"
+      },
+      "TickPrice": {
+        "exclusiveMaximum": 100000000.0,
+        "exclusiveMinimum": 0.0,
         "type": "integer"
       },
       "Topic": {

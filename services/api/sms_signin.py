@@ -1,4 +1,4 @@
-"""Default-off SMS sign-in and password recovery for verified managed accounts."""
+"""Default-off SMS sign-in and password recovery for verified accounts."""
 
 import sqlite3
 from time import time
@@ -9,15 +9,22 @@ from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, Response
 from pydantic import Field, SecretStr
 
 from services.api.accounts import Input, LoginName, OneTimeCode, Password
-from services.api.auth import LoginResult, password_verifier
+from services.api.auth import Auth, LoginResult, password_verifier
 from services.api.managed_auth import SESSION_SECONDS, Accounts, digest
 from services.api.notification_security import record_security
 from services.api.settings import Settings
 from services.api.sms_admin import _current, _operation
 from services.api.sms_challenges import OtpThrottled
 from services.api.sms_console import StoredSettings, approved_template
-from services.api.sms_mobile import Started, mobile_otp
-from services.api.sms_provider import MeliPayamak, SmsError
+from services.api.sms_mobile import (
+    Started,
+    linked_logins,
+    mobile_otp,
+    owner_number,
+    owner_proof,
+    owner_tag,
+)
+from services.api.sms_provider import MeliPayamak, SmsError, ir_mobile
 
 BASE = "/v1/auth/sms"
 type Flow = Literal["sign_in", "recover_password"]
@@ -41,6 +48,7 @@ class Options(Input):
 
 class Factor(Input):
     login: LoginName
+    by_mobile: bool = False
     proof: SecretStr = Field(min_length=1, max_length=128)
 
 
@@ -98,6 +106,20 @@ def _account(db: sqlite3.Connection, login: str) -> sqlite3.Row | None:
     return row
 
 
+def _resolve[T: Factor](accounts: Accounts, body: T) -> tuple[T, str | None]:
+    if not body.by_mobile:
+        return body, None
+    try:
+        mobile = ir_mobile(body.login)
+    except ValueError:
+        raise HTTPException(403, "invalid_credentials") from None
+    with accounts.db() as db:
+        matches = linked_logins(accounts, db, mobile)
+    # No alias fallback to a numeric username. The reserved dummy is outside LoginName.
+    login = next(iter(matches)) if len(matches) == 1 else "@unbound"
+    return body.model_copy(update={"login": login}), mobile
+
+
 def _proof(accounts: Accounts, row: sqlite3.Row | None, body: Factor, flow: Flow) -> bool:
     proof = body.proof.get_secret_value()
     if flow == "sign_in":
@@ -136,24 +158,69 @@ def options(request: Request, response: Response) -> Options:
     )
 
 
+def _owner_binding(
+    request: Request,
+    accounts: Accounts,
+    db: sqlite3.Connection,
+    body: Factor,
+    flow: Flow,
+    mobile: str | None,
+) -> str:
+    config: Settings = request.app.state.settings
+    auth: Auth | None = request.app.state.auth
+    if not (
+        flow == "sign_in"
+        and config.sms_owner_mobile_enabled
+        and config.sms_owner_sign_in_enabled
+        and auth
+        and mobile
+        and body.login in accounts.reserved
+        and body.login in auth.identities
+        and auth.identities[body.login][0] == "owner"
+        and linked_logins(accounts, db, mobile) == {body.login}
+    ):
+        raise HTTPException(403, "invalid_credentials")
+    row = db.execute(
+        "SELECT sealed, identity_tag FROM owner_mobile WHERE login=?", (body.login,)
+    ).fetchone()
+    tag = owner_tag(auth, body.login)
+    if (
+        row is None
+        or row["identity_tag"] != tag
+        or owner_number(accounts, body.login, row["sealed"]) != mobile
+    ):
+        raise HTTPException(403, "invalid_credentials")
+    return digest("owner-sms:" + tag + row["sealed"].hex())
+
+
 @router.post("/{flow}/start", response_model=Started, status_code=202)
 def start(body: Factor, flow: Flow, request: Request, response: Response) -> Started:
     response.headers["Cache-Control"] = "no-store"
     _, accounts, state, template = _service(request, flow)
+    body, requested_mobile = _resolve(accounts, body)
     if not accounts.attempt(body.login):
         raise HTTPException(429, "try_later")
-    with accounts.db() as db:
-        row = _account(db, body.login)
-    if not _proof(accounts, row, body, flow) or row is None:
-        raise HTTPException(403, "invalid_credentials")
-    mobile = _destination(accounts, row, body.login)
+    if requested_mobile and body.login in accounts.reserved:
+        with accounts.db() as db:
+            binding = _owner_binding(request, accounts, db, body, flow, requested_mobile)
+        owner_proof(request.app.state.auth, body.login, body.proof)
+        mobile = requested_mobile
+    else:
+        with accounts.db() as db:
+            row = _account(db, body.login)
+        if not _proof(accounts, row, body, flow) or row is None:
+            raise HTTPException(403, "invalid_credentials")
+        mobile = _destination(accounts, row, body.login)
+        if requested_mobile and requested_mobile != mobile:
+            raise HTTPException(403, "invalid_credentials")
+        binding = _binding(row)
     now = int(time())
     try:
         challenge = mobile_otp(accounts).reserve(
             account=body.login,
             mobile=mobile,
             purpose=flow,
-            binding=_binding(row),
+            binding=binding,
             address=request.client.host if request.client else "127.0.0.1",
             now=now,
         )
@@ -174,16 +241,43 @@ def finish(
     response: Response,
     background_tasks: BackgroundTasks,
 ) -> LoginResult | Response:
-    from services.api.main import SESSION_COOKIE
-
     config, accounts, _, _ = _service(request, flow)
+    body, requested_mobile = _resolve(accounts, body)
     if (flow == "recover_password") != (body.new_password is not None):
         raise HTTPException(422, "invalid_recovery_form")
     if not accounts.attempt(body.login):
         raise HTTPException(429, "try_later")
+    if requested_mobile and body.login in accounts.reserved:
+        auth: Auth = request.app.state.auth
+        with accounts.db() as db:
+            initial = _owner_binding(request, accounts, db, body, flow, requested_mobile)
+        owner_proof(auth, body.login, body.proof)
+        challenge_store = mobile_otp(accounts)
+        with accounts.db(write=True) as db:
+            if _owner_binding(
+                request, accounts, db, body, flow, requested_mobile
+            ) != initial or not challenge_store.consume(
+                body.challenge.get_secret_value(),
+                body.code.get_secret_value(),
+                account=body.login,
+                purpose="sign_in",
+                mobile=requested_mobile,
+                binding=initial,
+                now=int(time()),
+            ):
+                raise HTTPException(403, "invalid_mobile_challenge")
+            accounts.record(db, body.login, body.login, "owner_sms_verified")
+        issued = auth._issue_verified(body.login, "owner")
+        if issued is None:
+            raise HTTPException(429, "try_later")
+        if config.notification_security_events_enabled:
+            background_tasks.add_task(record_security, request.app.state.engine, "SECURITY_LOGIN")
+        return _sign_in_response(config, response, issued)
     with accounts.db() as db:
         prior = _account(db, body.login)
     if not _proof(accounts, prior, body, flow) or prior is None:
+        raise HTTPException(403, "invalid_credentials")
+    if requested_mobile and requested_mobile != _destination(accounts, prior, body.login):
         raise HTTPException(403, "invalid_credentials")
     verifier = None
     if body.new_password is not None:
@@ -231,19 +325,24 @@ def finish(
             status_code=204,
             headers={"Cache-Control": "no-store"},
         )
+    return _sign_in_response(
+        config, response, LoginResult(access_token=token, expires_in=SESSION_SECONDS, role=role)
+    )
+
+
+def _sign_in_response(config: Settings, response: Response, issued: LoginResult) -> LoginResult:
+    from services.api.main import SESSION_COOKIE
+
     response.headers["Cache-Control"] = "no-store"
     if config.production_sessions:
         response.set_cookie(
             SESSION_COOKIE,
-            token,
-            max_age=SESSION_SECONDS,
+            issued.access_token,
+            max_age=issued.expires_in,
             secure=True,
             httponly=True,
             samesite="strict",
             path="/",
         )
-    return LoginResult(
-        access_token="" if config.production_sessions else token,
-        expires_in=SESSION_SECONDS,
-        role=role,
-    )
+        return issued.model_copy(update={"access_token": ""})
+    return issued

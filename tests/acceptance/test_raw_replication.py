@@ -189,3 +189,63 @@ def test_tick_projection_excludes_mt5_boundary_rows_without_changing_raw(inside,
     assert result.observation.observed_rows_with_overlap == 2
     assert db.execute("SELECT payload,sha256 FROM batches").fetchone() == (raw, row["checksum"])
     db.close()
+
+
+def test_private_quote_ignores_backfill_boundaries_and_stale_heartbeat(tmp_path):
+    from datetime import datetime, timedelta
+
+    from infra.raw_replication import MT5_DTYPE, MT5_TICK, write_status
+    from infra.replica_quote import publish, snapshot
+    from services.api.capture_status import read_capture_status
+
+    now = datetime.fromisoformat(NOW)
+    stamp = int(now.timestamp()) - 2
+    path = tmp_path / "status.json"
+    store = tmp_path / "quotes.db"
+    db = sqlite3.connect(store)
+    initialize(db)
+
+    def packet(i, lane):
+        data = [(stamp - 300, 10), (stamp, 12), (stamp, 11), (stamp + 1, 19)]
+        raw = b"".join(MT5_TICK.pack(t, b, b + 0.25, 0, 0, t * 1000, 3, 0) for t, b in data)
+        row = synthetic_row(i, raw)
+        meta = json.loads(row["manifest"])
+        meta["source"].update(lane=lane, quote_label_ms=stamp * 1000, capture_started_utc=NOW)
+        meta.update(
+            dtype=MT5_DTYPE,
+            quality_status="CAPTURED",
+            rows=len(data),
+            from_server_label_s=stamp - 300,
+            through_server_label_s=stamp,
+        )
+        row["manifest"] = json.dumps(meta)
+        row["checksum"] = digest(row["manifest"].encode() + b"\0" + raw)
+        return row
+
+    send(db, packet(1, "recent"), packet(2, "backfill"))
+    write_status(path, db, 5 * 1024**3)
+    target = tmp_path / "status.quote.json"
+    publish(store, target)
+    result = read_capture_status(path, now)
+    assert result.recent_quote and result.quote.lane == "recent"
+    assert result.quote.bid_ticks == 1100 and result.quote.ask_ticks == 1125
+    assert len(result.quote.bars) == 2 and result.quote.bars[-1][1:] == (1200, 1200, 1100, 1100)
+    stale = read_capture_status(path, now + timedelta(minutes=5))
+    assert stale.quote == result.quote and not stale.recent_quote
+    original = json.loads(target.read_text())
+    target.write_text(json.dumps({**original, "extra": "unexpected"}))
+    assert read_capture_status(path, now).quote is None
+    target.write_text(json.dumps({**original, "ask_ticks": 500}))
+    assert read_capture_status(path, now).quote is None
+    with pytest.raises(sqlite3.IntegrityError, match="append-only"):
+        db.execute("UPDATE batches SET sha256='invalid' WHERE id=1")
+    damaged = sqlite3.connect(":memory:")
+    damaged.execute("CREATE TABLE batches(id,manifest,payload,sha256)")
+    damaged.execute(
+        "INSERT INTO batches VALUES(?,?,?,'invalid')",
+        db.execute("SELECT id,manifest,payload FROM batches WHERE id=1").fetchone(),
+    )
+    with pytest.raises(ValueError):
+        snapshot(damaged)
+    damaged.close()
+    db.close()

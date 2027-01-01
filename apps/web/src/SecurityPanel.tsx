@@ -109,7 +109,7 @@ export function SecurityPanel({ session, setSession, managed }: {
         </form>
       )}
       {managed && !session && <MemberSmsAccess setSession={setSession} />}
-      {session?.permissions && <MemberMobile session={session} />}
+      {session && (session.permissions || (managed && session.role==="owner")) && <MemberMobile session={session} />}
       {session?.permissions && <MemberPassword session={session} signedOut={() => {
         setSession(null)
         setNotice("رمز تغییر کرد. با رمز تازه وارد شوید.")

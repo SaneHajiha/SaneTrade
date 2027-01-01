@@ -1,0 +1,10 @@
+[Unit]
+Description=Refresh observed xChief quote projection without restarting replication
+
+[Timer]
+OnBootSec=45
+OnUnitInactiveSec=40
+AccuracySec=3s
+
+[Install]
+WantedBy=timers.target

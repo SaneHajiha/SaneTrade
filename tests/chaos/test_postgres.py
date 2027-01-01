@@ -1178,6 +1178,30 @@ def test_member_research_tenants_and_write_permissions(database, monkeypatch, tm
         queued = client.post(runs, headers=researcher, json={**trial, "historical_study": study})
         assert queued.status_code == 201
         historical_id = queued.json()["id"]
+        comparison = {
+            **trial,
+            "id": str(uuid4()),
+            "mode": "grid",
+            "sampler": "optuna_history",
+            "candidates": 4,
+            "historical_study": {**study, "fixed_semantics": "ABSOLUTE_PRICE_V1"},
+        }
+        assert client.post(runs, headers=first, json=comparison).status_code == 403
+        assert (
+            client.post(runs, headers=researcher, json={**comparison, "candidates": 5}).status_code
+            == 422
+        )
+        assert (
+            client.post(
+                runs,
+                headers=researcher,
+                json={
+                    **comparison,
+                    "historical_study": {**comparison["historical_study"], "end": "2026-03-17"},
+                },
+            ).status_code
+            == 422
+        )
         assert client.get(runs, headers=second).json() == []
         archive = tmp_path / "synthetic-archive"
         day = archive / "xchief-h4-native/XAUUSD.p/H4/2026-03-16"
@@ -1213,6 +1237,35 @@ def test_member_research_tenants_and_write_permissions(database, monkeypatch, tm
         assert historical_result.status_code == 200
         assert historical_result.json()["execution"] == "STRUCTURAL_ONLY"
         assert historical_result.json()["provenance"] == "RESEARCH_UNVERIFIED"
+        grid = client.post(runs, headers=researcher, json=comparison)
+        assert grid.status_code == 201
+        key = grid.json()["id"]
+        assert grid.json()["provenance"] == "RESEARCH_UNVERIFIED"
+        assert client.post(runs, headers=researcher, json=comparison).json()["id"] == key
+        assert client.get(f"{runs}/{key}/landscape", headers=researcher).status_code == 409
+        assert client.get(f"{runs}/{key}/report/json", headers=second).status_code == 404
+        assert client.post(f"{runs}/{key}/cancel", headers=second).status_code == 404
+        assert client.post(f"{runs}/{key}/cancel", headers=researcher).status_code == 200
+        assert client.post(f"{runs}/{key}/resume", headers=researcher).status_code == 200
+        grid_plan = {
+            "choices": [
+                {"smoothing": s, "gap_policy": g}
+                for s in ("sma_tr", "wilder")
+                for g in ("ignore", "require_body_cross")
+            ],
+            "fronts": {"FIXED": [], "ATR_A": [], "ATR_B": []},
+        }
+        monkeypatch.setattr(
+            "services.api.workspace.optuna_pilot.pilot_section",
+            lambda _: json.dumps(grid_plan).encode(),
+        )
+        assert work_step(engine, archive)
+        stopped = client.get(runs, headers=researcher).json()[0]
+        assert (
+            stopped["status"] == "failed"
+            and stopped["failure_reason"] == "unqualified_or_changed_window"
+        )
+        assert stopped["position"] == 0 and stopped["grid_rows"] is None
         for fmt in ("csv", "xlsx", "json"):
             path = f"{runs}/{historical_id}/report/{fmt}"
             assert client.get(path, headers=researcher).status_code == 200

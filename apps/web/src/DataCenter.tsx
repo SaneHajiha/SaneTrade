@@ -9,8 +9,9 @@ const periodLabel = new Intl.DateTimeFormat("fa-IR-u-ca-gregory", {month: "long"
 const monthKey = (m: Month) => String(m.year) + "-" + String(m.month).padStart(2, "0")
 
 function visiblePeriods(data: Inventory, source: Source) {
-  return data.months.filter(m => source === "research"
-    ? m.h4_days_indexed || m.m1_days_indexed : m.canonical_manifests)
+  // Epoch labels in imported metadata are not usable xChief research dates.
+  return data.months.filter(m => m.year > 1970 && (source === "research"
+    ? m.h4_days_indexed || m.m1_days_indexed : m.canonical_manifests))
 }
 
 

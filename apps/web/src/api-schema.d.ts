@@ -1674,6 +1674,13 @@ export interface components {
              */
             state: "queued" | "sending" | "sent" | "expired" | "failed" | "unknown";
         };
+        BidBar: [
+            number,
+            components["schemas"]["TickPrice"],
+            components["schemas"]["TickPrice"],
+            components["schemas"]["TickPrice"],
+            components["schemas"]["TickPrice"]
+        ];
         BodyId: number;
         /** BoxVersion */
         BoxVersion: {
@@ -1733,11 +1740,17 @@ export interface components {
              */
             market: "OPEN" | "CLOSED" | "UNKNOWN";
             observation?: components["schemas"]["Observation"] | null;
+            quote?: components["schemas"]["QuoteView"] | null;
             /**
              * Reasons
              * @default []
              */
             reasons: string[];
+            /**
+             * Recent Quote
+             * @default false
+             */
+            recent_quote: boolean;
             /**
              * Status
              * @enum {string}
@@ -1942,6 +1955,11 @@ export interface components {
         };
         /** Completion */
         Completion: {
+            /**
+             * By Mobile
+             * @default false
+             */
+            by_mobile: boolean;
             /**
              * Challenge
              * Format: password
@@ -2224,6 +2242,11 @@ export interface components {
         ExitReason: "STOP" | "TARGET" | "OTHER_EXIT" | "AMBIGUOUS" | "OPEN" | "BUSY" | "UNFILLED";
         /** Factor */
         Factor: {
+            /**
+             * By Mobile
+             * @default false
+             */
+            by_mobile: boolean;
             login: components["schemas"]["LoginName"];
             /**
              * Proof
@@ -2237,6 +2260,45 @@ export interface components {
         GapPolicy: "count_as_bos" | "require_body_cross" | "ignore";
         /** @enum {string} */
         Geometry: "G1" | "G2" | "G2b" | "G3";
+        /** GridObservation */
+        GridObservation: {
+            /** Cost */
+            cost: string | null;
+            /** Drawdown */
+            drawdown: string | null;
+            /** Net */
+            net: string | null;
+            /** Open Trades */
+            open_trades: number;
+            /** Settled */
+            settled: number;
+            /**
+             * Variant
+             * @enum {string}
+             */
+            variant: "FIXED" | "ATR_A" | "ATR_B";
+        };
+        /** GridRow */
+        GridRow: {
+            /**
+             * Gap Policy
+             * @enum {string}
+             */
+            gap_policy: "ignore" | "require_body_cross";
+            /** Observations */
+            observations: components["schemas"]["GridObservation"][];
+            /** Reason */
+            reason: string;
+            /** Replay */
+            replay: string;
+            /**
+             * Smoothing
+             * @enum {string}
+             */
+            smoothing: "sma_tr" | "wilder";
+            /** Source */
+            source: string;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -3699,6 +3761,25 @@ export interface components {
             /** Starts */
             starts: string;
         };
+        /** QuoteView */
+        QuoteView: {
+            ask_ticks: components["schemas"]["TickPrice"];
+            /** Bars */
+            bars: components["schemas"]["BidBar"][];
+            bid_ticks: components["schemas"]["TickPrice"];
+            /** Label Ms */
+            label_ms: number;
+            /**
+             * Lane
+             * @enum {string}
+             */
+            lane: "recent" | "contiguous";
+            /**
+             * Receipt Utc
+             * Format: date-time
+             */
+            receipt_utc: string;
+        };
         /** Readiness */
         Readiness: {
             /**
@@ -4235,6 +4316,12 @@ export interface components {
             candidates: number;
             /** Failure Reason */
             failure_reason?: string | null;
+            /** Grid Fronts */
+            grid_fronts?: {
+                [key: string]: number[];
+            } | null;
+            /** Grid Rows */
+            grid_rows?: components["schemas"]["GridRow"][] | null;
             historical_study?: components["schemas"]["HistoricalStudy-Output"] | null;
             /**
              * Id
@@ -4298,7 +4385,7 @@ export interface components {
             strategy_id: string;
         };
         /** @enum {string} */
-        Sampler: "sequential" | "optuna_grid" | "optuna_rules" | "owner_replay" | "historical_research";
+        Sampler: "sequential" | "optuna_grid" | "optuna_rules" | "owner_replay" | "historical_research" | "optuna_history";
         /** @enum {string} */
         ScenarioName: "low" | "base" | "high";
         /** Score */
@@ -4634,6 +4721,7 @@ export interface components {
             event_key: string;
         };
         TickCount: number;
+        TickPrice: number;
         /** @enum {string} */
         Topic: "buy_signal" | "sell_signal" | "chart_image" | "ai_analysis" | "trade_report" | "daily_report" | "weekly_report" | "monthly_report" | "sl_alert" | "tp_alert" | "technical" | "health";
         /** @enum {string} */

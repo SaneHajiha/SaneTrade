@@ -1,0 +1,14 @@
+#historical-comparison, .history-grid {scroll-margin-block-start:6rem}
+.history-grid { background:var(--panel); border:1px solid var(--line);border-radius:1rem;padding:clamp(.8rem,2vw,1.4rem);margin-block:1rem;min-width:0 }
+.history-grid header {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.5rem }
+.history-grid header bdi {unicode-bidi:isolate;white-space:nowrap;color:var(--accent)}
+.history-grid .hg-row {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr));gap:.6rem;align-items:start}
+.history-grid .hg-row article {background:var(--field);border-radius:.7rem;border:1px solid var(--line);padding:.75rem;min-width:0}
+.history-grid .hg-row h4 {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.3rem;margin:0 0 .45rem;font-size:.95rem}
+.history-grid .hg-row h4 span {color:var(--accent);font-size:.77rem}
+.history-grid dl {display:grid;grid-template-columns:auto minmax(0,1fr);margin:0;gap:.28rem .4rem;font-size:.87rem}
+.history-grid dt {color:var(--muted)}
+.history-grid dd {margin:0;text-align:end;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.history-grid p {color:var(--muted);line-height:1.75;font-size:.92rem}
+.history-grid summary {cursor:pointer;line-height:1.75}
+.history-grid details {margin-block:.65rem}

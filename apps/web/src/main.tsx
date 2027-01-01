@@ -1,4 +1,5 @@
 import React, { lazy, Suspense, useEffect, useLayoutEffect, useState } from "react"
+import { QuoteTape } from "./QuoteTape"
 import { WorkflowHelp } from "./WorkflowHelp"
 import { createRoot } from "react-dom/client"
 import "@fontsource/vazirmatn/400.css"
@@ -173,8 +174,8 @@ function App() {
   const security=<SecurityPanel session={session} setSession={value=>{observe(null);setExpired(false);setSession(value)}} managed={managed}/>
   const status=<div className="overview">
     {session && <section className="market-cover">
-      <MarketArt/>
-      <small className="illustration-note">نمودار نمایشی</small>
+      {!capture?.quote && <><MarketArt/>
+      <small className="illustration-note">نمودار نمایشی</small></>}
       <div className="cover-content">
         <bdi dir="ltr">xChief · H4</bdi>
         <h2>طلای جهانی <bdi>XAUUSD.p</bdi></h2>
@@ -197,9 +198,11 @@ function App() {
       <dl className="service-times">
         <div><dt>آخرین بررسی سرویس</dt><dd>{observed === null ? "—" : timeFormat.format(observed)}
           {observed !== null && <small> تهران</small>}</dd></div>
-        <div><dt>قیمت زنده</dt><dd><bdi dir="ltr" data-testid="quote">—</bdi><small> در دسترس نیست</small></dd></div>
+        <div><dt>آخرین قیمت Bid</dt><dd><bdi dir="ltr" data-testid="quote">{capture?.quote ? (capture.quote.bid_ticks/100).toFixed(2) : "—"}</bdi>
+          <small>{capture?.quote ? " · زمان و اعتبار در بخش مظنه‌ها" : " هنوز مظنهٔ قابل نمایش دریافت نشده"}</small></dd></div>
       </dl>
     </section>
+        <QuoteTape capture={capture}/>
         {session?.role === "owner" && <MarketSnapshot token={session.access_token}/>}
         <CaptureStatus live={production === true} token={session?.access_token ?? ""}
           onChange={observe} queueAllowed={session?.role === "owner" || session?.role === "operator"} />

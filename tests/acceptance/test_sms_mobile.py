@@ -3,8 +3,9 @@ import json
 import secrets
 from pathlib import Path
 
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
-from pytest import MonkeyPatch
+from pytest import MonkeyPatch, mark, raises
 
 from services.api import auth, managed_auth, sms_mobile, sms_signin
 from services.api.auth import password_verifier, totp_value
@@ -13,8 +14,9 @@ from services.api.settings import Settings
 from services.api.sms_provider import Receipt
 
 
+@mark.parametrize("use_alias", [False, True, None], ids=["username", "mobile", "owner"])
 def test_mobile_enrollment_requires_flags_session_totp_and_a_single_use_code(
-    tmp_path: Path, monkeypatch: MonkeyPatch
+    tmp_path: Path, monkeypatch: MonkeyPatch, use_alias: bool | None
 ) -> None:
     now = [1_800_000_000]
     for module in (auth, managed_auth, sms_mobile, sms_signin):
@@ -79,6 +81,65 @@ def test_mobile_enrollment_requires_flags_session_totp_and_a_single_use_code(
     monkeypatch.setattr(sms_signin, "MeliPayamak", FakeProvider)
     with TestClient(app, base_url=PRODUCTION_ORIGIN, client=("192.0.2.1", 55000)) as client:
         accounts = app.state.accounts
+        if use_alias is None:
+            base = "/v1/auth/sms/sign_in"
+            identity = {
+                "login": "fixture-owner",
+                "password": password,
+                "code": totp_value(seed, now[0] // 30),
+            }
+            token = client.post("/v1/auth/login", json=identity).json()["access_token"]
+            client.headers.update({"Authorization": "Bearer " + token})
+            assert client.get("/v1/auth/mobile").status_code == 403
+            settings.sms_owner_mobile_enabled = True
+            assert client.get("/v1/auth/mobile").json() == {"verified": False}
+            link = {
+                "mobile": "09123456789",
+                "password": password,
+                "authenticator": identity["code"],
+            }
+            assert client.post("/v1/auth/mobile/start", json=link).status_code == 403
+            now[0] += 30
+            link["authenticator"] = totp_value(seed, now[0] // 30)
+            opened = client.post("/v1/auth/mobile/start", json=link)
+            assert opened.status_code == 202 and templates == [635762]
+            confirm = {
+                "mobile": link["mobile"],
+                "code": captured[-1],
+                "challenge": opened.json()["challenge"],
+            }
+            assert client.post("/v1/auth/mobile/confirm", json=confirm).json() == {"verified": True}
+            assert client.post("/v1/auth/mobile/confirm", json=confirm).status_code == 403
+            assert client.post("/v1/auth/logout").status_code == 204
+            client.headers.pop("Authorization")
+            settings.sms_sign_in_enabled = True
+            now[0] += 120
+            owner_login = {"login": "09123456789", "by_mobile": True, "proof": password}
+            assert client.post(base + "/start", json=owner_login).status_code == 403
+            settings.sms_owner_sign_in_enabled = True
+            assert (
+                client.post(
+                    base + "/start", json={**owner_login, "proof": secrets.token_urlsafe(24)}
+                ).status_code
+                == 403
+            )
+            trial = client.post(base + "/start", json=owner_login)
+            assert trial.status_code == 202 and templates == [635762, 635761]
+            finish = {**owner_login, "code": captured[-1], "challenge": trial.json()["challenge"]}
+            signed = client.post(base + "/finish", json=finish)
+            assert signed.status_code == 200 and signed.json()["role"] == "owner"
+            assert app.state.auth.role(signed.json()["access_token"]) == "owner"
+            assert client.post(base + "/finish", json=finish).status_code == 403
+            now[0] += 60
+            settings.sms_password_recovery_enabled = True
+            assert (
+                client.post("/v1/auth/sms/recover_password/start", json=owner_login).status_code
+                == 403
+            )
+            assert templates == [635762, 635761]
+            identity["code"] = totp_value(seed, now[0] // 30)
+            assert client.post("/v1/auth/login", json=identity).status_code == 200
+            return
         with accounts.db(write=True) as db:
             db.execute(
                 "INSERT INTO member(login,name,description,role,salt,verifier,seed,last_counter) "
@@ -124,6 +185,18 @@ def test_mobile_enrollment_requires_flags_session_totp_and_a_single_use_code(
         assert client.post("/v1/auth/mobile/confirm", json=confirm).json() == {"verified": True}
         assert client.post("/v1/auth/mobile/confirm", json=confirm).status_code == 403
         assert client.get("/v1/auth/mobile").json() == {"verified": True}
+        # A concurrent confirmation must not overwrite an existing binding.
+        with accounts.db(write=True) as db:
+            mobile = "+989123456789"
+            assert sms_mobile.linked_logins(accounts, db, mobile) == {"member-fixture"}
+            other = sms_mobile.Service(
+                accounts, "another-member", "", fixture, 635762, sms_mobile.mobile_otp(accounts)
+            )
+            with raises(HTTPException) as conflict:
+                sms_mobile._available(other, db, mobile)
+            assert conflict.value.status_code == 409
+            assert mobile not in str(conflict.value)
+            sms_mobile._available(other, db, "+989123456788")
         with accounts.db() as db:
             sealed = db.execute("SELECT sealed FROM member_mobile").fetchone()[0]
             assert b"09123456789" not in sealed and b"+989123456789" not in sealed
@@ -132,7 +205,13 @@ def test_mobile_enrollment_requires_flags_session_totp_and_a_single_use_code(
         base = "/v1/auth/sms"
         assert client.get(base + "/options").json() == {"sign_in": False, "recover_password": False}
         settings.sms_sign_in_enabled = True
-        form = {"login": "member-fixture", "proof": password}
+        identity = {"login": "member-fixture"}
+        if use_alias:
+            identity = {"login": "09123456789", "by_mobile": True}
+            unknown = {"login": "09123456780", "by_mobile": True, "proof": password}
+            assert client.post(base + "/sign_in/start", json=unknown).status_code == 403
+            assert templates == [635762]
+        form = {**identity, "proof": password}
         started = client.post(base + "/sign_in/start", json=form)
         assert started.status_code == 202
         finish = {**form, "challenge": started.json()["challenge"], "code": captured[-1]}
@@ -141,9 +220,13 @@ def test_mobile_enrollment_requires_flags_session_totp_and_a_single_use_code(
         assert client.post(base + "/sign_in/finish", json=finish).status_code == 403
         settings.sms_password_recovery_enabled = True
         now[0] += 60
-        recovery = {"login": "member-fixture", "proof": totp_value(seed, now[0] // 30)}
+        recovery = {**identity, "proof": totp_value(seed, now[0] // 30)}
         started = client.post(base + "/recover_password/start", json=recovery)
         assert started.status_code == 202
+        with accounts.db() as db:
+            assert not db.execute(
+                "SELECT 1 FROM member_attempt WHERE login LIKE '%91234567%'"
+            ).fetchone()
         replacement = secrets.token_urlsafe(24)
         changed = client.post(
             base + "/recover_password/finish",

@@ -22,6 +22,7 @@ const errors: Record<number, string> = {
   401: "اطلاعات ورود یا کد تأیید معتبر نیست.", 403: "این عملیات به نشست و مجوز معتبر نیاز دارد.",
   404: "حساب یا تنظیم موردنظر در دسترس نیست.", 409: "نام تکراری است یا وضعیت حساب تغییر کرده است.",
   422: "مقادیر فرم معتبر نیستند.", 429: "کمی صبر کنید و دوباره تلاش کنید.",
+  502: "پاسخ ارسال پیامک تأیید نشد. پیش از تلاش بعدی وضعیت تحویل را بررسی کنید.",
   503: "سرویس حساب‌ها موقتاً در دسترس نیست.",
 }
 
@@ -32,6 +33,7 @@ export async function accountCall<T>(url: string, method = "GET", data?: object,
     method, headers, body: data === undefined ? undefined : JSON.stringify(data),
     cache: "no-store", signal: AbortSignal.timeout(10000),
   })
+  if (!response.ok && response.status===409 && url.startsWith("/v1/auth/mobile")) throw new Error("شماره برای اتصال به این حساب در دسترس نیست.")
   if (!response.ok) throw new Error(errors[response.status] || "درخواست انجام نشد.")
   return response.status === 204 ? undefined as T : await response.json() as T
 }

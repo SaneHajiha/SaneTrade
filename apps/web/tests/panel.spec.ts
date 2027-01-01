@@ -123,3 +123,26 @@ test("a documented closure stays visible during a terminal outage", async ({ pag
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
   await page.screenshot({path: testInfo.outputPath("capture-closed-mobile.png"), fullPage: true})
 })
+
+
+test("SYNTHETIC stale quote stays dated, RTL and visible in both themes", async ({page})=>{
+  await emptyMarketArchive(page)
+  await page.route("**/v1/auth/session", route=>route.fulfill({json:{production:true,role:"owner"}}))
+  await page.route("**/v1/panel-readiness",route=>route.fulfill({json:{status:"ready",database:"reachable"}}))
+  const quote={bid_ticks:10012,ask_ticks:10025,label_ms:1798761298893,receipt_utc:"2026-12-31T21:55:12Z",lane:"contiguous",bars:[[1798761000000,10000,10017,9994,10012]]}
+  await page.route("**/v1/capture-status", route=>route.fulfill({json:{status:"stale",recent_quote:false,reasons:["capture_stale"],market:"UNKNOWN",tick_flow:"UNKNOWN",quote}}))
+  await page.goto("/")
+  const region=page.getByRole("region",{name:"قیمت مشاهده‌شدهٔ طلا"})
+  await expect(region).toContainText("قیمت لحظه‌ای تأیید نشده")
+  await expect(page.getByTestId("quote")).toHaveText("100.12")
+  await expect(region).toContainText("0.13")
+  await expect(region.getByRole("img")).toBeVisible()
+  for (const theme of ["dark","light"]){
+    await page.locator("html").evaluate((el,t)=>el.setAttribute("data-theme",t),theme)
+    for (const width of [1440,820,390]){
+      await page.setViewportSize({width,height:900})
+      expect(await region.evaluate(e=>e.scrollWidth<=e.clientWidth+1)).toBe(true)
+      if(process.env.SANETRADE_QUOTE_GALLERY) await region.screenshot({path:process.env.SANETRADE_QUOTE_GALLERY+"/synthetic-"+width+"-"+theme+".png"})
+    }
+  }
+})
