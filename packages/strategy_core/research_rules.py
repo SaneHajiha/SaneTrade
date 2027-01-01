@@ -1,6 +1,7 @@
 """Typed research predicates over bounded, time-ordered closed bars."""
 
 from datetime import datetime
+from decimal import Decimal
 from operator import eq, ge, gt, le, lt
 from typing import Annotated, Literal
 
@@ -51,6 +52,9 @@ class ClosedObservation(StrictModel):
     metrics: dict[Metric, TickCount | None]
     structure: dict[StructuralFlag, bool | None]
 
+    def metric_value(self, metric: Metric) -> int | Decimal | None:
+        return self.metrics.get(metric)
+
 
 class RuleCheck(BaseModel):
     outcome: Truth
@@ -74,7 +78,7 @@ def evaluate_group(
             continue
         row = previous[-condition.lag] if condition.lag else observation
         if isinstance(condition, NumericCondition):
-            value = row.metrics.get(condition.metric)
+            value = row.metric_value(condition.metric)
             if value is None:
                 missing.add(condition.metric)
             else:

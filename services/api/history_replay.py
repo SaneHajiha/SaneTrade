@@ -4,6 +4,7 @@ import hashlib
 import json
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
+from itertools import groupby
 from pathlib import Path
 from typing import Literal
 from uuid import UUID
@@ -11,10 +12,12 @@ from uuid import UUID
 from pydantic import Field
 
 from packages.data.timebase import EventTimes
+from packages.strategy_core.atr import ClosedRange, atr_series
 from packages.strategy_core.events import BarClosed
 from packages.strategy_core.geometry import Geometry, PriorRange
 from packages.strategy_core.research_rules import (
     ClosedObservation,
+    Metric,
     ResearchRules,
     RuleCheck,
     StrictModel,
@@ -23,6 +26,7 @@ from packages.strategy_core.research_rules import (
 from packages.strategy_core.runs import RunConfirmed, RunPolicy
 from packages.strategy_core.structure import (
     BoxVersion,
+    GapPolicy,
     StructurePolicy,
     StructureState,
     step_structure,
@@ -121,6 +125,35 @@ def collect(
     return series, snapshots, sorted(sources), sorted(quality), observed_days
 
 
+class _ReplayObservation(ClosedObservation):
+    # Private to replay. Public rule inputs still require integer tick counts.
+    exact_atr: Decimal | None
+
+    def metric_value(self, metric: Metric) -> int | Decimal | None:
+        return self.exact_atr if metric == "atr_ticks" else super().metric_value(metric)
+
+
+def _closed_atrs(
+    series: list[Candle], smoothing: Literal["sma_tr", "wilder"]
+) -> dict[int, Decimal | None]:
+    """Use the portfolio ATR kernel. Restart on gaps and exclude unconfirmed closes."""
+    result: dict[int, Decimal | None] = {}
+    for _, segment in groupby(
+        enumerate(series), key=lambda pair: pair[1].time - pair[0] * PERIODS["H4"]
+    ):
+        closed = list(segment)[:-1]
+        values = atr_series(
+            (
+                ClosedRange(Decimal(price(b.high)), Decimal(price(b.low)), Decimal(price(b.close)))
+                for _, b in closed
+            ),
+            smoothing=smoothing,
+        )
+        for (index, _bar), value in zip(closed, values, strict=True):
+            result[index] = value
+    return result
+
+
 def trace(
     series: list[Candle],
     period: Frame,
@@ -128,6 +161,9 @@ def trace(
     run_count: int,
     *,
     evaluation_from_label: int | None = None,
+    smoothing: Literal["sma_tr", "wilder"] = "sma_tr",
+    gap_policy: GapPolicy = "ignore",
+    decision_spreads: dict[int, int] | None = None,
     run_variant: Literal["A", "B"] = "A",
     geometry: Geometry = "G1",
     trace_box_wait: bool = False,
@@ -151,7 +187,7 @@ def trace(
             False,
         ),
         geometry,
-        "ignore",
+        gap_policy,
         "wick",
         None,
         None,
@@ -162,8 +198,7 @@ def trace(
     steps: list[HistoricalStep] = []
     gaps = interrupted = 0
     active = False
-    ranges: list[int] = []
-    previous: int | None = None
+    atr_by_index = _closed_atrs(series, smoothing) if period == "H4" else {}
     prior_closes: list[BarClosed] = []
 
     state_before_run: dict[datetime, StructureState] = {}
@@ -192,8 +227,6 @@ def trace(
             past.clear()
             prior_closes.clear()
             state_before_run.clear()
-            ranges.clear()
-            previous = None
             continue
         # The core uses ordered instants. Use an internal ordinal clock only.
         at = datetime(2000, 1, 1, tzinfo=UTC) + timedelta(seconds=i + 1)
@@ -213,22 +246,14 @@ def trace(
         if geometry == "G2b":
             prior_closes.append(closed)
         names = [e.kind for e in events]
-        if previous is not None:
-            ranges.append(max(h - low, abs(h - previous), abs(low - previous)))
-        previous = c
-        # Preserve unrounded SMA. Integer-only predicates cannot consume fractional ATR.
-        atr = None
-        if period == "H4" and len(ranges) >= 14:
-            total = sum(ranges[-14:])
-            if total % 14 == 0:
-                atr = total // 14
         box = state.active
-        row = ClosedObservation(
+        row = _ReplayObservation(
+            exact_atr=atr_by_index.get(i),
             provenance="UNVERIFIED_DST",
             metrics={
                 "close_ticks": c,
-                "atr_ticks": atr,
-                "spread_ticks": None,
+                "atr_ticks": None,
+                "spread_ticks": decision_spreads.get(following.time) if decision_spreads else None,
                 "box_height_ticks": box.upper - box.lower if box else None,
             },
             structure={

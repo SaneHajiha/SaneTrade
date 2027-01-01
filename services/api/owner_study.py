@@ -75,6 +75,8 @@ class PortfolioSummary(BaseModel):
     longest_winning_streak: int
     longest_losing_streak: int
     max_realized_drawdown: Decimal | None
+    max_liquidation_drawdown: Decimal | None = None
+    final_liquidation_equity: Decimal | None = None
     total_cost: Decimal | None
     cost_components: dict[str, Decimal | None]
     mean_mfe_ticks: Decimal | None
@@ -191,7 +193,20 @@ def summarize_portfolio(
         if trade.exit_at is not None and trade.entry_at is not None
     ]
     long_count = sum(sides.get(row.breakout_id) == "LONG" for row in closed) if sides else 0
+    # The ledger is serial within a portfolio. Never combine peaks of different books.
+    equity = peak = capital
+    floating_dd: Decimal | None = None
+    for position in ledger:
+        path = position.liquidation
+        if path is not None:
+            floating_dd = max(
+                floating_dd or Decimal(0), peak - equity - path.low, path.max_drawdown
+            )
+            peak = max(peak, equity + path.high)
+            equity += path.last
     return PortfolioSummary(
+        max_liquidation_drawdown=floating_dd,
+        final_liquidation_equity=equity if floating_dd is not None else None,
         variant=variant,
         opportunities=len(ledger),
         busy=sum(t.reason == "BUSY" for t in ledger),

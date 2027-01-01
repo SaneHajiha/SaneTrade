@@ -10,7 +10,7 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from itertools import groupby
 from pathlib import Path
-from typing import Annotated, Literal, Self
+from typing import Annotated, Final, Literal, Self
 from uuid import UUID
 
 from pydantic import AwareDatetime, Field, TypeAdapter, model_validator
@@ -30,6 +30,7 @@ from packages.strategy_core.owner_research_signals import (
 )
 from packages.strategy_core.research_rules import ResearchRules, StrictModel, TickCount
 from packages.strategy_core.signals import FIXED_STOP_PRICE_V1, FIXED_TARGET_PRICE_V1, Signal
+from packages.strategy_core.structure import GapPolicy
 from services.api.data_center import research_range
 from services.api.history_replay import HistoricalStep, collect, price, trace
 from services.api.owner_chart import PERIODS, Candle
@@ -70,6 +71,8 @@ class HistoricalStudy(OwnerStudy):
     entry_window_seconds: int = Field(strict=True, gt=0, le=3600)
     confirmation_delay_seconds: int = Field(default=0, strict=True, ge=0, le=3600)
     max_entry_ticks: int = Field(strict=True, ge=0, le=10000)
+    max_bos_ticks: int | None = Field(default=None, strict=True, ge=0, le=1000000)
+    gap_policy: GapPolicy = "ignore"
 
     @model_validator(mode="after")
     def bounded(self) -> Self:
@@ -263,7 +266,12 @@ class HistoricalChartBar(StrictModel):
     events: list[str] = Field(default_factory=list)
 
 
+HISTORICAL_METRICS_VERSION: Final = "INITIAL_STOP_R_DECIMAL_ATR_V2"
+
+
 class HistoricalReport(StrictModel):
+    # None identifies unversioned reports produced by earlier workers.
+    metrics_version: Literal["INITIAL_STOP_R_DECIMAL_ATR_V2"] | None = None
     strategy_id: UUID
     parameters: HistoricalStudy
     rules: ResearchRules
@@ -677,6 +685,8 @@ def _portfolios(
             params.lots,
             params.capital,
             Decimal(params.max_entry_ticks),
+            r_basis="INITIAL_STOP",
+            max_bos_ticks=params.max_bos_ticks,
         ),
         pip_size=Decimal("0.01"),
         entry_atr_ticks={
@@ -716,6 +726,22 @@ def _portfolios(
     ]
 
 
+def _decision_spreads(
+    bars: list[Candle], quotes: Sequence[ObservedQuote], offset: int
+) -> dict[int, int]:
+    """Last observed bid/ask in the closing minute, never a post-close fill or scenario."""
+    result = {}
+    for bar in bars:
+        label = bar.time + PERIODS["H4"]
+        close = _stamp(label, offset)
+        index = bisect_left(quotes, close, key=lambda q: q.available_at) - 1
+        if index >= 0:
+            quote = quotes[index]
+            if close - MINUTE <= quote.available_at < close:
+                result[label] = quote.ask_ticks - quote.bid_ticks
+    return result
+
+
 def historical_study(
     root: Path,
     key: UUID,
@@ -743,12 +769,21 @@ def historical_study(
     warmup, warmup_sources = _warmup_bars(root, admitted[0]) if admitted else ([], [])
     replay_h4 = [*warmup, *execution_h4]
     boundary = execution_h4[0].time if warmup and execution_h4 else None
+    quotes: Sequence[ObservedQuote] = ()
+    spreads = {}
+    if admitted:
+        witness, digest, directory = admitted
+        quotes = _validated_quotes(witness, execution_h4, snapshots, directory, heartbeat)
+        spreads = _decision_spreads(execution_h4, quotes, witness.utc_offset_minutes)
     steps, gaps, _ = trace(
         replay_h4,
         "H4",
         rules,
         params.run_count,
         evaluation_from_label=boundary,
+        gap_policy=params.gap_policy,
+        decision_spreads=spreads,
+        smoothing=params.smoothing,
         run_variant=params.run_variant,
         geometry=params.geometry,
         trace_box_wait=True,
@@ -766,7 +801,6 @@ def historical_study(
     counts = (0, 0, 0)
     unavailable = {
         "broker_costs": "HYPOTHETICAL_EXECUTION_COSTS",
-        "equity": "SETTLED_BALANCE_ONLY_NO_MARK_TO_MARKET",
         "long_discovery": "B_REQUIRES_INDEPENDENTLY_APPROVED_ANNOTATION",
     }
     minimum_warmup = max(
@@ -788,7 +822,6 @@ def historical_study(
         unavailable["broker_costs"] = "SLIPPAGE_REMAINS_HYPOTHETICAL"
     if admitted:
         witness, digest, directory = admitted
-        quotes = _validated_quotes(witness, execution_h4, snapshots, directory, heartbeat)
         if (
             isinstance(witness, ChunkedExecutionWitness)
             and witness.selection == "REVIEWED_SUBWINDOW"
@@ -816,7 +849,9 @@ def historical_study(
         )
         sources = sorted({*sources, digest, witness.evidence_sha256, *warmup_sources})
         counts = len(witness.h1), len(witness.minutes), len(quotes)
-    else:
+    if not any(p.max_liquidation_drawdown is not None for p in portfolios):
+        unavailable["equity"] = "NO_MARKED_POSITION"
+    if not admitted:
         unavailable["execution"] = "NO_REVIEWED_UTC_AND_COMPLETE_M1_BID_ASK"
     defaults = {
         name
@@ -843,6 +878,7 @@ def historical_study(
                 "strategy": str(key),
                 "rules": rules.model_dump(),
                 "parameters": fingerprint_params,
+                "metrics_version": HISTORICAL_METRICS_VERSION,
                 "snapshots": snapshots,
                 "inputs": sources,
             },
@@ -880,6 +916,7 @@ def historical_study(
             )
         )
     return HistoricalReport(
+        metrics_version=HISTORICAL_METRICS_VERSION,
         strategy_id=key,
         parameters=params,
         rules=rules,

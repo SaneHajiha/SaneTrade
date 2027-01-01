@@ -242,6 +242,8 @@ export function HistoricalBacktestForm({ versions, busy, token, onRun }: {
       entry_window_seconds: Number(form.get("window")),
       confirmation_delay_seconds: Number(form.get("delay")),
       max_entry_ticks: Number(form.get("deviation")),
+      max_bos_ticks: form.get("bos_limit") ? Number(form.get("bos_limit")) : null,
+      gap_policy: (form.get("gap_policy") || "ignore") as HistoricalParameters["gap_policy"],
       smoothing: form.get("atr") === "wilder" ? "wilder" : "sma_tr",
       spread_basis: !datedCommission && form.get("spread_basis") === "FIXED_SCENARIO" ? "FIXED_SCENARIO" : "OBSERVED",
     })
@@ -315,6 +317,12 @@ export function HistoricalBacktestForm({ versions, busy, token, onRun }: {
       <label><input name="inside_strict" type="checkbox" defaultChecked /> کندل داخلی با مرز اکید</label>
       <label>تأخیر تأیید پژوهشی (ثانیه)<input name="delay" type="number" min={0} max={3600} defaultValue={0} required /></label>
       <label>حد مهلت ورود (ثانیه)<input name="window" type="number" min={1} max={3600} required /></label>
+      <label>رفتار شکست با شکاف قیمت<select name="gap_policy" defaultValue="ignore">
+        <option value="ignore">نادیده گرفتن شکاف · رفتار قبلی</option>
+        <option value="require_body_cross">عبور بدنه الزامی است</option>
+        <option value="count_as_bos">شمارش به‌عنوان شکست · پژوهشی</option>
+      </select></label>
+      <label>حد فاصلهٔ اجرا تا BOS (تیک، اختیاری)<input name="bos_limit" type="number" min={0} max={1000000} placeholder="بدون فیلتر اضافی" /></label>
       <label>حد انحراف ورود (تیک)<input name="deviation" type="number" min={0} max={10000} required /></label>
       {currentCoverage?.dated_commission_available && <label>
         <input type="checkbox" checked={datedCommission} onChange={event => setUseDatedCommission(event.target.checked)} />
@@ -351,6 +359,7 @@ const executionOutcomes: Record<string, string> = {
   OPEN: "موقعیت باز در پایان بازه", BUSY: "پرتفوی موقعیت باز داشت",
   AMBIGUOUS: "ترتیب اجرای حدها نامشخص", UNFILLED: "ورود انجام نشد",
   ENTRY_EXPIRED: "پایان مهلت ورود", ENTRY_INVALIDATED: "ابطال سیگنال پیش از ورود",
+  BOS_DISTANCE: "فاصلهٔ اجرا تا BOS بیش از حد یا سطح BOS ناموجود است",
   ENTRY_DEVIATION: "انحراف بیشتر از سقف ورود",
   VOLUME: "حجم نامعتبر", MARGIN: "وجه تضمین ناکافی", STOP_DISTANCE: "فاصلهٔ حد ضرر نامعتبر",
   NO_QUOTE: "مظنهٔ اجرایی موجود نبود", ATR_UNAVAILABLE: "ATR هنگام سیگنال در دسترس نبود",
@@ -496,6 +505,9 @@ export function OwnerBacktestResult({ report }: { report: Report }) {
     {historical && <p>{report.parameters.fixed_semantics === "ABSOLUTE_PRICE_V1"
       ? "حدهای ثابت بر حسب واحد قیمت XAUUSD محاسبه شده‌اند."
       : "اجرای پژوهشی قدیمی با واحد پیپ. برای مقایسهٔ قیمت مطلق اجرای جدید لازم است."}</p>}
+    {historical && <p>مبنای R خالص {report.metrics_version
+      ? "ریسک اولیهٔ ورود تا حد ضرر به دلار · نسخهٔ ۲"
+      : "سرمایهٔ حساب · گزارش قدیمی بدون تبدیل"} · ATR <bdi>{report.parameters.smoothing}</bdi> · شکاف <bdi>{report.parameters.gap_policy ?? "ignore"}</bdi></p>}
     {historical && <p>تأخیر تأیید پژوهشی {show(report.parameters.confirmation_delay_seconds ?? 0)} ثانیه</p>}
     {historical && <><HistoricalExecutionChart report={report} /><HistoricalCandidates report={report} /></>}
     {report.portfolios.length > 0 && <div className="scroll-table"><table>
@@ -511,6 +523,7 @@ export function OwnerBacktestResult({ report }: { report: Report }) {
     </table></div>}
     {report.portfolios.map(row => <details key={row.variant}><summary>دفتر معاملات <bdi>{row.variant}</bdi></summary>
       <p>میانگین حرکت مساعد {show(row.mean_mfe_ticks)} و نامساعد {show(row.mean_mae_ticks)} تیک. زمان نگهداری {show(row.mean_holding_seconds)} ثانیه.</p>
+      {historical && row.max_liquidation_drawdown != null && <p>بیشترین افت شناور {show(row.max_liquidation_drawdown)} دلار · ارزش پایانی در صورت بستن {show(row.final_liquidation_equity)} دلار، با هزینهٔ خروج سناریو</p>}
       <p>ناخالص {show(row.gross_pnl)} · نسبت برد به باخت {show(row.realized_rr)} · دنبالهٔ برد {show(row.longest_winning_streak)} · دنبالهٔ باخت {show(row.longest_losing_streak)}</p>
       <p>سرمایهٔ آغازین {show(row.initial_capital)} · ماندهٔ پس از تسویه {show(row.settled_balance)}
         {" · "}بهترین معامله {show(row.best_trade)} · بدترین معامله {show(row.worst_trade)} USD</p>
@@ -534,6 +547,7 @@ export function OwnerBacktestResult({ report }: { report: Report }) {
           <td>{show(item.stop_ticks)}</td><td>{show(item.target_ticks)}</td>
           <td>{show(item.exit_ticks)}{historical && item.exit_at && <p><bdi>{item.exit_at}</bdi></p>}</td><td>{show(item.net_cash)}</td>
           {historical && <td>{item.geometry ? <>
+            <p>خالص <bdi>{show(item.net_r)} R</bdi> · مخرج {show(report.metrics_version ? item.initial_risk_cash : report.parameters.capital)} دلار</p>
             <p>تا BOS {show(item.geometry.bos_distance_ticks)} · SL {show(item.geometry.stop_distance_ticks)} · TP {show(item.geometry.target_distance_ticks)} تیک</p>
             <p>نسبت برنامه‌ریزی‌شده {show(item.geometry.planned_reward_risk)} · تحقق‌یافته {show(item.geometry.realized_reward_risk)}</p>
             <p>تحلیلی SL/TP {show(item.geometry.raw_stop_ticks)} / {show(item.geometry.raw_target_ticks)} تیک</p>
