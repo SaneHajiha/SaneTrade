@@ -12,6 +12,7 @@ const formatPrice = new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 2 })
 
 export function HistoricalExecutionChart({ report }: { report: Report }) {
   const container = useRef<HTMLDivElement>(null)
+  const printCanvas = useRef<HTMLCanvasElement>(null)
   const [selected, select] = useState(0)
   const bars = report.chart_bars
   const trades = report.portfolios.flatMap(book =>
@@ -75,7 +76,22 @@ export function HistoricalExecutionChart({ report }: { report: Report }) {
     }
     createSeriesMarkers(candles, markers.sort((a, b) => a.time - b.time))
     chart.timeScale().fitContent()
-    return () => { theme.disconnect(); chart.remove() }
+    // The interactive chart uses several overlaid canvases. Print their composed image.
+    const snapshot = () => {
+      const target = printCanvas.current
+      if (!target || !target.closest("[data-print]")) return
+      const frame = chart.takeScreenshot()
+      target.width = frame.width
+      target.height = frame.height
+      target.getContext("2d")?.drawImage(frame, 0, 0)
+    }
+    const host = container.current
+    host.addEventListener("snapshot-chart", snapshot)
+    return () => {
+      host.removeEventListener("snapshot-chart", snapshot)
+      theme.disconnect()
+      chart.remove()
+    }
   }, [active, bars, report.parameters.run_count])
 
   if (!bars?.length) return null
@@ -88,6 +104,7 @@ export function HistoricalExecutionChart({ report }: { report: Report }) {
       )}
     </select></label>}
     <div ref={container} dir="ltr" className="historical-candle-canvas" />
+    <canvas hidden ref={printCanvas} className="historical-print-chart" aria-label="نمودار کندلی برای چاپ" />
     {active && <p>ورود <bdi>{active.entry_at}</bdi> · خروج <bdi>{active.exit_at ?? "—"}</bdi>
       {" · "}حد ضرر <bdi>{active.stop_ticks == null ? "—" : formatPrice.format(price(active.stop_ticks))}</bdi>
       {" · "}هدف <bdi>{active.target_ticks == null ? "—" : formatPrice.format(price(active.target_ticks))}</bdi></p>}
