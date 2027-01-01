@@ -10,6 +10,7 @@ type Account = Schema["Account"]
 type Roles = Record<string, Schema["RoleAccess"]["permissions"]>
 const label: Record<string, string> = { admin: "مدیر", analyst: "تحلیل‌گر", "backtest-researcher": "پژوهشگر بک‌تست", viewer: "بیننده" }
 const events: Record<string, string> = {
+  mobile_reservation_updated:"تغییر شمارهٔ در انتظار تأیید", mobile_verified:"تأیید مالکیت موبایل",
   created: "ساخت حساب", updated: "به‌روزرسانی حساب", deleted: "حذف منطقی", enrolled: "ثبت TOTP",
   login: "ورود", login_failed: "ورود ناموفق", logout: "خروج", recovery_login: "ورود با کد بازیابی",
   credentials_reset: "بازنشانی دسترسی", session_revoked: "قطع نشست", password_changed: "تغییر رمز",
@@ -104,13 +105,15 @@ export function UserManagement({ token }: { token: string }) {
         <form className="chart-fields" onSubmit={event => {
           const { data, form } = formData(event)
           void perform(async () => {
-            form.reset()
             const updated = await accountCall<Schema["Activation"]>(base, "POST", data, token)
+            form.reset()
             setActivation({ login: String(data.login), code: updated.code })
             await load()
           })
         }}>
           <label>نام نمایشی<input name="name" required maxLength={100} /></label>
+          <label>موبایل کاربر (اختیاری)<input name="mobile" type="tel" dir="ltr" inputMode="tel" maxLength={24} autoComplete="off" placeholder="09•• ••• ••••" /></label>
+          <small>شماره رزرو می‌شود. کاربر پس از فعال‌سازی دعوت‌نامه و Authenticator، در بخش امنیت مالکیت همان شماره را تأیید می‌کند. ساخت حساب پیامکی نمی‌فرستد.</small>
           <label>نام کاربری تازه<input name="login" dir="ltr" required maxLength={48} pattern="[a-z0-9._\-]{1,48}" /></label>
           <label>توضیحات<input name="description" maxLength={500} /></label>
           <label>نقش<select name="role" defaultValue="viewer">{roleOptions}</select></label>
@@ -172,18 +175,22 @@ export function UserManagement({ token }: { token: string }) {
         </table></div> : <p>{accounts.length ? "هیچ حسابی با این فیلترها پیدا نشد." : "هنوز حساب مدیریتی دیگری ثبت نشده است."}</p>}
       </section>
     </>}
-    {selected && <div key={selected.login} className="account-details">
+    {selected && <div key={JSON.stringify(selected)} className="account-details">
       <h3>جزئیات حساب <bdi>{selected.login}</bdi></h3>
       <p>{selected.enrolled ? "TOTP ثبت شده است." : "در انتظار ثبت TOTP"}</p>
       {!selected.deleted && <>
         <form className="chart-fields" onSubmit={event => {
-          const { data } = formData(event)
+          const { data,form } = formData(event)
           void perform(async () => {
-            await accountCall(path, "PUT", { ...data, enabled: data.enabled === "on",
+            await accountCall(path, "PUT", { ...data, enabled: data.enabled === "on",cancel_pending:data.cancel_pending==="on",
               recipient_id: data.recipient_id || null }, token)
+            form.reset()
             await load()
           })
         }}>
+          <label>تغییر موبایل<input type="tel" name="mobile" dir="ltr" maxLength={24} autoComplete="off" placeholder="09•• ••• ••••" /></label>
+          <small>{selected.mobile_verified?"شمارهٔ تأییدشده تا تأیید شمارهٔ تازه فعال می‌ماند.":"هنوز شماره‌ای تأیید نشده است."} برای حفظ شماره، فیلد را خالی بگذارید.</small>
+          {selected.mobile_pending_suffix && <label><input type="checkbox" name="cancel_pending" /> لغو رزرو شمارهٔ منتهی به <bdi>{selected.mobile_pending_suffix}</bdi></label>}
           <label>نام نمایشی<input name="name" required maxLength={100} defaultValue={selected.name} /></label>
           <label>توضیحات<input name="description" maxLength={500} defaultValue={selected.description} /></label>
           <label>نقش<select name="role" defaultValue={selected.role}>{roleOptions}</select></label>
