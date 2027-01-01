@@ -199,7 +199,9 @@ def _browser(url: str, folder: Path, static: Path) -> int:
                     "SANETRADE_WORKSPACE_NOTIFICATION_ID": str(notice),
                     "SANETRADE_WORKSPACE_FIXTURE_CODE": totp_value(seed, int(time()) // 30),
                 },
-                timeout=210 if spec == "route-gallery.spec.ts" else 100,
+                timeout=210
+                if spec == "route-gallery.spec.ts" or os.environ.get("SANETRADE_GRID_CHECK") == "1"
+                else 100,
                 check=False,
             ).returncode
         finally:

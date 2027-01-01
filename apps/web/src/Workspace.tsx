@@ -1,3 +1,4 @@
+import "./historicalGrid.css"
 import { PaperBook } from "./PaperBook"
 import { HistoryReplay } from "./HistoryReplay"
 import { Builder, decodeDraftRules, Tape } from "./RuleBuilder"
@@ -20,6 +21,34 @@ type Council = Schemas["CouncilResult"]
 type Signal = Schemas["SignalRecord"]
 type DraftParameters = Pick<Draft, "title" | "spread_ticks" | "fee_minor" | "atr_ticks" | "change_reason" | "rules">
 const format = new Intl.NumberFormat("fa-IR")
+function HistoricalGrid({run}: {run: Run}) {
+  const rows = run.grid_rows ?? []
+  const number = (v: string | null) => v == null ? "قابل محاسبه نیست" : new Intl.NumberFormat("fa-IR", {maximumFractionDigits: 4}).format(Number(v))
+  const reason: Record<string,string> = {SETTLED:"معاملهٔ بسته‌شده", NO_SETUP:"بدون ساختار ورود", NO_ELIGIBLE_SIGNAL:"بدون سیگنال واجد شرایط", NO_SETTLED_TRADE:"بدون معاملهٔ بسته‌شده"}
+  return <section className="history-grid" aria-label="تحلیل حساسیت تاریخی">
+    <header><strong>مقایسهٔ درون نمونه</strong><bdi dir="ltr">{run.historical_study?.start}</bdi></header>
+    <p>هزینهٔ فرضی · یک روز، بدون تأیید مالی. سه پرتفوی از یک آرشیو استفاده می‌کنند.</p>
+    {!rows.length && run.status !== "failed" && <p>هنوز ترکیبی پردازش نشده است.</p>}
+    {rows.map((row,i) => <details key={row.replay}>
+      <summary>{row.smoothing==="wilder"?"وایلدر":"میانگین ساده"} · {row.gap_policy==="ignore"?"چشم‌پوشی از شکاف":"عبور بدنه"} · {format.format(row.observations.reduce((n,b)=>n+b.settled,0))} خروج در سه پرتفوی</summary>
+      <p>{reason[row.reason] ?? row.reason} · به دلار</p>
+      <div className="hg-row">{row.observations.map(b=><article key={b.variant}>
+        <h4><bdi>{b.variant.replace("_","-")}</bdi>{run.grid_fronts?.[b.variant]?.includes(i) && <span>روی مرز پارتو</span>}</h4>
+        <dl>
+          <dt>خالص</dt><dd><bdi>{number(b.net)}</bdi></dd>
+          <dt>افت شناور</dt><dd><bdi>{number(b.drawdown)}</bdi></dd>
+          <dt>هزینه</dt><dd><bdi>{number(b.cost)}</bdi></dd>
+          <dt>بسته</dt><dd>{format.format(b.settled)}</dd>
+          <dt>باز</dt><dd>{format.format(b.open_trades)}</dd>
+        </dl>
+      </article>)}</div>
+    </details>)}
+    {run.status==="done" && <p>{Object.values(run.grid_fronts??{}).some(list=>list.length)
+      ? "مرز پارتو بر اساس بیشترین خالص و کمترین افت در همان روز است. این مقایسه توصیهٔ معاملاتی نیست."
+      : "هیچ ترکیبی با معاملهٔ بسته و دادهٔ کامل برای رتبه‌بندی وجود ندارد."}</p>}
+  </section>
+}
+
 const labels = {
   queued: "در صف", running: "در حال اجرا", cancelled: "متوقف", failed: "ناموفق", done: "پایان‌یافته",
 }
@@ -54,6 +83,11 @@ async function request<T>(token: string, url: string, payload?: object, cancella
 function SignedWorkspace({ session, preview }: { session: Session; preview:boolean }) {
   const [versions, setVersions] = useState<Version[]>([])
   const [runs, setRuns] = useState<Run[]>([])
+  const [selectedGrid, selectGrid] = useState<string|null>(null)
+  const gridReport = runs.find(r=>r.id===selectedGrid && r.sampler==="optuna_history")
+  useEffect(()=>{
+    if (selectedGrid) document.getElementById("historical-comparison")?.focus()
+  },[selectedGrid])
   const [audit, setAudit] = useState<Audit[]>([])
   const [catalog,showModels]=useState<Schemas["ModelCard"][]>([])
   const [council, setCouncil] = useState<Council[]>([])
@@ -482,12 +516,15 @@ function SignedWorkspace({ session, preview }: { session: Session; preview:boole
       <thead><tr><th scope="col">نسخه</th><th scope="col">وضعیت</th><th scope="col">پیشرفت</th><th scope="col">Fixed / ATR</th><th scope="col">کنترل</th></tr></thead>
       <tbody>{runs.map(run => <tr key={run.id}>
         <th scope="row">{versions.find(v => v.id === run.strategy_id)?.title ?? "نسخهٔ پژوهشی"}</th>
-        <td>{labels[run.status]} {run.sampler==="owner_replay" && "· سه پرتفوی مصنوعی"} {run.sampler==="historical_research" && "· تاریخچهٔ xChief"} {run.sampler==="optuna_grid" && <bdi>Optuna</bdi>} {run.sampler==="optuna_rules" && <bdi>Optuna DSL</bdi>}
+        <td>{labels[run.status]} {run.sampler==="owner_replay" && "· سه پرتفوی مصنوعی"} {run.sampler==="historical_research" && "· تاریخچهٔ xChief"} {run.sampler==="optuna_history" && "· Optuna تاریخی"} {run.sampler==="optuna_grid" && <bdi>Optuna</bdi>} {run.sampler==="optuna_rules" && <bdi>Optuna DSL</bdi>}
           {run.failure_reason && <p>{run.failure_reason === "research_chart_unconfigured" ? "دسترسی آرشیو برای Worker تنظیم نشده است." :
+            run.failure_reason === "pilot_failed" ? "اجرای مستقل Optuna در دسترس نبود. وضعیت صف را بررسی کنید." :
+            run.failure_reason === "unqualified_or_changed_window" ? "آرشیو، تاریخچهٔ مقدماتی یا شواهد مظنه برای مقایسه کافی نیست یا در حین اجرا تغییر کرده است." :
             run.failure_reason === "input_drift" ? "پارامترها یا نسخهٔ قواعد با درخواست اولیه همسان نیست." : "برای این بازه دادهٔ کافی وجود ندارد یا اعتبار آرشیو تأیید نشد."}</p>}
         </td><td><progress aria-label="پیشرفت ترکیب‌ها" max={run.candidates} value={run.position} />
           {" "}{format.format(run.position)} / {format.format(run.candidates)}</td>
-        <td><bdi>{run.best?.fixed_net_r ?? "—"} / {run.best?.atr_net_r ?? "—"}</bdi>
+        <td>{run.sampler==="optuna_history" ? <button type="button" onClick={()=>selectGrid(selectedGrid===run.id ? null : run.id)}
+          aria-expanded={selectedGrid===run.id}>{selectedGrid===run.id?"بستن مقایسه":"مقایسهٔ ترکیب‌ها"}</button> : <bdi>{run.best?.fixed_net_r ?? "—"} / {run.best?.atr_net_r ?? "—"}</bdi>}
           {run.sampler==="optuna_rules" && <p>{run.best?"ضریب منتخب در نمونه "+run.best.candidate:
             run.status==="done"?"نامزد با تسویهٔ کامل پیدا نشد":"هنوز نتیجهٔ قابل رتبه‌بندی نداریم"}</p>}
           {(run.best?.fixed || run.best?.atr) && <details>
@@ -508,6 +545,20 @@ function SignedWorkspace({ session, preview }: { session: Session; preview:boole
           <button type="button" disabled={busy} onClick={() => void mutate("/v1/workspace/runs/" + run.id + "/cancel", {})}>توقف</button>
         </>}{(run.mode === "grid" ? optimize : backtest) && (run.status === "cancelled" || run.status === "failed") &&
           <button type="button" disabled={busy} onClick={() => void mutate("/v1/workspace/runs/" + run.id + "/resume", {})}>ادامه</button>}
+          {historicalBacktest && optimize && pilotAvailability?.grid && run.status==="done" &&
+           run.sampler==="historical_research" && run.historical_study &&
+           run.historical_study.start===run.historical_study.end && run.historical_study.spread_basis==="OBSERVED" &&
+           run.historical_study.spread_ticks===0 && run.historical_study.commission_basis==="SCENARIO" &&
+           run.historical_study.fixed_semantics==="ABSOLUTE_PRICE_V1" &&
+           <details><summary>تنظیم Optuna تاریخی</summary>
+            <p>همین نسخه و روز، دو روش ATR و دو حالت شکاف (چشم‌پوشی و عبور بدنه). هزینه و حجم ثابت می‌ماند. فقط روز دارای شواهد کامل پذیرفته می‌شود.</p>
+            <button type="button" disabled={busy} onClick={()=> void mutate("/v1/workspace/runs",{
+             id:crypto.randomUUID(),mode:"grid",sampler:"optuna_history",strategy_id:run.strategy_id,
+             seed:47,candidates:4,historical_study:run.historical_study
+            })}>اجرای ۴ ترکیب تاریخی</button>
+           </details>}
+          {run.sampler==="optuna_history" && run.status==="done" &&
+            <button type="button" onClick={()=>void exportRun(run.id,"json")}>گزارش مقایسه JSON</button>}
           {run.status === "done" && run.sampler === "owner_replay" &&
             <button type="button" onClick={() => void showReport(run)}>مشاهدهٔ نتیجهٔ سه پرتفوی</button>}
           {run.status === "done" && run.sampler === "historical_research" &&
@@ -520,10 +571,11 @@ function SignedWorkspace({ session, preview }: { session: Session; preview:boole
               {!delegated && <button type="button" onClick={() => void exportRun(run.id, "html")}>گزارش قابل چاپ HTML</button>}
             </>}
           </>}
-          {run.mode === "grid" && run.position > 0 && <ResearchLandscape rules={run.sampler==="optuna_rules"} run={run.id} token={token} />}
+          {run.mode === "grid" && run.sampler!=="optuna_history" && run.position > 0 && <ResearchLandscape rules={run.sampler==="optuna_rules"} run={run.id} token={token} />}
         </td>
       </tr>)}</tbody>
     </table></div> : !loading && !failed.includes("اجراها") && <p>اجرایی در صف ثبت نشده است.</p>}</>}
+    {gridReport && <div tabIndex={-1} id="historical-comparison"><HistoricalGrid run={gridReport}/></div>}
     {reportPending && <p role="status">در حال خواندن نتیجهٔ بک‌تست…</p>}
     {reportError && <p role="alert">{reportError}</p>}
     {ownerBacktest && <OwnerBacktestResult report={ownerBacktest} />}

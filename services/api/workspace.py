@@ -30,7 +30,7 @@ from packages.strategy_core.research_rules import (
 )
 from packages.strategy_core.rule_experiment import RuleExperiment, RuleReport, run_experiment
 from packages.strategy_core.synthetic_workspace import simulate
-from services.api import optuna_pilot, paper, research_jobs
+from services.api import historical_grid, optuna_pilot, paper, research_jobs
 from services.api.archive_short_scan import (
     ArchiveShortReport,
     ArchiveShortRequest,
@@ -87,7 +87,12 @@ WRITERS = {"owner", "researcher"}
 READERS = WRITERS | {"viewer", "operator"}
 type Mode = Literal["replay", "grid"]
 type Sampler = Literal[
-    "sequential", "optuna_grid", "optuna_rules", "owner_replay", "historical_research"
+    "sequential",
+    "optuna_grid",
+    "optuna_rules",
+    "owner_replay",
+    "historical_research",
+    "optuna_history",
 ]
 MODE_READ: dict[Mode, Permission] = {"replay": "backtest", "grid": "optimization"}
 MODE_EXECUTE: dict[Mode, Permission] = {
@@ -141,6 +146,19 @@ class RunRequest(BaseModel):
         if self.sampler == "historical_research":
             if self.mode != "replay" or self.candidates != 1 or self.historical_study is None:
                 raise ValueError("Historical research requires explicit replay parameters")
+        elif self.sampler == "optuna_history":
+            study = self.historical_study
+            if (
+                self.mode != "grid"
+                or self.candidates != 4
+                or not study
+                or study.start != study.end
+                or study.spread_basis != "OBSERVED"
+                or study.spread_ticks != 0
+                or study.commission_basis != "SCENARIO"
+                or study.fixed_semantics != "ABSOLUTE_PRICE_V1"
+            ):
+                raise ValueError("Require one observed day, price units and scenario commission")
         elif self.historical_study is not None:
             raise ValueError("Unexpected historical study parameters")
         if self.sampler == "optuna_rules":
@@ -202,6 +220,8 @@ class Run(BaseModel):
     sampler: Sampler = "sequential"
     owner_study: OwnerStudy | None = None
     historical_study: HistoricalStudy | None = None
+    grid_rows: list[historical_grid.GridRow] | None = None
+    grid_fronts: dict[str, list[int]] | None = None
     failure_reason: str | None = None
     status: Literal["queued", "running", "cancelled", "failed", "done"]
     seed: int
@@ -523,9 +543,10 @@ def _runs(
               j.checkpoint->'best' AS best,
               j.checkpoint->'owner_study' AS owner_study,
               j.checkpoint->'historical_study' AS historical_study,
-              CASE WHEN j.checkpoint->>'sampler'='historical_research'
+              j.checkpoint->'grid_rows' AS grid_rows, j.checkpoint->'grid_fronts' AS grid_fronts,
+              CASE WHEN j.checkpoint->>'sampler' IN ('historical_research','optuna_history')
                 THEN j.result->>'reason' END AS failure_reason,
-              CASE WHEN j.checkpoint->>'sampler'='historical_research'
+              CASE WHEN j.checkpoint->>'sampler' IN ('historical_research','optuna_history')
                 THEN 'RESEARCH_UNVERIFIED' ELSE 'SYNTHETIC' END AS provenance,
               COALESCE(j.checkpoint->>'sampler','sequential') AS sampler
             FROM workspace_scoped_runs r JOIN research_jobs j ON j.id=r.id
@@ -570,7 +591,7 @@ def landscape(request: Request, key: UUID) -> Landscape:
     with _engine(request, READERS, {*MODE_READ.values(), *MODE_EXECUTE.values()}).connect() as conn:
         run = _find(conn, key, owner=owner)
         _engine(request, READERS, {MODE_READ[run.mode], MODE_EXECUTE[run.mode]})
-        if run.mode != "grid":
+        if run.mode != "grid" or run.sampler == "optuna_history":
             raise HTTPException(409, "landscape_requires_grid")
         series = conn.scalar(
             text("""
@@ -593,7 +614,14 @@ def runs(request: Request) -> list[Run]:
         if principal is None or principal[2] & {MODE_READ[mode], MODE_EXECUTE[mode]}
     )
     with _engine(request, READERS, {*MODE_READ.values(), *MODE_EXECUTE.values()}).connect() as conn:
-        return _runs(conn, owner=_owner(request), modes=modes)
+        items = _runs(conn, owner=_owner(request), modes=modes)
+        can_grid = (
+            {"optimization_execute", "historical_research_execute", "backtest_execute"}
+            <= principal[2]
+            if principal
+            else getattr(request.state, "verified_role", None) == "owner"
+        )
+        return [r for r in items if r.sampler != "optuna_history" or can_grid]
 
 
 def _pilot_enabled(request: Request) -> bool:
@@ -698,6 +726,16 @@ def run_report(
         _engine(request, READERS, {MODE_READ[result.mode], MODE_EXECUTE[result.mode]})
         if result.sampler == "owner_replay" and result.status == "done":
             return _owner_download(key, kind, _owner_report(conn, key))
+        if result.sampler == "optuna_history":
+            _require_historical_research(request)
+            _engine(request, WRITERS, {"optimization_execute"})
+            if kind != "json" or result.status != "done":
+                raise HTTPException(409, "run_result_unavailable")
+            return Response(
+                result.model_dump_json(),
+                media_type="application/json",
+                headers={"Cache-Control": "no-store"},
+            )
         if result.sampler == "historical_research":
             _require_historical_research(request)
             if result.status != "done":
@@ -1043,7 +1081,7 @@ def submit_run(request: Request, run: RunRequest) -> Run:
     if owner is not None:
         run = run.model_copy(update={"id": uuid5(NAMESPACE_URL, f"workspace:{owner}:{run.id}")})
     engine = _engine(request, WRITERS, {MODE_EXECUTE[run.mode]})
-    if run.sampler == "historical_research":
+    if run.sampler in ("historical_research", "optuna_history"):
         _require_historical_research(request)
         study = run.historical_study
         if owner is not None and study and study.commission_basis != "SCENARIO":
@@ -1085,15 +1123,19 @@ def submit_run(request: Request, run: RunRequest) -> Run:
         if spec is None:
             raise HTTPException(404, "strategy_missing")
         saved_rules = Draft.model_validate(spec).rules
-        if run.sampler == "historical_research":
+        if run.sampler in ("historical_research", "optuna_history"):
             if saved_rules is None:
                 raise HTTPException(409, "research_rules_missing")
             rule_hash = _historical_identity(
                 run.id, run.strategy_id, saved_rules, run.historical_study
             )
+            if run.sampler == "optuna_history":
+                rule_hash = _history_grid_hash(rule_hash, run.seed)
         elif saved_rules is not None and not rule_hash:
             raise HTTPException(409, "rule_draft_requires_policy_runner")
-        if run.sampler in ("optuna_grid", "optuna_rules") and not _pilot_enabled(request):
+        if run.sampler in ("optuna_grid", "optuna_rules", "optuna_history") and not _pilot_enabled(
+            request
+        ):
             raise HTTPException(503, "pilot_unavailable")
         queued = conn.execute(
             text("""
@@ -1169,13 +1211,15 @@ def _process(
     with engine.begin() as conn:
         run = _find(conn, key, owner=owner)
         lease = research_jobs.claim(
-            conn, 180 if run.sampler == "historical_research" else 30, job_id=key
+            conn,
+            180 if run.sampler in ("historical_research", "optuna_history") else 30,
+            job_id=key,
         )
         if lease is None:
             raise HTTPException(409, "run_not_available")
     if run.sampler == "owner_replay":
         return _process_owner_study(engine, run, lease, owner=owner)
-    if run.sampler == "historical_research":
+    if run.sampler in ("historical_research", "optuna_history"):
         return _process_historical_study(engine, run, lease, chart_root, owner=owner)
     with engine.connect() as conn:
         draft = Draft.model_validate(
@@ -1339,6 +1383,96 @@ def _historical_identity(
     ).hexdigest()
 
 
+def _history_grid_hash(base: str, seed: int) -> str:
+    return hashlib.sha256(f"optuna-history-v1:{seed}:{base}".encode()).hexdigest()
+
+
+def _history_step(
+    engine: Engine,
+    run: Run,
+    lease: research_jobs.ResearchLease,
+    root: Path | None,
+    rules: ResearchRules | None,
+    owner: str | None,
+) -> Run:
+    params = run.historical_study
+    rows = run.grid_rows or []
+    renewed = monotonic()
+
+    def renew() -> None:
+        nonlocal renewed
+        if monotonic() - renewed >= 5:
+            with engine.begin() as conn:
+                if not research_jobs.checkpoint(
+                    conn, lease, lease.position, lease.checkpoint, lease_seconds=180
+                ):
+                    raise HTTPException(409, "run_lease_expired")
+            renewed = monotonic()
+
+    reason = "input_drift"
+    try:
+        if (
+            not root
+            or not params
+            or not rules
+            or lease.position != len(rows)
+            or not 0 <= len(rows) < 4
+            or lease.input_sha256
+            != _history_grid_hash(
+                _historical_identity(run.id, run.strategy_id, rules, params), run.seed
+            )
+        ):
+            raise ValueError("Invalid history checkpoint")
+        reason = "pilot_failed"
+        choice = historical_grid.plan(run.seed, rows).choices[lease.position]
+        reason = "unqualified_or_changed_window"
+        report = historical_study(
+            root,
+            run.strategy_id,
+            rules,
+            historical_grid.parameters(params, choice),
+            heartbeat=renew,
+        )
+        rows = [*rows, historical_grid.observe(report, rows)]
+        reason = "pilot_failed"
+        payload = {**lease.checkpoint, "grid_rows": [row.model_dump(mode="json") for row in rows]}
+        if len(rows) == 4:
+            payload["grid_fronts"] = historical_grid.plan(run.seed, rows).fronts
+    except (ValueError, OSError, subprocess.SubprocessError):
+        with engine.begin() as conn:
+            if not research_jobs.finish(conn, lease, {"reason": reason}, "failed"):
+                raise HTTPException(409, "run_lease_expired") from None
+            append_event(
+                conn, "workspace.run.history_grid_failed", {"id": str(run.id), "reason": reason}
+            )
+            return _find(conn, run.id, owner=owner)
+    with engine.begin() as conn:
+        if not research_jobs.checkpoint(conn, lease, len(rows), payload, lease_seconds=30):
+            raise HTTPException(409, "run_lease_expired")
+        if len(rows) == 4:
+            if not research_jobs.finish(conn, lease, payload, "done"):
+                raise HTTPException(409, "run_lease_expired")
+        else:
+            conn.execute(
+                text(
+                    "UPDATE research_jobs SET status='queued',lease=NULL,lease_until=NULL "
+                    "WHERE id=:id AND lease=:lease"
+                ),
+                {"id": run.id, "lease": lease.lease_id},
+            )
+        append_event(
+            conn,
+            "workspace.run.history_grid",
+            {
+                "id": str(run.id),
+                "position": len(rows),
+                "source_sha256": rows[-1].source,
+                "input_sha256": lease.input_sha256,
+            },
+        )
+        return _find(conn, run.id, owner=owner)
+
+
 def _process_historical_study(
     engine: Engine,
     run: Run,
@@ -1356,6 +1490,8 @@ def _process_historical_study(
             {"id": run.strategy_id, "owner": owner},
         )
     rules = Draft.model_validate(draft).rules if draft else None
+    if run.sampler == "optuna_history":
+        return _history_step(engine, run, lease, chart_root, rules, owner)
     params = run.historical_study
     report = None
     reason = "input_drift"
@@ -1474,8 +1610,10 @@ def act(
         with engine.connect() as conn:
             run = _find(conn, key, owner=owner)
         _engine(request, WRITERS, {MODE_EXECUTE[run.mode]})
-        if run.sampler == "historical_research":
+        if run.sampler in ("historical_research", "optuna_history"):
             _require_historical_research(request)
+        if run.sampler == "optuna_history" and action != "cancel" and not _pilot_enabled(request):
+            raise HTTPException(503, "pilot_unavailable")
         if run.sampler == "optuna_rules" and action != "cancel":
             _engine(request, WRITERS, {"backtest_execute"})
         if action == "process":

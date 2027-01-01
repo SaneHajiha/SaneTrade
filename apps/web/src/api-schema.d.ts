@@ -2260,6 +2260,45 @@ export interface components {
         GapPolicy: "count_as_bos" | "require_body_cross" | "ignore";
         /** @enum {string} */
         Geometry: "G1" | "G2" | "G2b" | "G3";
+        /** GridObservation */
+        GridObservation: {
+            /** Cost */
+            cost: string | null;
+            /** Drawdown */
+            drawdown: string | null;
+            /** Net */
+            net: string | null;
+            /** Open Trades */
+            open_trades: number;
+            /** Settled */
+            settled: number;
+            /**
+             * Variant
+             * @enum {string}
+             */
+            variant: "FIXED" | "ATR_A" | "ATR_B";
+        };
+        /** GridRow */
+        GridRow: {
+            /**
+             * Gap Policy
+             * @enum {string}
+             */
+            gap_policy: "ignore" | "require_body_cross";
+            /** Observations */
+            observations: components["schemas"]["GridObservation"][];
+            /** Reason */
+            reason: string;
+            /** Replay */
+            replay: string;
+            /**
+             * Smoothing
+             * @enum {string}
+             */
+            smoothing: "sma_tr" | "wilder";
+            /** Source */
+            source: string;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -4277,6 +4316,12 @@ export interface components {
             candidates: number;
             /** Failure Reason */
             failure_reason?: string | null;
+            /** Grid Fronts */
+            grid_fronts?: {
+                [key: string]: number[];
+            } | null;
+            /** Grid Rows */
+            grid_rows?: components["schemas"]["GridRow"][] | null;
             historical_study?: components["schemas"]["HistoricalStudy-Output"] | null;
             /**
              * Id
@@ -4340,7 +4385,7 @@ export interface components {
             strategy_id: string;
         };
         /** @enum {string} */
-        Sampler: "sequential" | "optuna_grid" | "optuna_rules" | "owner_replay" | "historical_research";
+        Sampler: "sequential" | "optuna_grid" | "optuna_rules" | "owner_replay" | "historical_research" | "optuna_history";
         /** @enum {string} */
         ScenarioName: "low" | "base" | "high";
         /** Score */

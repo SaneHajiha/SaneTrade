@@ -1,4 +1,4 @@
-"""Bounded isolated Optuna GridSampler over the synthetic workspace objective."""
+"""Bounded isolated Optuna GridSampler for synthetic and historical diagnostics."""
 
 import json
 import sys
@@ -15,10 +15,44 @@ def objectives(fixed, atr):
     return None if fixed is None or atr is None else (float(fixed), float(atr))
 
 
+def history_grid(plan):
+    history = plan["history"]
+    if len(history) > 4 or plan["end"] != 4:
+        raise ValueError("Invalid historical grid size")
+    space = {"smoothing": ["sma_tr", "wilder"], "gap_policy": ["ignore", "require_body_cross"]}
+    choices = []
+    fronts = {}
+    for book in ("FIXED", "ATR_A", "ATR_B"):
+        sampler = optuna.samplers.GridSampler(space, seed=plan["seed"])
+        study = optuna.create_study(sampler=sampler, directions=["maximize", "minimize"])
+
+        def score(trial, variant=book):
+            choice = {key: trial.suggest_categorical(key, values) for key, values in space.items()}
+            if variant == "FIXED":
+                choices.append(choice)
+            if choice != choices[trial.number]:
+                raise ValueError("Sampler mismatch")
+            if trial.number >= len(history):
+                raise optuna.TrialPruned()
+            row = history[trial.number]
+            if any(row[key] != value for key, value in choice.items()):
+                raise ValueError("Checkpoint mismatch")
+            pair = row["objectives"][variant]
+            if pair is None:
+                raise optuna.TrialPruned()
+            return float(pair[0]), float(pair[1])
+
+        study.optimize(score, n_trials=4, n_jobs=1)
+        fronts[book] = [trial.number for trial in study.best_trials]
+    return {"choices": choices, "fronts": fronts}
+
+
 def section(plan):
     if optuna.__version__ != "4.9.0":
         raise RuntimeError("ADR-017 requires the locked optional runtime")
     optuna.logging.set_verbosity(optuna.logging.ERROR)
+    if plan.get("sampler") == "optuna_history":
+        return history_grid(plan)
     history = plan["history"]
     end = plan["end"]
     if not 0 <= len(history) < end <= min(100, len(history) + 25):

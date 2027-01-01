@@ -2329,6 +2329,122 @@
         ],
         "type": "string"
       },
+      "GridObservation": {
+        "properties": {
+          "cost": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost"
+          },
+          "drawdown": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Drawdown"
+          },
+          "net": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net"
+          },
+          "open_trades": {
+            "minimum": 0.0,
+            "title": "Open Trades",
+            "type": "integer"
+          },
+          "settled": {
+            "minimum": 0.0,
+            "title": "Settled",
+            "type": "integer"
+          },
+          "variant": {
+            "enum": [
+              "FIXED",
+              "ATR_A",
+              "ATR_B"
+            ],
+            "title": "Variant",
+            "type": "string"
+          }
+        },
+        "required": [
+          "variant",
+          "settled",
+          "net",
+          "drawdown",
+          "cost",
+          "open_trades"
+        ],
+        "title": "GridObservation",
+        "type": "object"
+      },
+      "GridRow": {
+        "additionalProperties": false,
+        "properties": {
+          "gap_policy": {
+            "enum": [
+              "ignore",
+              "require_body_cross"
+            ],
+            "title": "Gap Policy",
+            "type": "string"
+          },
+          "observations": {
+            "items": {
+              "$ref": "#/components/schemas/GridObservation"
+            },
+            "title": "Observations",
+            "type": "array"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "replay": {
+            "title": "Replay",
+            "type": "string"
+          },
+          "smoothing": {
+            "enum": [
+              "sma_tr",
+              "wilder"
+            ],
+            "title": "Smoothing",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "smoothing",
+          "gap_policy",
+          "source",
+          "replay",
+          "reason",
+          "observations"
+        ],
+        "title": "GridRow",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -7626,6 +7742,37 @@
             ],
             "title": "Failure Reason"
           },
+          "grid_fronts": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "items": {
+                    "type": "integer"
+                  },
+                  "type": "array"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grid Fronts"
+          },
+          "grid_rows": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/GridRow"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grid Rows"
+          },
           "historical_study": {
             "anyOf": [
               {
@@ -7794,7 +7941,8 @@
           "optuna_grid",
           "optuna_rules",
           "owner_replay",
-          "historical_research"
+          "historical_research",
+          "optuna_history"
         ],
         "type": "string"
       },
