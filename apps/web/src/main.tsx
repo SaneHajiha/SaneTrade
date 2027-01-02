@@ -181,7 +181,7 @@ function App() {
         <h2>طلای جهانی <bdi>XAUUSD.p</bdi></h2>
         <div className="market-actions">
           <a href="#price-chart"><Icon name="chart"/>نمودار و بازپخش</a>
-          <a href="#workspace/runs"><Icon name="test"/>بک‌تست</a>
+          <a href="#workspace/studio"><Icon name="test"/>استودیوی بک‌تست</a>
         </div>
       </div>
     </section>}

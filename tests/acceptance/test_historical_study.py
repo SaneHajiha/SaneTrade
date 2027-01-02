@@ -28,6 +28,7 @@ from services.api.historical_study import (
 )
 from services.api.history_replay import HistoricalStep, trace
 from services.api.owner_chart import Candle
+from services.api.studio import preview_structure
 from services.api.workspace import _owner_download
 from tools.pack_quote_chunks import pack
 
@@ -487,3 +488,53 @@ def test_explicit_chunked_subwindow_keeps_results_inside_reviewed_quotes(tmp_pat
     )
     with pytest.raises(ValueError, match="reviewed native H4 archive"):
         historical_study(tmp_path, uuid4(), RULES, PARAMS)
+
+
+def archive(root: Path, count: int) -> None:
+    path = root / "xchief-h4-native/XAUUSD.p/H4/2026-03-05"
+    path.mkdir(parents=True)
+    data = json.dumps(
+        dict(
+            provenance="XCHIEF_NATIVE_H4",
+            symbol="XAUUSD.p",
+            time_basis="UNVERIFIED_DST",
+            input_sha256=["a" * 64],
+            quality="BROKER_H4_UNVERIFIED_DST",
+            candles=[
+                dict(
+                    time=int(START.timestamp()) + 14400 * i,
+                    open=3400 + i,
+                    high=3402 + i,
+                    low=3399 + i,
+                    close=3401 + i,
+                )
+                for i in range(count)
+            ],
+        )
+    ).encode()
+    (path / (hashlib.sha256(data).hexdigest() + ".json")).write_bytes(data)
+
+
+def test_preview_causal_and_consistent(tmp_path: Path) -> None:
+    with pytest.raises(FileNotFoundError):
+        preview_structure(tmp_path, RULES, PARAMS)
+    archive(tmp_path / "short", 4)
+    archive(tmp_path / "extended", 6)
+    p = PARAMS.model_copy(update={"run_count": 3})
+    prefix = preview_structure(tmp_path / "short", RULES, p)
+    full = preview_structure(tmp_path / "extended", RULES, p)
+    assert len(full.frames) == 5
+    assert prefix.frames == full.frames[:3]
+    assert full.clock == "UNVERIFIED_DST" and full.scope == "STRUCTURE_ONLY"
+    report = historical_study(tmp_path / "extended", uuid4(), RULES, p)
+    assert not report.portfolios
+    for frame, bar in zip(full.frames, report.chart_bars[:-1], strict=True):
+        assert frame.confirmed_label == bar.time + 14400
+        assert frame.events == bar.events
+        assert frame.candle == (bar.open_ticks, bar.high_ticks, bar.low_ticks, bar.close_ticks)
+        assert (frame.box[:2] if frame.box else (None, None)) == (
+            bar.box_lower_ticks,
+            bar.box_upper_ticks,
+        )
+    other = preview_structure(tmp_path / "extended", RULES, PARAMS)
+    assert [f.events for f in full.frames] != [f.events for f in other.frames]

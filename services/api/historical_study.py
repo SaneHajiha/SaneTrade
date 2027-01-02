@@ -30,7 +30,7 @@ from packages.strategy_core.owner_research_signals import (
 )
 from packages.strategy_core.research_rules import ResearchRules, StrictModel, TickCount
 from packages.strategy_core.signals import FIXED_STOP_PRICE_V1, FIXED_TARGET_PRICE_V1, Signal
-from packages.strategy_core.structure import GapPolicy
+from packages.strategy_core.structure import GapPolicy, StructureState
 from services.api.data_center import research_range
 from services.api.history_replay import HistoricalStep, collect, price, trace
 from services.api.owner_chart import PERIODS, Candle
@@ -742,6 +742,35 @@ def _decision_spreads(
     return result
 
 
+def structure_trace(
+    replay_h4: list[Candle],
+    rules: ResearchRules,
+    params: HistoricalStudy,
+    boundary: int | None,
+    spreads: dict[int, int],
+    observe: Callable[[StructureState, Decimal | None], None] | None = None,
+) -> tuple[list[HistoricalStep], int, int]:
+    """The preview and execution worker use the same causal structure and rule settings."""
+    return trace(
+        replay_h4,
+        "H4",
+        rules,
+        params.run_count,
+        evaluation_from_label=boundary,
+        gap_policy=params.gap_policy,
+        decision_spreads=spreads,
+        smoothing=params.smoothing,
+        observe=observe,
+        run_variant=params.run_variant,
+        geometry=params.geometry,
+        trace_box_wait=True,
+        run_max_span=params.run_max_span,
+        inside_ref=params.inside_ref,
+        inside_strict=params.inside_strict,
+        doji_body_ratio=params.doji_body_ratio,
+    )
+
+
 def historical_study(
     root: Path,
     key: UUID,
@@ -775,23 +804,7 @@ def historical_study(
         witness, digest, directory = admitted
         quotes = _validated_quotes(witness, execution_h4, snapshots, directory, heartbeat)
         spreads = _decision_spreads(execution_h4, quotes, witness.utc_offset_minutes)
-    steps, gaps, _ = trace(
-        replay_h4,
-        "H4",
-        rules,
-        params.run_count,
-        evaluation_from_label=boundary,
-        gap_policy=params.gap_policy,
-        decision_spreads=spreads,
-        smoothing=params.smoothing,
-        run_variant=params.run_variant,
-        geometry=params.geometry,
-        trace_box_wait=True,
-        run_max_span=params.run_max_span,
-        inside_ref=params.inside_ref,
-        inside_strict=params.inside_strict,
-        doji_body_ratio=params.doji_body_ratio,
-    )
+    steps, gaps, _ = structure_trace(replay_h4, rules, params, boundary, spreads)
     evaluation_steps = [row for row in steps if boundary is None or row.close_label_s > boundary]
     execution_window = None
     commission = None

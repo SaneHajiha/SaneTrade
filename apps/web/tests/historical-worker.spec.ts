@@ -94,6 +94,40 @@ test("qualified native execution shows the chart and validates the portfolio rep
 })
 
 async function checkStudy(page:import("@playwright/test").Page,headers:Record<string,string>){
+  await page.locator('[data-page="workspace"]').click()
+  const lab = page.getByRole("region", {name: "فضای اجرای پژوهش"})
+  await lab.getByRole("button", {name: "بک‌تست و بهینه‌سازی"}).click()
+  const form = lab.getByRole("region", {name: "بک‌تست تاریخچهٔ xChief"})
+  if (process.env.SANETRADE_STUDIO==="1") {
+    test.setTimeout(240000)
+    await expect(lab.getByRole("link",{name:/ساخت نسخهٔ دارای قواعد/})).toBeVisible()
+    await form.getByRole("button",{name:"ثبت بک‌تست تاریخی"}).click()
+    await expect(form.getByRole("alert")).toBeVisible()
+    const preview=page.waitForResponse(item=>item.url().endsWith("/studio")&&item.request().method()==="POST")
+    await lab.getByRole("button",{name:"کپی قالب و شروع نمونهٔ تاریخی"}).click()
+    const traced=await preview
+    expect(traced.status()).toBe(200)
+    const trace=await traced.json()
+    expect(trace.frames.length).toBeGreaterThan(1)
+    expect(trace.scope).toBe("STRUCTURE_ONLY")
+    await expect(form.getByLabel("شروع تاریخچه")).toHaveValue(qualifiedWindow!)
+    await expect(form.getByLabel("فاصلهٔ حد ضرر ثابت")).toHaveValue("20")
+    await expect(form.getByLabel("فاصلهٔ حد سود فروش ثابت")).toHaveValue("40")
+    await expect(form.locator(".st-chart canvas").first()).toBeVisible()
+    const slider=form.getByLabel("آخرین کندل قابل مشاهده")
+    await form.getByRole("button",{name:"قبلی",exact:true}).click()
+    await expect(slider).toHaveValue(String(trace.frames.length-1))
+    await form.getByRole("button",{name:"بعدی",exact:true}).click()
+    for (const width of [1440,820,390]) {
+      await page.setViewportSize({width,height:1024})
+      for(const theme of ["light","dark"]){
+        await page.evaluate(t=>{document.documentElement.dataset.theme=t},theme)
+        await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true)
+        if(process.env.SANETRADE_SCREEN_DIR) await form.screenshot({path:process.env.SANETRADE_SCREEN_DIR+"/studio-"+theme+"-"+width+".png",animations:"disabled"})
+      }
+    }
+    await page.setViewportSize({width:1440,height:950})
+  } else {
   const strategy = await page.request.post(server + "/v1/workspace/strategies", {
     headers,
     data: {title: "آزمون بومی پژوهشی", spread_ticks: 0, fee_minor: 0, atr_ticks: 4, rules: {
@@ -103,10 +137,7 @@ async function checkStudy(page:import("@playwright/test").Page,headers:Record<st
     }},
   })
   expect(strategy.status()).toBe(201)
-  await page.locator('[data-page="workspace"]').click()
-  const lab = page.getByRole("region", {name: "فضای اجرای پژوهش"})
-  await lab.getByRole("button", {name: "بک‌تست و بهینه‌سازی"}).click()
-  const form = lab.getByRole("region", {name: "بک‌تست تاریخچهٔ xChief"})
+  await lab.getByRole("button",{name:"به‌روزرسانی فهرست"}).click()
   for (const [label, value] of [
     ["شروع تاریخچه", qualifiedWindow!], ["پایان تاریخچه", qualifiedWindow!],
     ["سرمایهٔ پژوهشی USD", "1000"], ["تعداد کندل حرکت H4", "5"],
@@ -115,6 +146,7 @@ async function checkStudy(page:import("@playwright/test").Page,headers:Record<st
     await form.getByLabel(label).fill(value)
   }
   await form.getByRole("button", {name: "سناریوی پژوهشی xPRIME · ۳ دلار هر سمت"}).click()
+  }
   await form.getByRole("button", {name: "ثبت بک‌تست تاریخی"}).click()
   const open = lab.getByRole("button", {name: "مشاهدهٔ نتیجهٔ تاریخی"})
   await expect(open).toBeVisible({timeout: 26000})

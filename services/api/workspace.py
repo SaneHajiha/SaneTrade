@@ -55,6 +55,7 @@ from services.api.owner_study import OwnerStudy, OwnerStudyReport, execute_owner
 from services.api.report_html import printable_report
 from services.api.report_xlsx import SPEC, Cell, Sheet, workbook
 from services.api.settings import Settings
+from services.api.studio import StructurePreview, preview_structure
 from services.api.web_workshop import (
     FILES as WORKSHOP_FILES,
 )
@@ -467,6 +468,21 @@ def evaluate_strategy(
 def replay_strategy(request: Request, key: UUID, tape: RuleTape) -> RuleTapeResult:
     _engine(request, WRITERS, {"backtest_execute"})
     return replay_rules(_read_rules(request, key), tape)
+
+
+@router.post("/strategies/{key}/studio", response_model=StructurePreview)
+def studio_preview(request: Request, key: UUID, body: HistoricalStudy) -> StructurePreview:
+    _require_historical_research(request)
+    rules = _read_rules(request, key)
+    root: Path | None = request.app.state.settings.owner_research_chart_root
+    if root is None:
+        raise HTTPException(503, "historical_archive_unavailable")
+    try:
+        return preview_structure(root, rules, body)
+    except FileNotFoundError:
+        raise HTTPException(404, "no_h4_data") from None
+    except (ValueError, OSError):
+        raise HTTPException(422, "unqualified_preview") from None
 
 
 @router.post("/strategies/{key}/history", response_model=HistoryReport)
