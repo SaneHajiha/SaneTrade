@@ -127,6 +127,20 @@ async function checkStudy(page:import("@playwright/test").Page,headers:Record<st
       }
     }
     await page.setViewportSize({width:1440,height:950})
+    await form.locator(".st-controls summary").click()
+    const factor=form.locator('input[name="target_atr"]')
+    await factor.fill("2.1")
+    await form.getByRole("button",{name:"واگرد",exact:true}).click()
+    await expect(factor).toHaveValue("2")
+    await form.getByRole("button",{name:"ازنو",exact:true}).click()
+    await expect(factor).toHaveValue("2.1")
+    await form.locator('input[name="end_hour"]').fill("1")
+    await form.locator('input[name="start_hour"]').fill("1")
+    await form.getByRole("button",{name:"ثبت بک‌تست تاریخی"}).click()
+    await expect(form.getByText(/برای فیلتر ساعت/)).toBeVisible()
+    await form.getByRole("button",{name:"بازنشانی این بخش"}).click()
+    await form.locator('input[name="daily_count"]').fill("3")
+    await form.locator(".st-controls summary").click()
   } else {
   const strategy = await page.request.post(server + "/v1/workspace/strategies", {
     headers,
@@ -172,6 +186,14 @@ async function checkStudy(page:import("@playwright/test").Page,headers:Record<st
     return
   }
   await expect(trades.locator("option")).toHaveCount(3)
+  if(process.env.SANETRADE_STUDIO==="1"){
+    await lab.locator("button.st-trade-link").nth(1).click()
+    await expect(trades).toHaveValue("1")
+    await chart.getByRole("button",{name:"کل بازه",exact:true}).click()
+    await chart.getByRole("button",{name:"حدود",exact:true}).click()
+    await expect(chart.getByRole("button",{name:"حدود",exact:true})).toHaveAttribute("aria-pressed","false")
+    await chart.getByRole("button",{name:"حدود",exact:true}).click()
+  }
   await trades.selectOption("2")
   await expect(chart.getByText("حد ضرر", {exact: false})).toBeVisible()
   const gallery = process.env.SANETRADE_SCREEN_DIR
@@ -203,6 +225,7 @@ async function checkStudy(page:import("@playwright/test").Page,headers:Record<st
     await downloadButton.click()
     const result=JSON.parse(await readFile(await (await download).path(),"utf8"))
     expect(result.id).toBe(grid.id)
+    if(process.env.SANETRADE_STUDIO==="1")expect(grid.historical_study.controls.daily_count).toBe(3)
     expect(result.grid_rows).toHaveLength(4)
     expect(new Set(result.grid_rows.map((r:{source:string})=>r.source)).size).toBe(1)
     expect(new Set(result.grid_rows.map((r:{replay:string})=>r.replay)).size).toBe(4)

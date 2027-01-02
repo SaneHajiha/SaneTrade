@@ -141,6 +141,62 @@ def test_synthetic_historical_adapter_produces_three_distinct_exits_and_charges_
         ObservedQuote(AT + timedelta(minutes=3), 340785, 340800),
         ObservedQuote(AT + timedelta(minutes=4), 340985, 341000),
     )
+
+    def apply(**changes):
+        settings = HistoricalStudy.model_validate(
+            {**PARAMS.model_dump(), "fixed_semantics": "ABSOLUTE_PRICE_V1", "controls": changes}
+        )
+        return [b.trades[0] for b in _portfolios(settings, witness, bars, [], [signal], quotes)]
+
+    base = apply()
+    assert [t.stop_ticks for t in apply(stop_atr="1.25")] == [
+        base[0].stop_ticks,
+        base[1].stop_ticks + 250,
+        base[2].stop_ticks + 250,
+    ]
+    assert [t.target_ticks for t in apply(target_atr="1.5")] == [
+        base[0].target_ticks,
+        base[1].target_ticks + 500,
+        base[2].target_ticks + 500,
+    ]
+    assert [t.rejection for t in apply(atr_period=15)] == [
+        None,
+        "ATR_UNAVAILABLE",
+        "ATR_UNAVAILABLE",
+    ]
+    for fields, reason in [
+        ({"side": "LONG"}, "SIDE_FILTER"),
+        ({"spread_limit": 14}, "SPREAD_LIMIT"),
+        ({"start_hour": 13}, "HOUR_FILTER"),
+        ({"end_hour": 12}, "HOUR_FILTER"),
+        ({"initial_risk_cap": "0.10"}, "RISK_CAP"),
+    ]:
+        assert [t.rejection for t in apply(**fields)] == [reason] * 3
+    assert apply(side="SHORT", spread_limit=15, start_hour=12, end_hour=13) == base
+    with pytest.raises(ValueError):
+        apply(start_hour=12, end_hour=12)
+    with pytest.raises(ValueError):
+        apply(ignore_data_quality=True)
+
+    again = Signal(
+        "synthetic-second",
+        AT + timedelta(minutes=4, seconds=2),
+        "SHORT",
+        1,
+        "trend",
+        Decimal(339800),
+        Decimal(340500),
+        Decimal(340000),
+    )
+    more = (*quotes, ObservedQuote(AT + timedelta(minutes=4, seconds=3), 339800, 339815))
+    for options, reason in [({"daily_count": 1}, "DAY_CAP"), ({"cooldown": 10}, "SL_COOLDOWN")]:
+        cfg = HistoricalStudy.model_validate(
+            {**PARAMS.model_dump(), "fixed_semantics": "ABSOLUTE_PRICE_V1", "controls": options}
+        )
+        out = _portfolios(cfg, witness, bars, [], [signal, again], more)
+        assert [b.trades[1].rejection for b in out[1:]] == [reason, reason]
+        assert out[0].trades[1].reason == "BUSY"
+
     books = _portfolios(PARAMS, witness, bars, [], [signal], quotes)
     trades = [book.trades[0] for book in books]
     assert [row.reason for row in trades] == ["TARGET", "STOP", "STOP"]
@@ -538,3 +594,35 @@ def test_preview_causal_and_consistent(tmp_path: Path) -> None:
         )
     other = preview_structure(tmp_path / "extended", RULES, PARAMS)
     assert [f.events for f in full.frames] != [f.events for f in other.frames]
+
+
+def test_synthetic_studio_box_rules_have_causal_effect():
+    from services.api.historical_study import structure_trace
+
+    bars = [
+        Candle(
+            time=1800000000 + 14400 * i, open=3400 + i, high=3402 + i, low=3399 + i, close=3401 + i
+        )
+        for i in range(10)
+    ]
+    bars[5] = Candle(time=bars[5].time, open=3405, high=3406, low=3399, close=3404)
+
+    def simulate(**settings):
+        p = HistoricalStudy.model_validate(
+            {
+                **PARAMS.model_dump(),
+                "run_count": 3,
+                "fixed_semantics": "ABSOLUTE_PRICE_V1",
+                "controls": {"atr_period": 2, **settings},
+            }
+        )
+        return [s.events for s in structure_trace(bars, RULES, p, None, {})[0]]
+
+    reference = simulate()
+    assert "BOX_CREATED" in reference[4] and "MITIGATION" in reference[5]
+    assert "MITIGATION" not in simulate(mitigation="close")[5]
+    assert "BOX_EXPIRED" in simulate(box_age=1)[6] and "BOX_EXPIRED" not in reference[6]
+    for filtered in [simulate(min_height="50"), simulate(max_height="0.1")]:
+        assert "BOX_CREATED" not in filtered[4]
+    with pytest.raises(ValueError):
+        simulate(min_height="2", max_height="1")

@@ -135,6 +135,7 @@ def closed_h4_atr_at(
     candles: tuple[ClosedCandle, ...],
     cutoffs: tuple[datetime, ...],
     *,
+    period: int = 14,
     smoothing: Literal["sma_tr", "wilder"],
 ) -> tuple[Decimal | None, ...]:
     """Evaluate the causal ATR prefix at each decision, in input price units."""
@@ -146,7 +147,7 @@ def closed_h4_atr_at(
     availability = tuple(bar.times.available_at for bar in candles)
     series = atr_series(
         (c.prices for c in candles),
-        period=14,
+        period=period,
         smoothing=smoothing,
     )
     with_empty_prefix = (None, *series)

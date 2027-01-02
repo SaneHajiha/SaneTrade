@@ -17,7 +17,12 @@ from pydantic import AwareDatetime, Field, TypeAdapter, model_validator
 
 from packages.data.timebase import EventTimes, utc
 from packages.strategy_core.atr import ClosedRange
-from packages.strategy_core.backtest import ResearchAccount, RolloverEvent, tick_backtest
+from packages.strategy_core.backtest import (
+    ResearchAccount,
+    RolloverEvent,
+    StudyLimits,
+    tick_backtest,
+)
 from packages.strategy_core.costs import ObservedQuote, Rollover, Scenario
 from packages.strategy_core.geometry import Geometry
 from packages.strategy_core.owner_portfolios import VARIANTS
@@ -50,7 +55,50 @@ type CandidateStatus = Literal[
 ]
 
 
+class ResearchControls(StrictModel):
+    version: Literal["STUDIO_1"] = "STUDIO_1"
+    mitigation: Literal["wick", "touch", "close"] = "wick"
+    box_age: int | None = Field(default=None, ge=1, le=500, strict=True)
+    min_height: Decimal | None = Field(default=None, ge=0, le=100, decimal_places=2)
+    max_height: Decimal | None = Field(default=None, ge=0, le=100, decimal_places=2)
+    atr_period: int = Field(default=14, strict=True, ge=2, le=100)
+    stop_atr: Decimal = Field(default=Decimal(1), ge=0.1, le=20, decimal_places=2)
+    target_atr: Decimal = Field(default=Decimal(2), ge=0.1, le=50, decimal_places=2)
+    side: Literal["LONG", "SHORT", "BOTH"] = "BOTH"
+    spread_limit: int | None = Field(default=None, strict=True, ge=0, le=10000)
+    start_hour: int = Field(default=0, strict=True, ge=0, le=23)
+    end_hour: int = Field(default=24, strict=True, ge=1, le=24)
+    daily_count: int | None = Field(default=None, strict=True, ge=1, le=100)
+    cooldown: int = Field(default=0, strict=True, ge=0, le=10080)
+    initial_risk_cap: Decimal | None = Field(default=None, ge=0.01, le=100, decimal_places=2)
+
+    @model_validator(mode="after")
+    def ordered(self) -> Self:
+        if (
+            self.min_height is not None
+            and self.max_height is not None
+            and self.min_height > self.max_height
+        ):
+            raise ValueError("Inverted box height filters")
+        if self.start_hour >= self.end_hour:
+            raise ValueError("Invalid UTC range")
+        return self
+
+    def limits(self) -> StudyLimits:
+        return StudyLimits(
+            side=self.side,
+            max_spread=self.spread_limit,
+            start_utc=self.start_hour,
+            end_utc=self.end_hour,
+            max_initial_risk_pct=self.initial_risk_cap,
+            after_stop_minutes=self.cooldown,
+            daily_trades=self.daily_count,
+            atr_factors=(self.stop_atr, self.target_atr),
+        )
+
+
 class HistoricalStudy(OwnerStudy):
+    controls: ResearchControls | None = None
     end: date = Field(ge=date(2000, 1, 1), le=date(2090, 1, 1))
     run_count: int = Field(strict=True, ge=2, le=15)
     fixed_semantics: Literal["LEGACY_PIP_V1", "ABSOLUTE_PRICE_V1"] = "LEGACY_PIP_V1"
@@ -76,6 +124,8 @@ class HistoricalStudy(OwnerStudy):
 
     @model_validator(mode="after")
     def bounded(self) -> Self:
+        if self.controls and self.fixed_semantics != "ABSOLUTE_PRICE_V1":
+            raise ValueError("New research rules require absolute prices")
         if self.fixed_semantics == "LEGACY_PIP_V1" and (
             self.fixed_stop_price != 20 or self.fixed_target_price != 40
         ):
@@ -647,7 +697,10 @@ def _portfolios(
         _candle(_stamp(row.time, witness.utc_offset_minutes), _prices(row), "H4") for row in h4
     )
     atr = closed_h4_atr_at(
-        h4_candles, tuple(row.available_at for row in signals), smoothing=params.smoothing
+        h4_candles,
+        tuple(row.available_at for row in signals),
+        smoothing=params.smoothing,
+        period=params.controls.atr_period if params.controls else 14,
     )
     exits = [
         _stamp(row.close_label_s, witness.utc_offset_minutes)
@@ -710,6 +763,7 @@ def _portfolios(
             if params.fixed_semantics == "ABSOLUTE_PRICE_V1"
             else "OWNER_CANDIDATE"
         ),
+        limits=params.controls.limits() if params.controls else StudyLimits(),
         fixed_distances=(params.fixed_stop_price, params.fixed_target_price),
         normalize_levels=params.normalize_levels,
         min_reward_risk=Decimal(params.min_reward_risk) if params.min_reward_risk else None,
@@ -760,6 +814,11 @@ def structure_trace(
         gap_policy=params.gap_policy,
         decision_spreads=spreads,
         smoothing=params.smoothing,
+        atr_period=params.controls.atr_period if params.controls else 14,
+        mitigation=params.controls.mitigation if params.controls else "wick",
+        box_age=params.controls.box_age if params.controls else None,
+        min_height=params.controls.min_height if params.controls else None,
+        max_height=params.controls.max_height if params.controls else None,
         observe=observe,
         run_variant=params.run_variant,
         geometry=params.geometry,
@@ -817,7 +876,7 @@ def historical_study(
         "long_discovery": "B_REQUIRES_INDEPENDENTLY_APPROVED_ANNOTATION",
     }
     minimum_warmup = max(
-        15,
+        params.controls.atr_period + 1 if params.controls else 15,
         params.run_count + 1,
         *(
             condition.lag + 1
@@ -869,6 +928,7 @@ def historical_study(
     defaults = {
         name
         for name, value in (
+            ("controls", None),
             ("commission_basis", "SCENARIO"),
             ("normalize_levels", False),
             ("min_reward_risk", None),

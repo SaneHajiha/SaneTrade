@@ -28,6 +28,7 @@ from packages.strategy_core.runs import RunConfirmed, RunPolicy
 from packages.strategy_core.structure import (
     BoxVersion,
     GapPolicy,
+    MitigationMode,
     StructurePolicy,
     StructureState,
     step_structure,
@@ -135,7 +136,7 @@ class _ReplayObservation(ClosedObservation):
 
 
 def _closed_atrs(
-    series: list[Candle], smoothing: Literal["sma_tr", "wilder"]
+    series: list[Candle], smoothing: Literal["sma_tr", "wilder"], atr_period: int = 14
 ) -> dict[int, Decimal | None]:
     """Use the portfolio ATR kernel. Restart on gaps and exclude unconfirmed closes."""
     result: dict[int, Decimal | None] = {}
@@ -149,6 +150,7 @@ def _closed_atrs(
                 for _, b in closed
             ),
             smoothing=smoothing,
+            period=atr_period,
         )
         for (index, _bar), value in zip(closed, values, strict=True):
             result[index] = value
@@ -163,6 +165,11 @@ def trace(
     *,
     evaluation_from_label: int | None = None,
     smoothing: Literal["sma_tr", "wilder"] = "sma_tr",
+    atr_period: int = 14,
+    mitigation: MitigationMode = "wick",
+    box_age: int | None = None,
+    min_height: Decimal | None = None,
+    max_height: Decimal | None = None,
     gap_policy: GapPolicy = "ignore",
     decision_spreads: dict[int, int] | None = None,
     observe: Callable[[StructureState, Decimal | None], None] | None = None,
@@ -190,17 +197,17 @@ def trace(
         ),
         geometry,
         gap_policy,
-        "wick",
-        None,
-        None,
-        None,
+        mitigation,
+        box_age,
+        min_height,
+        max_height,
     )
     state = StructureState()
     past: list[ClosedObservation] = []
     steps: list[HistoricalStep] = []
     gaps = interrupted = 0
     active = False
-    atr_by_index = _closed_atrs(series, smoothing) if period == "H4" else {}
+    atr_by_index = _closed_atrs(series, smoothing, atr_period) if period == "H4" else {}
     prior_closes: list[BarClosed] = []
 
     state_before_run: dict[datetime, StructureState] = {}
@@ -241,7 +248,9 @@ def trace(
             state,
             closed,
             policy,
-            atr_ticks=None,
+            atr_ticks=atr_by_index.get(i)
+            if min_height is not None or max_height is not None
+            else None,
             pre_run_range_for=pre_run_range if geometry == "G2b" else None,
             trace_box_wait=trace_box_wait,
         )

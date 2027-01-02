@@ -10,7 +10,7 @@ const price = (ticks: number | string) => Number(ticks) / 100
 const time = (seconds: number) => seconds as UTCTimestamp
 const formatPrice = new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 2 })
 
-export function HistoricalExecutionChart({ report }: { report: Report }) {
+export function HistoricalExecutionChart({ report,picked }: { report: Report; picked?: {id:string;portfolio:string} }) {
   const container = useRef<HTMLDivElement>(null)
   const printCanvas = useRef<HTMLCanvasElement>(null)
   const [selected, select] = useState(0)
@@ -19,6 +19,16 @@ export function HistoricalExecutionChart({ report }: { report: Report }) {
     book.trades.filter(trade => trade.entry_at).map(trade => ({ trade, variant: book.variant })),
   )
   const active = trades[selected]?.trade
+  const [focus,center]=useState(false)
+  const [layers,change]=useState({box:true,events:true,prices:true,positions:true})
+  const labels={box:"باکس",events:"ساختار",prices:"حدود",positions:"معاملات"}
+  useEffect(()=>{
+    if(!picked)return
+    const i=trades.findIndex(v=>v.trade.breakout_id===picked.id&&v.variant===picked.portfolio)
+    if(i<0)return
+    select(i);center(true)
+    container.current?.scrollIntoView({block:"center"})
+  },[picked])
   useEffect(() => {
     if (!container.current || !bars?.length) return
     const palette = () => {
@@ -41,7 +51,7 @@ export function HistoricalExecutionChart({ report }: { report: Report }) {
       time: time(bar.time), open: price(bar.open_ticks), high: price(bar.high_ticks),
       low: price(bar.low_ticks), close: price(bar.close_ticks),
     })))
-    for (const bound of ["box_lower_ticks", "box_upper_ticks"] as const) {
+    if(layers.box)for (const bound of ["box_lower_ticks", "box_upper_ticks"] as const) {
       chart.addSeries(LineSeries, {color: "#518ae6", lineWidth: 1, lineStyle: LineStyle.Dashed,
         lastValueVisible: false, priceLineVisible: false}).setData(bars.map(bar => {
         const value = bar[bound]
@@ -49,7 +59,10 @@ export function HistoricalExecutionChart({ report }: { report: Report }) {
       }))
     }
     const markers: SeriesMarker<UTCTimestamp>[] = []
-    for (const bar of bars) {
+    if(layers.events)for (const bar of bars) {
+      if(bar.events?.some(e=>e.includes("CHOCH"))){
+        markers.push({time:time(bar.time),position:"aboveBar",shape:"square",color:"#c67936",text:"CHoCH"})
+      }
       if (bar.events?.some(event => event === "BOS" || event === "BOS_OPPOSITE")) {
         markers.push({time: time(bar.time), position: "aboveBar", shape: "circle",
           color: "#518ae6", text: "BOS"})
@@ -60,12 +73,13 @@ export function HistoricalExecutionChart({ report }: { report: Report }) {
       }
     }
     if (active) {
-      for (const [value, title, color] of [
+      if(layers.prices)for (const [value, title, color] of [
+        [active.fill_ticks,"Entry","#4c89e2"],
         [active.stop_ticks, "SL", "#c75c5d"], [active.target_ticks, "TP", "#0d947e"],
       ] as const) {
         if (value != null) candles.createPriceLine({price: price(value), title, color, lineWidth: 1})
       }
-      for (const [stamp, text, color] of [
+      if(layers.positions)for (const [stamp, text, color] of [
         [active.entry_at, "ورود", "#0d947e"], [active.exit_at, "خروج", "#c75c5d"],
       ] as const) {
         if (!stamp) continue
@@ -76,6 +90,11 @@ export function HistoricalExecutionChart({ report }: { report: Report }) {
     }
     createSeriesMarkers(candles, markers.sort((a, b) => a.time - b.time))
     chart.timeScale().fitContent()
+    if(focus && active?.entry_at){
+      const epoch=Date.parse(active.entry_at)/1000
+      const i=bars.findIndex(b=>b.time<=epoch&&epoch<b.time+14400)
+      if(i>=0&&bars.length>10)chart.timeScale().setVisibleLogicalRange({from:i-6,to:i+5})
+    }
     // The interactive chart uses several overlaid canvases. Print their composed image.
     const snapshot = () => {
       const target = printCanvas.current
@@ -92,7 +111,7 @@ export function HistoricalExecutionChart({ report }: { report: Report }) {
       theme.disconnect()
       chart.remove()
     }
-  }, [active, bars, report.parameters.run_count])
+  }, [active, bars, report.parameters.run_count,layers,focus,picked])
 
   if (!bars?.length) return null
   return <section aria-label="نمودار کندلی اجرای تاریخی" className="historical-execution-chart">
@@ -103,6 +122,10 @@ export function HistoricalExecutionChart({ report }: { report: Report }) {
         <option key={variant + trade.breakout_id} value={index}>{variant} · {trade.breakout_id}</option>
       )}
     </select></label>}
+    <div className="st-layers">
+      {(Object.keys(labels) as Array<keyof typeof labels>).map(k=><button type="button" key={k} aria-pressed={layers[k]} onClick={()=>change({...layers,[k]:!layers[k]})}>{labels[k]}</button>)}
+      {active&&<button type="button" aria-pressed={focus} onClick={()=>center(!focus)}>{focus?"کل بازه":"تمرکز روی ورود"}</button>}
+    </div>
     <div ref={container} dir="ltr" className="historical-candle-canvas" />
     <canvas hidden ref={printCanvas} className="historical-print-chart" aria-label="نمودار کندلی برای چاپ" />
     {active && <p>ورود <bdi>{active.entry_at}</bdi> · خروج <bdi>{active.exit_at ?? "—"}</bdi>

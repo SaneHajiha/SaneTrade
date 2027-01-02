@@ -167,6 +167,7 @@ def plan_exits(
     atr_ticks: Decimal | None,
     atr_reward_multiple: Decimal | None,
     fixed_policy: FixedPolicy = "LEGACY_SYNTHETIC",
+    research_atr: tuple[Decimal, Decimal] | None = None,
     fixed_distances: tuple[Decimal, Decimal] = (FIXED_STOP_PRICE_V1, FIXED_TARGET_PRICE_V1),
 ) -> tuple[ExitPlan, ...]:
     """Keep distinct portfolios. Undefined pip or ATR reward produces no invented plan."""
@@ -195,7 +196,12 @@ def plan_exits(
             return fixed
         if not atr_ticks.is_finite() or atr_ticks <= 0 or atr_reward_multiple != Decimal(2):
             raise ValueError("Owner ATR requires a positive width and a target of twice that width")
-        return fixed + _owner_atr_exits(signal, fill_ticks, atr_ticks)
+        stop_factor, target_factor = research_atr or (Decimal(1), Decimal(2))
+        if not all(v.is_finite() and v > 0 for v in (stop_factor, target_factor)):
+            raise ValueError("Invalid research ATR factors")
+        return fixed + _owner_atr_exits(
+            signal, fill_ticks, atr_ticks * stop_factor, atr_ticks * target_factor
+        )
     orientation = 1 if signal.side == "LONG" else -1
     result: list[ExitPlan] = []
     if pip_size is not None:
@@ -272,12 +278,14 @@ def _owner_fixed_exit(
     return (ExitPlan(signal, "FIXED", fill, stop, target),)
 
 
-def _owner_atr_exits(signal: Signal, fill: Decimal, atr: Decimal) -> tuple[ExitPlan, ...]:
+def _owner_atr_exits(
+    signal: Signal, fill: Decimal, atr: Decimal, reward: Decimal
+) -> tuple[ExitPlan, ...]:
     if signal.side == "SHORT" and signal.mode == "trend":
         bos = signal.bos_reference_ticks
         if bos is None or not bos.is_finite() or not bos > signal.reference_price > 0:
             return ()
-        target = fill - 2 * atr
+        target = fill - reward
         if not 0 < target < fill:
             return ()
         stop_a, stop_b = fill + atr, bos + atr
@@ -285,7 +293,7 @@ def _owner_atr_exits(signal: Signal, fill: Decimal, atr: Decimal) -> tuple[ExitP
         if not signal.midpoint.is_finite() or not 0 < fill - atr < fill < signal.midpoint:
             return ()
         stop_a = stop_b = fill - atr
-        target = fill + 2 * atr
+        target = fill + reward
     else:
         return ()
     return tuple(
