@@ -8717,6 +8717,45 @@
         "title": "StructureCondition",
         "type": "object"
       },
+      "StructurePreview": {
+        "additionalProperties": false,
+        "properties": {
+          "clock": {
+            "const": "UNVERIFIED_DST",
+            "default": "UNVERIFIED_DST",
+            "title": "Clock",
+            "type": "string"
+          },
+          "frames": {
+            "items": {
+              "$ref": "#/components/schemas/services__api__studio__Frame"
+            },
+            "title": "Frames",
+            "type": "array"
+          },
+          "gaps": {
+            "title": "Gaps",
+            "type": "integer"
+          },
+          "scope": {
+            "const": "STRUCTURE_ONLY",
+            "default": "STRUCTURE_ONLY",
+            "title": "Scope",
+            "type": "string"
+          },
+          "warmup_size": {
+            "title": "Warmup Size",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "gaps",
+          "warmup_size",
+          "frames"
+        ],
+        "title": "StructurePreview",
+        "type": "object"
+      },
       "Templates": {
         "additionalProperties": false,
         "properties": {
@@ -9254,6 +9293,154 @@
           "box_lower",
           "box_upper",
           "box_created_time"
+        ],
+        "title": "Frame",
+        "type": "object"
+      },
+      "services__api__studio__Frame": {
+        "additionalProperties": false,
+        "properties": {
+          "atr_ticks": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Atr Ticks"
+          },
+          "box": {
+            "anyOf": [
+              {
+                "maxItems": 5,
+                "minItems": 5,
+                "prefixItems": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "string"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Box"
+          },
+          "breakdown": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Breakdown"
+          },
+          "candle": {
+            "maxItems": 4,
+            "minItems": 4,
+            "prefixItems": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "title": "Candle",
+            "type": "array"
+          },
+          "confirmed_label": {
+            "title": "Confirmed Label",
+            "type": "integer"
+          },
+          "decision": {
+            "title": "Decision",
+            "type": "string"
+          },
+          "entry": {
+            "title": "Entry",
+            "type": "string"
+          },
+          "events": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "exit": {
+            "title": "Exit",
+            "type": "string"
+          },
+          "missing": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
+          "run_down": {
+            "title": "Run Down",
+            "type": "integer"
+          },
+          "run_up": {
+            "title": "Run Up",
+            "type": "integer"
+          },
+          "trend": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trend"
+          },
+          "warmup": {
+            "title": "Warmup",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "confirmed_label",
+          "candle",
+          "trend",
+          "run_up",
+          "run_down",
+          "box",
+          "atr_ticks",
+          "events",
+          "entry",
+          "exit",
+          "decision",
+          "missing",
+          "breakdown",
+          "warmup"
         ],
         "title": "Frame",
         "type": "object"
@@ -12549,6 +12736,56 @@
           }
         },
         "summary": "Replay Strategy"
+      }
+    },
+    "/v1/workspace/strategies/{key}/studio": {
+      "post": {
+        "operationId": "studio_preview_v1_workspace_strategies__key__studio_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HistoricalStudy-Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructurePreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Studio Preview"
       }
     },
     "/v1/workspace/strategies/{source}/restore": {

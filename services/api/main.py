@@ -118,7 +118,7 @@ def _scoped_research(path: str, method: str) -> bool:
         method == "POST"
         and fullmatch(
             rf"/v1/workspace/(runs/{identifier}/(process|cancel|resume)|"
-            rf"strategies/{identifier}/(restore|evaluate|replay|experiment))",
+            rf"strategies/{identifier}/(restore|evaluate|replay|experiment|studio))",
             path,
         )
         is not None

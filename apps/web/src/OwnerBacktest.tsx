@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import type { FormEvent, MouseEvent } from "react"
+import { StructuralChart, type Query } from "./StructuralChart"
+import "./studio.css"
 import { accountCall } from "./accountClient"
 import { HistoricalExecutionChart } from "./HistoricalExecutionChart"
 import type { components } from "./api-schema"
@@ -153,13 +155,22 @@ export function OwnerBacktestForm({ versions, busy, onRun }: {
   </section>
 }
 
-export function HistoricalBacktestForm({ versions, busy, token, onRun }: {
+export function HistoricalBacktestForm({ versions, busy, token, onRun, guided, studio }: {
+  guided?:string
+  studio?:boolean
   versions: Version[]
   busy: boolean
   token: string
   onRun: (id: string, inputs: HistoricalParameters) => void
 }) {
   const allowed = versions.filter(version => version.rules != null)
+  const ref=useRef<HTMLFormElement>(null)
+  const [query,update]=useState<Query>()
+  const [change,touched]=useState(0)
+  const [hint,explain]=useState("")
+  const [collapsed,fold]=useState(false)
+  const [tab,switchTo]=useState("setup")
+  const [expanded,expand]=useState(false)
   const [start, setStart] = useState("")
   const [end, setEnd] = useState("")
   const [coverage, setCoverage] = useState<Coverage>()
@@ -177,14 +188,20 @@ export function HistoricalBacktestForm({ versions, busy, token, onRun }: {
       if (!result.ok) throw new Error("archive_inventory_unavailable")
       const data: components["schemas"]["ArchiveInventory"] = await result.json()
       if (!Array.isArray(data.native_h4_dates)) throw new Error("archive_inventory_invalid")
-      if (!controller.signal.aborted) setInventory(data.native_h4_dates)
+      if (!controller.signal.aborted) {
+        setInventory(data.native_h4_dates)
+        if(guided&&data.native_h4_dates.includes("2026-11-12")){
+          setStart(s=>s||"2026-11-12")
+          setEnd(s=>s||"2026-11-12")
+        }
+      }
     }).catch(() => {
       if (!controller.signal.aborted) setInventoryUnavailable(true)
     })
     return () => controller.abort()
   }, [token])
   const [useDatedCommission, setUseDatedCommission] = useState(false)
-  const [scenarioCommission, setScenarioCommission] = useState("")
+  const [scenarioCommission, setScenarioCommission] = useState(guided?"3":"")
   const [checking, setChecking] = useState(false)
   const [coverageError, setCoverageError] = useState("")
   const ordered = start !== "" && end !== "" && start <= end
@@ -216,10 +233,8 @@ export function HistoricalBacktestForm({ versions, busy, token, onRun }: {
     }
   }
 
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const form = new FormData(event.currentTarget)
-    onRun(String(form.get("strategy")), {
+  function config(form:FormData):HistoricalParameters {
+    return {
       broker: "xChief", account: "XCHIEF_DEMO_SCENARIO", symbol: "XAUUSD.p",
       timeframe: "H4", currency: "USD",
       start: String(form.get("start")), end: String(form.get("end")),
@@ -246,14 +261,56 @@ export function HistoricalBacktestForm({ versions, busy, token, onRun }: {
       gap_policy: (form.get("gap_policy") || "ignore") as HistoricalParameters["gap_policy"],
       smoothing: form.get("atr") === "wilder" ? "wilder" : "sma_tr",
       spread_basis: !datedCommission && form.get("spread_basis") === "FIXED_SCENARIO" ? "FIXED_SCENARIO" : "OBSERVED",
-    })
+    }
   }
-  return <section className="study-form historical" aria-label="بک‌تست تاریخچهٔ xChief">
+  const key=allowed.map(item=>item.id).join()
+  useEffect(()=>{
+    const form=ref.current
+    if(!studio||!form||!form.checkValidity()||!ordered){update(undefined);return}
+    const data=new FormData(form)
+    update({id:String(data.get("strategy")),params:config(data)})
+  },[studio,change,start,end,datedCommission,scenarioCommission,key])
+  function launch(){
+    const form=ref.current
+    const invalid=form?.querySelector<HTMLInputElement>(":invalid")
+    if(!form){explain("برای اجرا ابتدا قالب را کپی کنید یا نسخهٔ دارای قواعد بسازید.");return}
+    if(invalid||!ordered||currentCoverage?.h4_candles===0){
+      const label=invalid?.closest("label")?.firstChild?.textContent
+      explain(invalid?"مقدار «"+(label||invalid.name)+"» را تکمیل یا اصلاح کنید.":!ordered?"تاریخ پایان نباید قبل از شروع باشد.":"در این بازه دادهٔ H4 نیست. روز دیگری انتخاب کنید.")
+      fold(false);switchTo("setup")
+      requestAnimationFrame(()=>{(invalid??form.querySelector<HTMLInputElement>('[name="start"]'))?.focus()})
+      return
+    }
+    const data=new FormData(form)
+    if(data.get("run_max_span")&&Number(data.get("run_max_span"))<Number(data.get("run_count"))){
+      explain("سقف طول حرکت نمی‌تواند کمتر از تعداد کندل حرکت باشد.");return
+    }
+    explain("")
+    onRun(String(data.get("strategy")),config(data))
+    if(studio){
+      expand(false)
+      requestAnimationFrame(()=>document.getElementById("studio-results")?.scrollIntoView({block:"start"}))
+    }
+  }
+  return <section className={"study-form historical"+(studio?" st-lab":"")+(expanded?" st-wide":"")} aria-label="بک‌تست تاریخچهٔ xChief">
     <h3>بک‌تست تاریخچهٔ xChief · XAUUSD.p</h3>
     <p>نسخهٔ قواعد و بازهٔ آرشیو را انتخاب کنید. نتیجهٔ نقدی فقط برای بازهٔ دارای ساعت بازبینی‌شده و پوشش کامل M1 و Bid/Ask ارائه می‌شود.</p>
-    {allowed.length ? <form className="chart-fields" onSubmit={submit}>
-      <label>نسخهٔ قواعد تاریخی<select name="strategy" required>
-        {allowed.map(version => <option key={version.id} value={version.id}>{version.title}</option>)}
+    <div className="st-toolbar">
+      {studio&&<>
+        <button type="button" aria-pressed={tab==="setup"&&!collapsed} onClick={()=>{fold(false);switchTo("setup")}}>تنظیمات</button>
+        <button type="button" aria-pressed={tab==="chart"} onClick={()=>{fold(true);switchTo("chart")}}>نمودار</button>
+        <button type="button" onClick={()=>expand(!expanded)}>{expanded?"بازگشت":"تمام‌صفحه"}</button>
+        <button type="button" onClick={()=>{expand(false);requestAnimationFrame(()=>document.getElementById("studio-results")?.scrollIntoView())}}>نتایج</button>
+      </>}
+      <button type="button" className="st-run" onClick={launch} disabled={busy}>{busy?"در حال ثبت…":"ثبت بک‌تست تاریخی"}</button>
+    </div>
+    {hint&&<p role="alert">{hint}</p>}
+    {guided&&<p className="st-note">نمونهٔ قابل ویرایش · سرمایه و هزینه‌ها صرفاً سناریو هستند. در صورت وجود آرشیو، ۱۲ نوامبر ۲۰۲۶ انتخاب می‌شود. برای اعتبار آماری کافی نیست.</p>}
+    <div className={studio?"st-layout"+(collapsed?" st-fold":""):""}>
+    {allowed.length ? <form ref={ref} className="chart-fields" onChange={()=>{explain("");touched(v=>v+1)}} onSubmit={event=>{event.preventDefault();launch()}}>
+      <strong className="st-group">نسخه و دادهٔ بازار</strong>
+      <label>نسخهٔ قواعد تاریخی<select name="strategy" defaultValue={guided||undefined} required>
+        {allowed.map(version => <option key={version.id} value={version.id}>{version.title} · {version.id.slice(0,6)}</option>)}
       </select></label>
       {inventory?.length ? <label>انتخاب یکی از روزهای دارای H4 بومی
         <select value={start === end && inventory.includes(start) ? start : ""} onChange={event => {
@@ -288,7 +345,8 @@ export function HistoricalBacktestForm({ versions, busy, token, onRun }: {
           MANIFEST_CHECKED: "فایل شاهد خوانده شد. تطبیق کندل‌ها و Bid/Ask هنگام اجرا انجام می‌شود.",
         })[currentCoverage.execution_witness]}</p>
       </div>}
-      <label>سرمایهٔ پژوهشی USD<input name="capital" type="number" min={0.01} max={10000000} step={0.01} required /></label>
+      <strong className="st-group">سرمایه و حدود معامله</strong>
+      <label>سرمایهٔ پژوهشی USD<input defaultValue={guided?1000:undefined} name="capital" type="number" min={0.01} max={10000000} step={0.01} required /></label>
       <label>حجم پژوهشی (لات)<input name="lots" type="number" min={0.01} max={0.1} step={0.01} defaultValue={0.01} required /></label>
       <label>فاصلهٔ حد ضرر ثابت (واحد قیمت XAUUSD)<input name="fixed_stop_price" type="number" min={0.01} max={10000} step={0.01} defaultValue={20} required /></label>
       <label>فاصلهٔ حد سود فروش ثابت (واحد قیمت XAUUSD)<input name="fixed_target_price" type="number" min={0.01} max={10000} step={0.01} defaultValue={40} required /></label>
@@ -301,7 +359,8 @@ export function HistoricalBacktestForm({ versions, busy, token, onRun }: {
           <option value="1.5">۱٫۵</option><option value="2.0">۲٫۰</option>
         </select></label>
       </fieldset>
-      <label>تعداد کندل حرکت H4<input name="run_count" type="number" min={2} max={15} required /></label>
+      <strong className="st-group">ساختار، حرکت و باکس</strong>
+      <label>تعداد کندل حرکت H4<input defaultValue={guided?5:undefined} name="run_count" type="number" min={2} max={15} required /></label>
       <label>روش شمارش پژوهشی<select name="run_variant">
         <option value="A">A · شمارش سخت‌گیرانه</option><option value="B">B · عبور از کندل نامنطبق</option>
       </select></label>
@@ -315,15 +374,16 @@ export function HistoricalBacktestForm({ versions, busy, token, onRun }: {
         <option value="immediate_prev">کندل بلافاصله قبل</option><option value="last_counted">آخرین کندل شمرده‌شده</option>
       </select></label>
       <label><input name="inside_strict" type="checkbox" defaultChecked /> کندل داخلی با مرز اکید</label>
+      <strong className="st-group">اجرای پژوهشی و هزینه‌ها</strong>
       <label>تأخیر تأیید پژوهشی (ثانیه)<input name="delay" type="number" min={0} max={3600} defaultValue={0} required /></label>
-      <label>حد مهلت ورود (ثانیه)<input name="window" type="number" min={1} max={3600} required /></label>
+      <label>حد مهلت ورود (ثانیه)<input defaultValue={guided?120:undefined} name="window" type="number" min={1} max={3600} required /></label>
       <label>رفتار شکست با شکاف قیمت<select name="gap_policy" defaultValue="ignore">
         <option value="ignore">نادیده گرفتن شکاف · رفتار قبلی</option>
         <option value="require_body_cross">عبور بدنه الزامی است</option>
         <option value="count_as_bos">شمارش به‌عنوان شکست · پژوهشی</option>
       </select></label>
       <label>حد فاصلهٔ اجرا تا BOS (تیک، اختیاری)<input name="bos_limit" type="number" min={0} max={1000000} placeholder="بدون فیلتر اضافی" /></label>
-      <label>حد انحراف ورود (تیک)<input name="deviation" type="number" min={0} max={10000} required /></label>
+      <label>حد انحراف ورود (تیک)<input defaultValue={guided?30:undefined} name="deviation" type="number" min={0} max={10000} required /></label>
       {currentCoverage?.dated_commission_available && <label>
         <input type="checkbox" checked={datedCommission} onChange={event => setUseDatedCommission(event.target.checked)} />
         استفاده از کمیسیون مستند xChief و اسپرد مشاهده‌شده
@@ -333,7 +393,7 @@ export function HistoricalBacktestForm({ versions, busy, token, onRun }: {
         <option value="FIXED_SCENARIO">فاصلهٔ فرضی روی Bid مشاهده‌شده</option>
       </select></label>
       <label>اسپرد سناریو (تیک)<input name="spread" type="number" min={0} max={50} defaultValue={0} required /></label></>}
-      <label>لغزش فرضی هر سمت (تیک)<input name="slippage" type="number" min={0} max={20} required /></label>
+      <label>لغزش فرضی هر سمت (تیک)<input defaultValue={guided?0:undefined} name="slippage" type="number" min={0} max={20} required /></label>
       {!datedCommission && <>
         <label>کمیسیون فرضی هر سمت و لات (USD)<input name="commission" type="number" min={0} max={100} step={0.01}
           value={scenarioCommission} onChange={event => setScenarioCommission(event.target.value)} required /></label>
@@ -342,8 +402,10 @@ export function HistoricalBacktestForm({ versions, busy, token, onRun }: {
         </button>
       </>}
       <label>هموارسازی ATR(14)<select name="atr"><option value="sma_tr">میانگین ساده</option><option value="wilder">Wilder</option></select></label>
-      <button type="submit" disabled={busy}>ثبت بک‌تست تاریخی</button>
+      <button type="button" onClick={launch} disabled={busy}>اجرای نسخهٔ انتخابی</button>
     </form> : <p>ابتدا یک نسخهٔ دارای قواعد ورود و خروج در استراتژی‌ساز ذخیره کنید.</p>}
+    {studio&&<StructuralChart query={query} token={token}/>}
+    </div>
   </section>
 }
 

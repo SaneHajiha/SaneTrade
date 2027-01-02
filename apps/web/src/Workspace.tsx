@@ -73,6 +73,10 @@ async function request<T>(token: string, url: string, payload?: object, cancella
       422: "مقادیر فرم معتبر نیستند.",
       503: "پایگاه داده در دسترس نیست.",
     }
+    if(response.status===422){
+      const detail=(await response.json().catch(()=>({}))).detail
+      if(Array.isArray(detail))throw new Error("مقدار این ورودی‌ها را بررسی کنید: "+detail.slice(0,5).map((item:{loc?:string[]})=>item.loc?.at(-1)).join("، "))
+    }
     if(response.status===503 && (await response.json().catch(()=>({}))).detail==="pilot_unavailable")
       throw new Error("محیط مجزای Optuna در این سرویس فعال نیست.")
     throw new Error(messages[response.status] || "درخواست انجام نشد.")
@@ -97,11 +101,12 @@ function SignedWorkspace({ session, preview }: { session: Session; preview:boole
   const [error, setError] = useState("")
   const [busy, setBusy] = useState(false)
   const [loading, setLoading] = useState(true)
+  const [guided,guide]=useState("")
   const [focus,choose]=useState("all")
   useEffect(()=>{
     function readSection(){
       const [page,section]=location.hash.slice(1).split("/")
-      if(page==="workspace") choose(["runs","strategies","signals","ai","audit"].includes(section)?section:"all")
+      if(page==="workspace") choose(["studio","runs","strategies","signals","ai","audit"].includes(section)?section:"all")
     }
     readSection()
     window.addEventListener("hashchange",readSection)
@@ -264,6 +269,26 @@ function SignedWorkspace({ session, preview }: { session: Session; preview:boole
     }
   }
 
+  async function copyTemplate() {
+    if (!draftWrite || !historicalBacktest || busy) return
+    setBusy(true)
+    setError("")
+    try {
+      // The three legacy values belong to the separate synthetic laboratory only.
+      const copy=await request<Version>(token,"/v1/workspace/strategies",{
+        title:"نسخه پژوهشی مالک "+(versions.length+1), spread_ticks:0,fee_minor:0,atr_ticks:3,
+        parent_id:null,change_reason:"Owner Baseline Template v1 · research clone",
+        rules:{schema_version:1,entry:{combine:"all",conditions:[{kind:"structure",flag:"bos",expected:true,lag:0}]},
+          exit:{combine:"any",conditions:[{kind:"structure",flag:"choch",expected:true,lag:0}]}}
+      } satisfies Draft)
+      setVersions(items=>[copy,...items.filter(v=>v.id!==copy.id)])
+      guide(copy.id)
+      location.hash="workspace/studio"
+      clearReport()
+    } catch (reason) {setError(reason instanceof Error?reason.message:"نسخه ساخته نشد.")}
+    finally {setBusy(false)}
+  }
+
   function draft(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const data = new FormData(event.currentTarget)
@@ -372,7 +397,7 @@ function SignedWorkspace({ session, preview }: { session: Session; preview:boole
 
   return <>
     <div className="lab-switch" role="group" aria-label="نمای فضای پژوهش">
-      {([["all","همه",true],["strategies","نسخه‌ها و قواعد",strategies],["runs","بک‌تست و بهینه‌سازی",runRead],
+      {([["all","همه",true],["studio","استودیوی استراتژی",historicalBacktest],["strategies","نسخه‌ها و قواعد",strategies],["runs","بک‌تست و بهینه‌سازی",runRead],
         ["signals","سیگنال و سناریو",signalRead],["ai","شورای پژوهش",aiRead],["audit","ممیزی",inspectAudit]] as const)
         .map(([id,label,allowed])=>allowed&&<button type="button" key={id} aria-pressed={focus===id}
           onClick={()=>{choose(id); location.hash=id==="all"?"workspace":"workspace/"+id}}>{label}</button>)}
@@ -477,22 +502,29 @@ function SignedWorkspace({ session, preview }: { session: Session; preview:boole
         <> · شاهد غایب <bdi>{[...new Set([...ruleCheck.entry.missing, ...ruleCheck.exit.missing])].join(", ")}</bdi></>}
     </p>}
     </div>
-    <div hidden={focus!=="all"&&focus!=="runs"}>
-    {runRead && <><h3>صف اجرای پژوهش</h3>
-    {backtest && !delegated && session.role==="owner" && !versions.some(v=>v.rules) && !loading &&
+    <div className={focus==="studio"?"st-workspace":undefined} hidden={focus!=="all"&&focus!=="runs"&&focus!=="studio"}>
+    {runRead && <>
+    {historicalBacktest&&<section className="st-baseline" aria-label="قالب مرجع">
+      <div><h3>استودیوی استراتژی</h3><strong>Owner Baseline Template · v1</strong>
+      <p>مرجع فقط‌خواندنی · پژوهشی، بدون پذیرش نهایی B · شرط ورود BOS و خروج CHoCH</p>
+      <small>۰٫۰۱ لات · ATR ۱۴ · فروش با استاپ ۲۰ واحد قیمت بالای BOS و هدف ۴۰ واحد زیر ورود · خرید مشروط به شاهد B، استاپ ۲۰ واحد زیر کف باکس و هدف میانه</small></div>
+      {draftWrite?<button type="button" disabled={busy||loading} onClick={()=>void copyTemplate()}>کپی قالب و شروع نمونهٔ تاریخی</button>:<p>برای ساخت نسخه، مجوز ویرایش استراتژی لازم است.</p>}
+    </section>}
+    {!historicalBacktest && backtest && <p>برای اجرای تاریخی باید مجوز پژوهش تاریخی نیز فعال باشد.</p>}
+    {historicalBacktest && draftWrite && !versions.some(v=>v.rules) && !loading &&
       <a className="strategy-link" href="#workspace/strategies">ساخت نسخهٔ دارای قواعد ورود و خروج ←</a>}
     {historicalBacktest && <HistoricalBacktestForm
-      versions={versions} busy={busy} token={token} onRun={(strategy_id, historical_study) => {
+      key={guided} guided={guided} studio={focus==="studio"} versions={versions} busy={busy} token={token} onRun={(strategy_id, historical_study) => {
         clearReport()
         void mutate("/v1/workspace/runs", {id: crypto.randomUUID(), mode: "replay",
           sampler: "historical_research", strategy_id, seed: 0, candidates: 1, historical_study})
       }} />}
-    {backtest && <OwnerBacktestForm versions={versions} busy={busy} onRun={(strategy_id, seed, owner_study) => {
+    {focus!=="studio"&&backtest && <OwnerBacktestForm versions={versions} busy={busy} onRun={(strategy_id, seed, owner_study) => {
       clearReport()
       void mutate("/v1/workspace/runs", {id: crypto.randomUUID(), mode: "replay",
         sampler: "owner_replay", strategy_id, seed, candidates: 1, owner_study})
     }} />}
-    {(backtest || optimize) && versions.some(item => !item.rules) && <form className="chart-fields" onSubmit={submit}>
+    {focus!=="studio"&&(backtest || optimize) && versions.some(item => !item.rules) && <form className="chart-fields" onSubmit={submit}>
       <label>نسخهٔ پژوهش<select name="strategy" required>
         {versions.filter(item => !item.rules).map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
       </select></label>
@@ -511,7 +543,8 @@ function SignedWorkspace({ session, preview }: { session: Session; preview:boole
       </>}
       <button type="submit" disabled={busy}>ثبت اجرا</button>
     </form>}
-    {runs.length ? <div className="scroll-table"><table>
+    <h3 id="studio-results">صف اجرای پژوهش</h3>
+    {runs.length ? <div className="scroll-table st-results"><table>
       <caption>پیشرفت و نتایج اجراهای پژوهشی</caption>
       <thead><tr><th scope="col">نسخه</th><th scope="col">وضعیت</th><th scope="col">پیشرفت</th><th scope="col">Fixed / ATR</th><th scope="col">کنترل</th></tr></thead>
       <tbody>{runs.map(run => <tr key={run.id}>
@@ -579,7 +612,7 @@ function SignedWorkspace({ session, preview }: { session: Session; preview:boole
     {reportPending && <p role="status">در حال خواندن نتیجهٔ بک‌تست…</p>}
     {reportError && <p role="alert">{reportError}</p>}
     {ownerBacktest && <OwnerBacktestResult report={ownerBacktest} />}
-    {!delegated && session.role === "owner" && <OwnerArchiveShortScan token={token} />}
+    {focus!=="studio"&&!delegated && session.role === "owner" && <OwnerArchiveShortScan token={token} />}
     {!delegated && session.role === "owner" && !preview && <nav aria-label="کارگاه نمونه‌گذاری">
       <a href="/v1/workspace/owner-workshop/review">باز کردن کارگاه خصوصی H1 و H4</a>
       {" · "}<a href="/v1/workspace/owner-workshop" download>دریافت نسخهٔ آفلاین</a>

@@ -1359,6 +1359,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/workspace/strategies/{key}/studio": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Studio Preview */
+        post: operations["studio_preview_v1_workspace_strategies__key__studio_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/workspace/strategies/{source}/restore": {
         parameters: {
             query?: never;
@@ -4692,6 +4709,27 @@ export interface components {
              */
             lag: number;
         };
+        /** StructurePreview */
+        StructurePreview: {
+            /**
+             * Clock
+             * @default UNVERIFIED_DST
+             * @constant
+             */
+            clock: "UNVERIFIED_DST";
+            /** Frames */
+            frames: components["schemas"]["services__api__studio__Frame"][];
+            /** Gaps */
+            gaps: number;
+            /**
+             * Scope
+             * @default STRUCTURE_ONLY
+             * @constant
+             */
+            scope: "STRUCTURE_ONLY";
+            /** Warmup Size */
+            warmup_size: number;
+        };
         /** Templates */
         Templates: {
             notification?: components["schemas"]["BodyId"] | null;
@@ -4854,6 +4892,48 @@ export interface components {
             candle: components["schemas"]["services__api__research_preview__Candle"];
             /** Events */
             events: string[];
+        };
+        /** Frame */
+        services__api__studio__Frame: {
+            /** Atr Ticks */
+            atr_ticks: string | null;
+            /** Box */
+            box: [
+                number,
+                number,
+                number,
+                string,
+                string
+            ] | null;
+            /** Breakdown */
+            breakdown: number | null;
+            /** Candle */
+            candle: [
+                number,
+                number,
+                number,
+                number
+            ];
+            /** Confirmed Label */
+            confirmed_label: number;
+            /** Decision */
+            decision: string;
+            /** Entry */
+            entry: string;
+            /** Events */
+            events: string[];
+            /** Exit */
+            exit: string;
+            /** Missing */
+            missing: string[];
+            /** Run Down */
+            run_down: number;
+            /** Run Up */
+            run_up: number;
+            /** Trend */
+            trend: string | null;
+            /** Warmup */
+            warmup: boolean;
         };
     };
     responses: never;
@@ -7455,6 +7535,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RuleTapeResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    studio_preview_v1_workspace_strategies__key__studio_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HistoricalStudy-Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StructurePreview"];
                 };
             };
             /** @description Validation Error */

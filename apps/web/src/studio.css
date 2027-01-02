@@ -1,0 +1,46 @@
+.workspace .st-baseline,.workspace .st-lab,.workspace .st-market {
+  color:var(--ink);border:1px solid var(--line);border-radius:16px;background:var(--panel);
+  padding:clamp(12px,1.4vw,22px);margin-block:14px;min-width:0;
+}
+.workspace .st-baseline {display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;border-inline-start:4px solid #10a895}
+.st-baseline h3,.st-baseline p {margin:0 0 .45rem}
+.st-baseline p,.st-baseline small,.st-lab small,.st-note {font-size:.84rem;line-height:1.9}
+.st-lab .st-layout {display:flex;align-items:flex-start;gap:14px}
+.st-lab .st-layout .chart-fields {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;width:365px;min-width:304px;max-width:49%;max-height:765px;resize:horizontal;overflow:auto;padding:12px;scrollbar-width:thin;align-content:start;margin:0}
+.st-lab .st-layout .chart-fields>label {font-size:13px;line-height:1.85;align-self:end}
+.st-lab .chart-fields>label :is(select,input:not([type=checkbox])) {width:100%;height:43px;min-width:0;padding:6px}
+.st-lab .st-layout .chart-fields>:is(fieldset,p,button,.historical-range-summary,strong,label:has(select),label:has([type=checkbox])) {grid-column:1/-1}
+body:has(.st-workspace .st-lab) .desk .bar {position:relative;top:auto}
+#studio-results {scroll-margin-top:100px}
+.st-group {display:block;grid-column:1/-1;border-bottom:1px solid var(--line);padding:.5rem 0}
+.st-lab .st-layout.st-fold .chart-fields {display:none}
+.workspace .st-market {flex:1;margin:0;min-width:0;overflow:hidden;padding:12px}
+.st-market .st-chart {height:clamp(340px,49vh,650px);width:100%;position:relative;margin-block:8px;overflow:hidden}
+.st-chart .tv-lightweight-charts table {margin:0;min-width:0;direction:ltr}
+.st-chart .tv-lightweight-charts td {padding:0;border:none}
+.st-title,.st-toolbar,.st-layers,.st-transport {display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.st-title {justify-content:space-between;margin-bottom:12px}
+.workspace .st-toolbar {padding-block:10px;position:sticky;top:0;z-index:3;background:var(--panel);margin-bottom:6px}
+.workspace :is(.st-toolbar,.st-layers,.st-transport) button:not(.st-run) {width:auto;min-height:36px;border:1px solid var(--line);padding:6px 12px;color:var(--ink);background:var(--field);font-size:.84rem}
+.workspace :is(.st-toolbar,.st-layers) button[aria-pressed=true]:not(.st-run) {border-color:#11a28d;background:color-mix(in srgb,#11a28d 13%,var(--panel))}
+.workspace .st-run {background:#087966;color:#fff;padding-inline:20px;margin-inline-start:auto}
+.st-layers input[type=color] {max-width:38px;height:34px;padding:2px}
+.st-transport input {flex:1 1 98px;max-width:100%;accent-color:#079783}
+.st-transport select {max-width:100px}
+.st-readout {display:grid;gap:4px;padding-block:12px;border-block:1px solid var(--line);margin-block:10px;line-height:1.9;font-size:13px;overflow-wrap:anywhere}
+.st-workspace .st-results {max-height:365px;min-height:150px;resize:vertical;overflow:auto}
+.workspace .st-wide {position:fixed;inset:0;z-index:100;overflow:auto;margin:0;border-radius:0}
+.st-wide .st-chart {height:56vh}
+@media(max-width:1050px){
+  .workspace .st-lab .st-layout {display:block}
+  .workspace .st-lab .st-layout .chart-fields {width:100%;min-width:0;max-width:none;resize:none;max-height:none;margin-bottom:10px}
+  .workspace .st-lab .st-toolbar {top:0;position:sticky}
+  .workspace .st-lab .st-toolbar button {min-height:42px}
+}
+@media(max-width:560px){
+  .workspace .st-lab,.workspace .st-market,.workspace .st-lab .st-layout .chart-fields {padding:8px}
+  .workspace .st-lab .st-layout .chart-fields {grid-template-columns:minmax(0,1fr)}
+  .workspace .st-baseline button,.workspace .st-lab .st-run {width:100%}
+  .st-title small {font-size:11px}
+  .st-lab .st-transport input {order:8;flex-basis:100%}
+}

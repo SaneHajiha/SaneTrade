@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from itertools import groupby
@@ -164,6 +165,7 @@ def trace(
     smoothing: Literal["sma_tr", "wilder"] = "sma_tr",
     gap_policy: GapPolicy = "ignore",
     decision_spreads: dict[int, int] | None = None,
+    observe: Callable[[StructureState, Decimal | None], None] | None = None,
     run_variant: Literal["A", "B"] = "A",
     geometry: Geometry = "G1",
     trace_box_wait: bool = False,
@@ -292,6 +294,8 @@ def trace(
             active = not active
         else:
             action = "HOLD" if active else "WAIT"
+        if observe is not None:
+            observe(state, atr_by_index.get(i))
         past.append(row)
         steps.append(
             HistoricalStep(
