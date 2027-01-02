@@ -44,3 +44,10 @@ body:has(.st-workspace .st-lab) .desk .bar {position:relative;top:auto}
   .st-title small {font-size:11px}
   .st-lab .st-transport input {order:8;flex-basis:100%}
 }
+
+.workspace .st-controls {grid-column:1/-1;border:1px solid var(--line);border-radius:12px;padding:12px;min-width:0}
+.st-controls summary {cursor:pointer;font-weight:650;font-size:14px}
+.st-controls label,.st-controls small {display:block;line-height:1.75}
+.st-controls small {color:var(--muted);font-size:12px}
+.st-controls>div {padding:8px 0;border-bottom:1px solid var(--line)}
+.st-controls dl>div {display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}

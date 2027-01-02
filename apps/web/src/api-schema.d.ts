@@ -2281,7 +2281,7 @@ export interface components {
             proof: string;
         };
         /** @enum {string} */
-        FillRejection: "ENTRY_EXPIRED" | "ENTRY_INVALIDATED" | "ENTRY_DEVIATION" | "BOS_DISTANCE" | "VOLUME" | "MARGIN" | "STOP_DISTANCE" | "NO_QUOTE" | "ATR_UNAVAILABLE" | "INVALID_EXIT_PLAN" | "MIN_REWARD_RISK";
+        FillRejection: "ENTRY_EXPIRED" | "ENTRY_INVALIDATED" | "ENTRY_DEVIATION" | "BOS_DISTANCE" | "VOLUME" | "MARGIN" | "STOP_DISTANCE" | "NO_QUOTE" | "ATR_UNAVAILABLE" | "INVALID_EXIT_PLAN" | "MIN_REWARD_RISK" | "SIDE_FILTER" | "SPREAD_LIMIT" | "HOUR_FILTER" | "RISK_CAP" | "SL_COOLDOWN" | "DAY_CAP";
         /** @enum {string} */
         GapPolicy: "count_as_bos" | "require_body_cross" | "ignore";
         /** @enum {string} */
@@ -2590,6 +2590,7 @@ export interface components {
              * @default 0
              */
             confirmation_delay_seconds: number;
+            controls?: components["schemas"]["ResearchControls-Input"] | null;
             /**
              * Currency
              * @default USD
@@ -2726,6 +2727,7 @@ export interface components {
              * @default 0
              */
             confirmation_delay_seconds: number;
+            controls?: components["schemas"]["ResearchControls-Output"] | null;
             /**
              * Currency
              * @default USD
@@ -4004,6 +4006,132 @@ export interface components {
              * Format: password
              */
             token: string;
+        };
+        /** ResearchControls */
+        "ResearchControls-Input": {
+            /**
+             * Atr Period
+             * @default 14
+             */
+            atr_period: number;
+            /** Box Age */
+            box_age?: number | null;
+            /**
+             * Cooldown
+             * @default 0
+             */
+            cooldown: number;
+            /** Daily Count */
+            daily_count?: number | null;
+            /**
+             * End Hour
+             * @default 24
+             */
+            end_hour: number;
+            /** Initial Risk Cap */
+            initial_risk_cap?: number | string | null;
+            /** Max Height */
+            max_height?: number | string | null;
+            /** Min Height */
+            min_height?: number | string | null;
+            /**
+             * Mitigation
+             * @default wick
+             * @enum {string}
+             */
+            mitigation: "wick" | "touch" | "close";
+            /**
+             * Side
+             * @default BOTH
+             * @enum {string}
+             */
+            side: "LONG" | "SHORT" | "BOTH";
+            /** Spread Limit */
+            spread_limit?: number | null;
+            /**
+             * Start Hour
+             * @default 0
+             */
+            start_hour: number;
+            /**
+             * Stop Atr
+             * @default 1
+             */
+            stop_atr: number | string;
+            /**
+             * Target Atr
+             * @default 2
+             */
+            target_atr: number | string;
+            /**
+             * Version
+             * @default STUDIO_1
+             * @constant
+             */
+            version: "STUDIO_1";
+        };
+        /** ResearchControls */
+        "ResearchControls-Output": {
+            /**
+             * Atr Period
+             * @default 14
+             */
+            atr_period: number;
+            /** Box Age */
+            box_age?: number | null;
+            /**
+             * Cooldown
+             * @default 0
+             */
+            cooldown: number;
+            /** Daily Count */
+            daily_count?: number | null;
+            /**
+             * End Hour
+             * @default 24
+             */
+            end_hour: number;
+            /** Initial Risk Cap */
+            initial_risk_cap?: string | null;
+            /** Max Height */
+            max_height?: string | null;
+            /** Min Height */
+            min_height?: string | null;
+            /**
+             * Mitigation
+             * @default wick
+             * @enum {string}
+             */
+            mitigation: "wick" | "touch" | "close";
+            /**
+             * Side
+             * @default BOTH
+             * @enum {string}
+             */
+            side: "LONG" | "SHORT" | "BOTH";
+            /** Spread Limit */
+            spread_limit?: number | null;
+            /**
+             * Start Hour
+             * @default 0
+             */
+            start_hour: number;
+            /**
+             * Stop Atr
+             * @default 1
+             */
+            stop_atr: string;
+            /**
+             * Target Atr
+             * @default 2
+             */
+            target_atr: string;
+            /**
+             * Version
+             * @default STUDIO_1
+             * @constant
+             */
+            version: "STUDIO_1";
         };
         /** ResearchCoverage */
         ResearchCoverage: {

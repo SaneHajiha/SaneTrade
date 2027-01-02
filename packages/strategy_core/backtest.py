@@ -33,6 +33,12 @@ type FillRejection = Literal[
     "ATR_UNAVAILABLE",
     "INVALID_EXIT_PLAN",
     "MIN_REWARD_RISK",
+    "SIDE_FILTER",
+    "SPREAD_LIMIT",
+    "HOUR_FILTER",
+    "RISK_CAP",
+    "SL_COOLDOWN",
+    "DAY_CAP",
 ]
 
 
@@ -381,6 +387,18 @@ def _geometry(plan: ExitPlan, levels: ExitPlan) -> ExecutionGeometry:
     )
 
 
+@dataclass(frozen=True)
+class StudyLimits:
+    side: Literal["BOTH", "SHORT", "LONG"] = "BOTH"
+    max_spread: int | None = None
+    start_utc: int = 0
+    end_utc: int = 24
+    max_initial_risk_pct: Decimal | None = None
+    after_stop_minutes: int = 0
+    daily_trades: int | None = None
+    atr_factors: tuple[Decimal, Decimal] = (Decimal(1), Decimal(2))
+
+
 def tick_backtest(
     signals: tuple[Signal, ...],
     quotes: Sequence[ObservedQuote],
@@ -396,6 +414,7 @@ def tick_backtest(
     fixed_policy: FixedPolicy = "LEGACY_SYNTHETIC",
     fixed_distances: tuple[Decimal, Decimal] = (FIXED_STOP_PRICE_V1, FIXED_TARGET_PRICE_V1),
     fixed_spread_ticks: int | None = None,
+    limits: StudyLimits = StudyLimits(),
     normalize_levels: bool = False,
     min_reward_risk: Decimal | None = None,
     audit_geometry: bool = False,
@@ -424,6 +443,8 @@ def tick_backtest(
     lots = account.lots if venue is None else venue.volume(account.lots)
     closed: dict[Portfolio, datetime | None] = {}
     results: list[ReplayTrade] = []
+    reopen: dict[Portfolio, datetime] = {}
+    daily: dict[tuple[Portfolio, int], int] = {}
     owner_study = fixed_policy != "LEGACY_SYNTHETIC" and atr_reward_multiple == Decimal(2)
     owner_portfolios: tuple[Portfolio, ...] = ("FIXED", "ATR_A", "ATR_B")
 
@@ -485,6 +506,7 @@ def tick_backtest(
             atr_reward_multiple=atr_reward_multiple,
             fixed_policy=fixed_policy,
             fixed_distances=fixed_distances,
+            research_atr=limits.atr_factors,
         )
         plans = {plan.portfolio: plan for plan in variants}
         for portfolio in owner_portfolios if owner_study else tuple(plans):
@@ -514,6 +536,27 @@ def tick_backtest(
                         "BUSY",
                         geometry=geometry if audit_geometry else None,
                     )
+                )
+                continue
+            now = utc(entry.available_at)
+            day = (portfolio, now.toordinal())
+            blocked: FillRejection | None = None
+            if limits.side not in ("BOTH", signal.side):
+                blocked = "SIDE_FILTER"
+            elif not limits.start_utc <= now.hour < limits.end_utc:
+                blocked = "HOUR_FILTER"
+            elif (
+                limits.max_spread is not None
+                and entry.ask_ticks - entry.bid_ticks > limits.max_spread
+            ):
+                blocked = "SPREAD_LIMIT"
+            elif portfolio in reopen and now < reopen[portfolio]:
+                blocked = "SL_COOLDOWN"
+            elif limits.daily_trades is not None and daily.get(day, 0) >= limits.daily_trades:
+                blocked = "DAY_CAP"
+            if blocked:
+                results.append(
+                    ReplayTrade(signal.breakout_id, portfolio, "UNFILLED", rejection=blocked)
                 )
                 continue
             if plan is None or levels is None:
@@ -551,6 +594,17 @@ def tick_backtest(
                 )
             elif isinstance(lots, str):
                 result = ReplayTrade(signal.breakout_id, plan.portfolio, "UNFILLED", rejection=lots)
+            elif (
+                limits.max_initial_risk_pct is not None
+                and abs(levels.fill_ticks - levels.stop_ticks)
+                * lots
+                * account.tick_value_per_lot
+                * 100
+                > account.risk_cash * limits.max_initial_risk_pct
+            ):
+                result = ReplayTrade(
+                    signal.breakout_id, portfolio, "UNFILLED", rejection="RISK_CAP"
+                )
             elif not valid:
                 result = ReplayTrade(
                     signal.breakout_id, plan.portfolio, "UNFILLED", rejection="STOP_DISTANCE"
@@ -575,6 +629,11 @@ def tick_backtest(
                     exits.get(signal.breakout_id),
                 )
                 closed[plan.portfolio] = result.exit_at
+                daily[day] = daily.get(day, 0) + 1
+                if result.exit_at is not None and result.reason == "STOP":
+                    reopen[portfolio] = result.exit_at + timedelta(
+                        minutes=limits.after_stop_minutes
+                    )
             if audit_geometry and geometry is not None:
                 realized = (
                     result.net_cash / result.initial_risk_cash

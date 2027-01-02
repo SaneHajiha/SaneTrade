@@ -2338,7 +2338,13 @@
           "NO_QUOTE",
           "ATR_UNAVAILABLE",
           "INVALID_EXIT_PLAN",
-          "MIN_REWARD_RISK"
+          "MIN_REWARD_RISK",
+          "SIDE_FILTER",
+          "SPREAD_LIMIT",
+          "HOUR_FILTER",
+          "RISK_CAP",
+          "SL_COOLDOWN",
+          "DAY_CAP"
         ],
         "type": "string"
       },
@@ -3166,6 +3172,16 @@
             "title": "Confirmation Delay Seconds",
             "type": "integer"
           },
+          "controls": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ResearchControls-Input"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "currency": {
             "const": "USD",
             "default": "USD",
@@ -3441,6 +3457,16 @@
             "minimum": 0.0,
             "title": "Confirmation Delay Seconds",
             "type": "integer"
+          },
+          "controls": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ResearchControls-Output"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "currency": {
             "const": "USD",
@@ -6925,6 +6951,325 @@
           "observed_ticks"
         ],
         "title": "ResearchAcknowledgment",
+        "type": "object"
+      },
+      "ResearchControls-Input": {
+        "additionalProperties": false,
+        "properties": {
+          "atr_period": {
+            "default": 14,
+            "maximum": 100.0,
+            "minimum": 2.0,
+            "title": "Atr Period",
+            "type": "integer"
+          },
+          "box_age": {
+            "anyOf": [
+              {
+                "maximum": 500.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Box Age"
+          },
+          "cooldown": {
+            "default": 0,
+            "maximum": 10080.0,
+            "minimum": 0.0,
+            "title": "Cooldown",
+            "type": "integer"
+          },
+          "daily_count": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Daily Count"
+          },
+          "end_hour": {
+            "default": 24,
+            "maximum": 24.0,
+            "minimum": 1.0,
+            "title": "End Hour",
+            "type": "integer"
+          },
+          "initial_risk_cap": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 0.01,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Initial Risk Cap"
+          },
+          "max_height": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Height"
+          },
+          "min_height": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Height"
+          },
+          "mitigation": {
+            "default": "wick",
+            "enum": [
+              "wick",
+              "touch",
+              "close"
+            ],
+            "title": "Mitigation",
+            "type": "string"
+          },
+          "side": {
+            "default": "BOTH",
+            "enum": [
+              "LONG",
+              "SHORT",
+              "BOTH"
+            ],
+            "title": "Side",
+            "type": "string"
+          },
+          "spread_limit": {
+            "anyOf": [
+              {
+                "maximum": 10000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spread Limit"
+          },
+          "start_hour": {
+            "default": 0,
+            "maximum": 23.0,
+            "minimum": 0.0,
+            "title": "Start Hour",
+            "type": "integer"
+          },
+          "stop_atr": {
+            "anyOf": [
+              {
+                "maximum": 20.0,
+                "minimum": 0.1,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "default": "1",
+            "title": "Stop Atr"
+          },
+          "target_atr": {
+            "anyOf": [
+              {
+                "maximum": 50.0,
+                "minimum": 0.1,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "default": "2",
+            "title": "Target Atr"
+          },
+          "version": {
+            "const": "STUDIO_1",
+            "default": "STUDIO_1",
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "title": "ResearchControls",
+        "type": "object"
+      },
+      "ResearchControls-Output": {
+        "additionalProperties": false,
+        "properties": {
+          "atr_period": {
+            "default": 14,
+            "maximum": 100.0,
+            "minimum": 2.0,
+            "title": "Atr Period",
+            "type": "integer"
+          },
+          "box_age": {
+            "anyOf": [
+              {
+                "maximum": 500.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Box Age"
+          },
+          "cooldown": {
+            "default": 0,
+            "maximum": 10080.0,
+            "minimum": 0.0,
+            "title": "Cooldown",
+            "type": "integer"
+          },
+          "daily_count": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Daily Count"
+          },
+          "end_hour": {
+            "default": 24,
+            "maximum": 24.0,
+            "minimum": 1.0,
+            "title": "End Hour",
+            "type": "integer"
+          },
+          "initial_risk_cap": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Initial Risk Cap"
+          },
+          "max_height": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Height"
+          },
+          "min_height": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Height"
+          },
+          "mitigation": {
+            "default": "wick",
+            "enum": [
+              "wick",
+              "touch",
+              "close"
+            ],
+            "title": "Mitigation",
+            "type": "string"
+          },
+          "side": {
+            "default": "BOTH",
+            "enum": [
+              "LONG",
+              "SHORT",
+              "BOTH"
+            ],
+            "title": "Side",
+            "type": "string"
+          },
+          "spread_limit": {
+            "anyOf": [
+              {
+                "maximum": 10000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spread Limit"
+          },
+          "start_hour": {
+            "default": 0,
+            "maximum": 23.0,
+            "minimum": 0.0,
+            "title": "Start Hour",
+            "type": "integer"
+          },
+          "stop_atr": {
+            "default": "1",
+            "title": "Stop Atr",
+            "type": "string"
+          },
+          "target_atr": {
+            "default": "2",
+            "title": "Target Atr",
+            "type": "string"
+          },
+          "version": {
+            "const": "STUDIO_1",
+            "default": "STUDIO_1",
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "title": "ResearchControls",
         "type": "object"
       },
       "ResearchCoverage": {

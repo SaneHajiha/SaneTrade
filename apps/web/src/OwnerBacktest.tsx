@@ -3,6 +3,7 @@ import type { FormEvent, MouseEvent } from "react"
 import { StructuralChart, type Query } from "./StructuralChart"
 import "./studio.css"
 import { accountCall } from "./accountClient"
+import { StudyControls, ControlsSummary, limits } from "./StudyControls"
 import { HistoricalExecutionChart } from "./HistoricalExecutionChart"
 import type { components } from "./api-schema"
 
@@ -236,7 +237,7 @@ export function HistoricalBacktestForm({ versions, busy, token, onRun, guided, s
   function config(form:FormData):HistoricalParameters {
     return {
       broker: "xChief", account: "XCHIEF_DEMO_SCENARIO", symbol: "XAUUSD.p",
-      timeframe: "H4", currency: "USD",
+      timeframe: "H4", currency: "USD", controls: studio?limits(form):undefined,
       start: String(form.get("start")), end: String(form.get("end")),
       capital: String(form.get("capital")), lots: String(form.get("lots")),
       run_count: Number(form.get("run_count")), spread_ticks: Number(form.get("spread")),
@@ -274,6 +275,7 @@ export function HistoricalBacktestForm({ versions, busy, token, onRun, guided, s
     const form=ref.current
     const invalid=form?.querySelector<HTMLInputElement>(":invalid")
     if(!form){explain("برای اجرا ابتدا قالب را کپی کنید یا نسخهٔ دارای قواعد بسازید.");return}
+    if(invalid)invalid.closest("details")?.setAttribute("open","")
     if(invalid||!ordered||currentCoverage?.h4_candles===0){
       const label=invalid?.closest("label")?.firstChild?.textContent
       explain(invalid?"مقدار «"+(label||invalid.name)+"» را تکمیل یا اصلاح کنید.":!ordered?"تاریخ پایان نباید قبل از شروع باشد.":"در این بازه دادهٔ H4 نیست. روز دیگری انتخاب کنید.")
@@ -282,6 +284,16 @@ export function HistoricalBacktestForm({ versions, busy, token, onRun, guided, s
       return
     }
     const data=new FormData(form)
+    if(studio&&data.get("min_height")&&data.get("max_height")&&Number(data.get("min_height"))>Number(data.get("max_height"))){
+      fold(false);switchTo("setup")
+      form.querySelector(".st-controls")?.setAttribute("open","")
+      explain("کف ارتفاع باکس نباید از سقف بیشتر باشد.");return
+    }
+    if(studio&&Number(data.get("start_hour"))>=Number(data.get("end_hour"))){
+      fold(false);switchTo("setup")
+      form.querySelector(".st-controls")?.setAttribute("open","")
+      explain("برای فیلتر ساعت، شروع باید پیش از پایان باشد.");return
+    }
     if(data.get("run_max_span")&&Number(data.get("run_max_span"))<Number(data.get("run_count"))){
       explain("سقف طول حرکت نمی‌تواند کمتر از تعداد کندل حرکت باشد.");return
     }
@@ -359,6 +371,7 @@ export function HistoricalBacktestForm({ versions, busy, token, onRun, guided, s
           <option value="1.5">۱٫۵</option><option value="2.0">۲٫۰</option>
         </select></label>
       </fieldset>
+      {studio&&<StudyControls refresh={()=>touched(v=>v+1)}/>}
       <strong className="st-group">ساختار، حرکت و باکس</strong>
       <label>تعداد کندل حرکت H4<input defaultValue={guided?5:undefined} name="run_count" type="number" min={2} max={15} required /></label>
       <label>روش شمارش پژوهشی<select name="run_variant">
@@ -401,7 +414,7 @@ export function HistoricalBacktestForm({ versions, busy, token, onRun, guided, s
           سناریوی پژوهشی xPRIME · ۳ دلار هر سمت
         </button>
       </>}
-      <label>هموارسازی ATR(14)<select name="atr"><option value="sma_tr">میانگین ساده</option><option value="wilder">Wilder</option></select></label>
+      <label>هموارسازی ATR<select name="atr"><option value="sma_tr">میانگین ساده</option><option value="wilder">Wilder</option></select></label>
       <button type="button" onClick={launch} disabled={busy}>اجرای نسخهٔ انتخابی</button>
     </form> : <p>ابتدا یک نسخهٔ دارای قواعد ورود و خروج در استراتژی‌ساز ذخیره کنید.</p>}
     {studio&&<StructuralChart query={query} token={token}/>}
@@ -424,6 +437,7 @@ const executionOutcomes: Record<string, string> = {
   BOS_DISTANCE: "فاصلهٔ اجرا تا BOS بیش از حد یا سطح BOS ناموجود است",
   ENTRY_DEVIATION: "انحراف بیشتر از سقف ورود",
   VOLUME: "حجم نامعتبر", MARGIN: "وجه تضمین ناکافی", STOP_DISTANCE: "فاصلهٔ حد ضرر نامعتبر",
+  HOUR_FILTER:"خارج از ساعت مجاز UTC",SIDE_FILTER:"جهت غیرفعال",SPREAD_LIMIT:"اسپرد بیش از سقف",RISK_CAP:"عبور از سقف ریسک اولیه",DAY_CAP:"سقف تعداد روزانه",SL_COOLDOWN:"توقف پس از حد ضرر",
   NO_QUOTE: "مظنهٔ اجرایی موجود نبود", ATR_UNAVAILABLE: "ATR هنگام سیگنال در دسترس نبود",
   INVALID_EXIT_PLAN: "حدهای خروج نامعتبر",
 }
@@ -548,6 +562,7 @@ function TradePoints({ trades }: {trades: Report["portfolios"][number]["trades"]
 }
 
 export function OwnerBacktestResult({ report }: { report: Report }) {
+  const [picked,jump]=useState<{id:string;portfolio:string}>()
   const historical = report.provenance === "RESEARCH_UNVERIFIED"
   function printReport(event: MouseEvent<HTMLButtonElement>) {
     const report = event.currentTarget.closest("section")
@@ -574,8 +589,9 @@ export function OwnerBacktestResult({ report }: { report: Report }) {
     {historical && <p>مبنای R خالص {report.metrics_version
       ? "ریسک اولیهٔ ورود تا حد ضرر به دلار · نسخهٔ ۲"
       : "سرمایهٔ حساب · گزارش قدیمی بدون تبدیل"} · ATR <bdi>{report.parameters.smoothing}</bdi> · شکاف <bdi>{report.parameters.gap_policy ?? "ignore"}</bdi></p>}
+    {historical && report.parameters.controls&&<ControlsSummary controls={report.parameters.controls}/>}
     {historical && <p>تأخیر تأیید پژوهشی {show(report.parameters.confirmation_delay_seconds ?? 0)} ثانیه</p>}
-    {historical && <><HistoricalExecutionChart report={report} /><HistoricalCandidates report={report} /></>}
+    {historical && <><HistoricalExecutionChart report={report} picked={picked}/><HistoricalCandidates report={report} /></>}
     {report.portfolios.length > 0 && <div className="scroll-table"><table>
       <thead><tr><th>پرتفوی</th><th>بسته</th><th>برد</th><th>باخت</th><th>درصد برد</th>
         <th>خالص</th><th>ضریب سود</th><th>امید ریاضی</th><th>افت مانده</th><th>هزینه</th><th>اشغال</th></tr></thead>
@@ -608,7 +624,9 @@ export function OwnerBacktestResult({ report }: { report: Report }) {
       <div className="scroll-table"><table>
         <thead><tr><th>فرصت</th><th>خروجی</th><th>ورود (تیک)</th><th>حد ضرر</th><th>هدف</th><th>خروج (تیک)</th><th>خالص USD</th>{historical && <th>فاصله‌ها و نسبت ریسک</th>}</tr></thead>
         <tbody>{row.trades.map(item => <tr key={item.breakout_id}>
-          <th scope="row"><bdi>{item.breakout_id}</bdi></th><td>{executionOutcomes[item.rejection ?? item.reason] ?? item.reason}</td>
+          <th scope="row">{historical&&item.entry_at&&report.chart_bars?.length?
+            <button type="button" className="st-trade-link" title="نمایش روی نمودار" onClick={()=>jump({id:item.breakout_id,portfolio:row.variant})}><bdi>{item.breakout_id}</bdi> ↗</button>:
+            <bdi>{item.breakout_id}</bdi>}</th><td>{executionOutcomes[item.rejection ?? item.reason] ?? item.reason}</td>
           <td>{show(item.fill_ticks)}{historical && item.entry_at && <p><bdi>{item.entry_at}</bdi></p>}</td>
           <td>{show(item.stop_ticks)}</td><td>{show(item.target_ticks)}</td>
           <td>{show(item.exit_ticks)}{historical && item.exit_at && <p><bdi>{item.exit_at}</bdi></p>}</td><td>{show(item.net_cash)}</td>
